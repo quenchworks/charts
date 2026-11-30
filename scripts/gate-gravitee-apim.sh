@@ -109,7 +109,7 @@ gw_forward() { # gw_forward <local port>
 body=""
 for i in $(seq 1 40); do
   gw_forward 28082
-  body="$(curl -sS --max-time 5 http://127.0.0.1:28082/quench-echo/ 2>&1 || true)"
+  body="$(curl -sS --max-time 5 -w ' [http %{http_code}]' http://127.0.0.1:28082/quench-echo/ 2>&1 || true)"
   grep -q "$WORD" <<<"$body" && break
   sleep 3
 done
