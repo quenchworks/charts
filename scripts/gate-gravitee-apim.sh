@@ -98,9 +98,18 @@ curl -fsS "${H[@]}" -X POST "$M/apis/$id/_start" >/dev/null
 curl -fsS "${H[@]}" -X POST "$M/apis/$id/deployments" -d '{"deploymentLabel":"install gate"}' >/dev/null
 echo "plan $pid published; API started and deployed"
 
+# kubectl port-forward exits when its stream to the pod drops (seen on 2026-11-30: two 404s reached the gateway,
+# then nothing did); start it again when it has, and keep curl's error so an empty reply says why
+gw_forward() { # gw_forward <local port>
+  kill -0 "$pf2" 2>/dev/null && return 0
+  echo "gateway port-forward exited, restarting:"; cat /tmp/pf-apim-gw.log 2>/dev/null || true
+  kubectl port-forward -n "$NS" "svc/$REL-gravitee-apim-gateway" "$1:8082" >/tmp/pf-apim-gw.log 2>&1 &
+  pf2=$!; sleep 3
+}
 body=""
 for i in $(seq 1 40); do
-  body="$(curl -sS --max-time 5 http://127.0.0.1:28082/quench-echo/ 2>/dev/null || true)"
+  gw_forward 28082
+  body="$(curl -sS --max-time 5 http://127.0.0.1:28082/quench-echo/ 2>&1 || true)"
   grep -q "$WORD" <<<"$body" && break
   sleep 3
 done
@@ -119,7 +128,8 @@ pf2=$!
 sleep 5
 body=""
 for i in $(seq 1 40); do
-  body="$(curl -sS --max-time 5 --cacert /tmp/apim-ca.crt https://localhost:28443/quench-echo/ 2>/dev/null || true)"
+  gw_forward 28443
+  body="$(curl -sS --max-time 5 --cacert /tmp/apim-ca.crt https://localhost:28443/quench-echo/ 2>&1 || true)"
   grep -q "$WORD" <<<"$body" && break
   sleep 3
 done
