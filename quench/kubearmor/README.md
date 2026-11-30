@@ -26,8 +26,9 @@ Nodes need:
 
 - a kernel with BTF (`/sys/kernel/btf/vmlinux`). The init container compiles the system monitor
   against it on each node; kernels without BTF are not supported.
-- BPF-LSM (`bpf` in `/sys/kernel/security/lsm`) or AppArmor. Ubuntu and Debian run AppArmor;
-  many other distributions can enable BPF-LSM with `lsm=...,bpf` on the kernel command line.
+- BPF-LSM (`bpf` in `/sys/kernel/security/lsm`) or AppArmor. The release gate runs on BPF-LSM; the
+  AppArmor enforcer (with `apparmor_parser` built from AppArmor 4.1.8) ships but is not gate-tested yet.
+  Many distributions enable BPF-LSM with `lsm=...,bpf` on the kernel command line.
 - containerd, at `daemon.containerdSocket`.
 
 The daemon runs as root with a capability set (not privileged) and `hostNetwork`; the controller
