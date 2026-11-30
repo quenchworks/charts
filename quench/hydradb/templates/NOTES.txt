@@ -1,0 +1,19 @@
+HydraDB {{ .Chart.AppVersion }} is starting as {{ include "quench-common.fullname" . }} (object store: {{ .Values.objectStore.provider }}).
+
+LICENCE: Elastic License 2.0. Source-available, not OSI open source: you may not offer HydraDB
+to third parties as a hosted or managed service. Read the chart README before deploying.
+
+Token:
+  kubectl get secret -n {{ .Release.Namespace }} {{ .Values.auth.existingSecret | default (include "quench-common.fullname" .) }} -o go-template='{{"{{"}}index .data "{{ .Values.auth.existingSecretKey }}"{{"}}"}}' | base64 -d
+
+Try a query:
+  kubectl port-forward -n {{ .Release.Namespace }} svc/{{ include "quench-common.fullname" . }} 8443:{{ .Values.service.httpPort }}
+  curl -s{{ if include "quench-common.tls.enabled" . }}k https{{ else }} http{{ end }}://127.0.0.1:8443/v1/graphs/default/query \
+    -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+    -d '{"cell_id":"cell-0","query":"MATCH (n) RETURN count(*) AS n"}'
+
+Bolt (Neo4j drivers): {{ if include "quench-common.tls.enabled" . }}neo4j+ssc{{ else }}bolt{{ end }}://{{ include "quench-common.fullname" . }}.{{ .Release.Namespace }}.svc.cluster.local:{{ .Values.service.boltPort }}, any username, the token as the password.
+{{- if not (include "quench-common.tls.enabled" .) }}
+
+TLS is off: Bolt and the query API speak plaintext. Set tls.enabled=true before traffic leaves the namespace.
+{{- end }}

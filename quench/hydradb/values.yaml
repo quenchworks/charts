@@ -1,0 +1,159 @@
+# =============================================================================
+# !!  LICENCE: ELASTIC LICENSE 2.0. NOT OSI OPEN SOURCE. READ BEFORE DEPLOYING.  !!
+#
+# HydraDB is source-available under the Elastic License 2.0. You may run it for
+# yourself and your organisation, but you may NOT provide it to third parties as
+# a hosted or managed service, and you may not remove its licence key checks.
+# Open alternatives in the same space: Neo4j Community (GPL-3.0) and Apache AGE
+# (Apache-2.0, a PostgreSQL extension).
+#
+# Upstream reports anonymous usage to telemetry.hydradb.com by default. This
+# image and chart turn that off; usageReport.enabled opts back in.
+#
+# The digest below is the contract with the image factory. It is NEVER a tag.
+# =============================================================================
+image:
+  repository: ghcr.io/quenchworks/images/hydradb
+  digest: "sha256:73ac809d5b3841293309db7448a08b6abad207c96b469dd8559d39327fad7e5c"
+  pullPolicy: IfNotPresent
+
+nameOverride: ""
+fullnameOverride: ""
+
+# --- Storage ------------------------------------------------------------------
+# Where the graph lives. local: the PVC below (one node, one volume). aws: an S3
+# bucket or any S3-compatible store (MinIO, SeaweedFS, Garage); the pod then keeps
+# only its disposable cache, so persistence.enabled can be false.
+objectStore:
+  provider: local          # local | aws
+  aws:
+    bucket: ""
+    region: us-east-1
+    # S3-compatible endpoint, e.g. http://minio.minio.svc:9000. Empty = AWS S3.
+    endpoint: ""
+    # true only for a plaintext in-cluster endpoint
+    allowHttp: false
+    # Secret with AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY, loaded as env.
+    # Empty = the pod's ambient credentials (IRSA, EKS Pod Identity).
+    existingSecret: ""
+
+persistence:
+  enabled: true
+  size: 10Gi
+  # storageClass: ""
+  accessModes: ["ReadWriteOnce"]
+  annotations: {}
+  existingClaim: ""
+
+# Object-store read cache. Disposable: lost on restart, refilled from storage.
+cache:
+  # on-disk cache budget (GRAPH_DATA_CACHE_BYTES); upstream's default is 8 GiB
+  diskBytes: 1073741824
+  # emptyDir limit for that cache; keep it above diskBytes
+  sizeLimit: 2Gi
+  # in-memory block cache (GRAPH_SLATE_DB_CACHE_BYTES); 0 turns it off
+  memoryBytes: 268435456
+
+# --- Auth ---------------------------------------------------------------------
+# One bearer token for the HTTP API and Bolt (any username, the token as the
+# password). Empty = generated once (48 characters) and kept across upgrades.
+# graph-node refuses a token under 32 characters.
+auth:
+  token: ""
+  existingSecret: ""
+  existingSecretKey: auth-token
+
+# --- TLS ----------------------------------------------------------------------
+# Off by default, so Bolt and the query API speak plaintext inside the cluster.
+# With tls.enabled both serve TLS only, with the certificate mounted at /tls: from
+# existingSecret, then a cert-manager Certificate, else a Helm-generated CA. The
+# admin port (probes, /metrics) stays plaintext.
+tls:
+  enabled: false
+  existingSecret: ""
+  certManager:
+    enabled: false
+    issuerRef: { name: "", kind: ClusterIssuer }
+    dnsNames: []
+    duration: ""
+  selfSigned:
+    validityDays: 365
+
+# host:port handed to Neo4j drivers in a neo4j:// routing table. Empty = this
+# Service's cluster DNS name. Set it when clients connect from outside.
+advertisedBoltAddress: ""
+
+usageReport:
+  enabled: false
+
+# Any other HydraDB setting (GRAPH_*), passed as environment variables verbatim.
+# Applied after the chart's own, so it wins.
+extraConfig: {}
+  # GRAPH_SLOW_QUERY_MS: "500"
+  # GRAPH_NAMESPACE: default
+
+service:
+  type: ClusterIP
+  boltPort: 7687
+  httpPort: 8443
+  annotations: {}
+
+# Upstream sizes production nodes at 2-8 CPU and 4-16 GiB. These fit a small graph.
+resources:
+  requests: { cpu: 250m, memory: 512Mi }
+  limits: { cpu: 2, memory: 2Gi }
+
+serviceAccount:
+  create: true
+  name: ""
+  annotations: {}
+  automountServiceAccountToken: false
+
+rbac:
+  create: false
+  rules: []
+
+networkPolicy:
+  # Release namespace only by default; allowExternal opens Bolt and HTTP to the cluster.
+  enabled: true
+  allowExternal: false
+
+podDisruptionBudget:
+  enabled: false
+
+ingress:
+  enabled: false
+  className: ""
+  annotations: {}
+  servicePort: null
+  hosts: []
+  tls: []
+
+# --- Shared quench-common knobs ----------------------------------------------
+partOf: ""
+commonLabels: {}
+commonAnnotations: {}
+podLabels: {}
+podAnnotations: {}
+selectorLabels: {}
+imagePullSecrets: []
+nodeSelector: {}
+affinity: {}
+tolerations: []
+topologySpreadConstraints: []
+priorityClassName: ""
+schedulerName: ""
+terminationGracePeriodSeconds: 30
+updateStrategy: {}
+livenessProbe: {}
+readinessProbe: {}
+startupProbe: {}
+customLivenessProbe: {}
+customReadinessProbe: {}
+extraEnvVars: []
+extraEnvVarsCM: ""
+extraEnvVarsSecret: ""
+extraVolumes: []
+extraVolumeMounts: []
+initContainers: []
+sidecars: []
