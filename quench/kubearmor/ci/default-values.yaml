@@ -1,0 +1,74 @@
+# KubeArmor: a daemon on every node (DaemonSet, with an init container that compiles the system monitor
+# BPF program against that node's kernel), a policy controller (admission webhook) and a relay for alerts.
+# One install per cluster: the daemon, relay and CLI find each other by upstream's fixed names
+# (kubearmor, kubearmor-relay, kubearmor-controller, kubearmor-config), so those are not release-prefixed.
+# Nodes need a BTF kernel (/sys/kernel/btf/vmlinux) and BPF-LSM or AppArmor enabled.
+# Digests below are the contract with the image factory; they are never tags.
+
+daemon:
+  image:
+    repository: ghcr.io/quenchworks/images/kubearmor
+    digest: "sha256:533ae53fdffde4db630e7e0e6ded5d1c6f8d184fe0bfd09f9363830b8546825c"
+    pullPolicy: IfNotPresent
+  init:
+    image:
+      repository: ghcr.io/quenchworks/images/kubearmor-init
+      digest: "sha256:c22ec9f2d516d6a9900c63046154513afdadec537ef01986e997b24b6469417e"
+      pullPolicy: IfNotPresent
+  # The node's container runtime socket, mounted read-only so the daemon can map containers to pods.
+  containerdSocket: /var/run/containerd/containerd.sock
+  # Extra daemon flags, e.g. ["-enableKubeArmorHostPolicy"].
+  extraArgs: []
+  resources:
+    requests: { cpu: 50m, memory: 128Mi }
+    limits: { cpu: "1", memory: 1Gi }
+  tolerations:
+    - operator: Exists
+  nodeSelector: {}
+  priorityClassName: ""
+
+controller:
+  image:
+    repository: ghcr.io/quenchworks/images/kubearmor-controller
+    digest: "sha256:fc6974659428e971809bdb98aaed2abaf48a2ed88feae6d9ad40295e12176ad7"
+    pullPolicy: IfNotPresent
+  replicaCount: 1
+  # Ignore lets pods start while the webhook is down; Fail blocks them until it is back.
+  failurePolicy: Ignore
+  # Annotate pods that already ran before the install (restarts nothing; the daemon reads the annotation).
+  annotateExisting: false
+  resources:
+    requests: { cpu: 10m, memory: 64Mi }
+    limits: { cpu: 500m, memory: 256Mi }
+  nodeSelector: {}
+  tolerations: []
+
+relay:
+  enabled: true
+  image:
+    repository: ghcr.io/quenchworks/images/kubearmor-relay-server
+    digest: "sha256:944d12cd9642c71783106b8659c44785b614e99124370851b4d7ba625d80d8b8"
+    pullPolicy: IfNotPresent
+  # Also print what the relay receives to its own log (kubectl logs deploy/kubearmor-relay).
+  stdoutAlerts: true
+  stdoutLogs: false
+  stdoutMessages: false
+  resources:
+    requests: { cpu: 10m, memory: 64Mi }
+    limits: { cpu: 500m, memory: 256Mi }
+  nodeSelector: {}
+  tolerations: []
+
+# Cluster defaults the daemon reads from the kubearmor-config ConfigMap. A posture is what happens to
+# operations a workload's allow-list policy does not name: audit (alert only) or block.
+config:
+  defaultFilePosture: audit
+  defaultCapabilitiesPosture: audit
+  defaultNetworkPosture: audit
+  visibility: process,network
+  alertThrottling: true
+  maxAlertPerSec: 10
+  throttleSec: 30
+  matchArgs: true
+
+imagePullSecrets: []

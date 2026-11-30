@@ -1,0 +1,130 @@
+{{- $c := .Values.controller -}}
+{{- $svc := "kubearmor-controller-webhook-service" -}}
+{{- $alt := list (printf "%s.%s" $svc .Release.Namespace) (printf "%s.%s.svc" $svc .Release.Namespace) -}}
+{{- $ca := genCA "kubearmor-controller" 1095 -}}
+{{- $cert := genSignedCert "kubearmor-controller" nil $alt 1095 $ca -}}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: kubearmor-controller
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "kubearmor.labels" (dict "ctx" . "component" "controller" "app" "kubearmor-controller") | nindent 4 }}
+spec:
+  replicas: {{ $c.replicaCount }}
+  selector:
+    matchLabels:
+      kubearmor-app: kubearmor-controller
+  template:
+    metadata:
+      annotations:
+        # a new certificate on every render: roll the pods with it
+        checksum/cert: {{ $cert.Cert | sha256sum }}
+      labels:
+        {{- include "kubearmor.labels" (dict "ctx" . "component" "controller" "app" "kubearmor-controller") | nindent 8 }}
+    spec:
+      serviceAccountName: kubearmor-controller
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1001
+        runAsGroup: 1001
+        seccompProfile: { type: RuntimeDefault }
+      {{- with $c.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with $c.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      terminationGracePeriodSeconds: 10
+      containers:
+        - name: manager
+          image: {{ include "kubearmor.image" $c.image }}
+          imagePullPolicy: {{ $c.image.pullPolicy }}
+          args:
+            - --annotateExisting={{ $c.annotateExisting }}
+            - --health-probe-bind-address=:8081
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+          ports:
+            - { name: webhook-server, containerPort: 9443, protocol: TCP }
+            - { name: probes, containerPort: 8081, protocol: TCP }
+          livenessProbe:
+            httpGet: { path: /healthz, port: probes }
+            initialDelaySeconds: 15
+            periodSeconds: 20
+          readinessProbe:
+            httpGet: { path: /readyz, port: probes }
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          resources:
+            {{- toYaml $c.resources | nindent 12 }}
+          volumeMounts:
+            - { name: cert, mountPath: /tmp/k8s-webhook-server/serving-certs, readOnly: true }
+            # it reads the node's active LSMs to pick the enforcer it annotates pods for
+            - { name: sys-kernel-security, mountPath: /sys/kernel/security, readOnly: true }
+      volumes:
+        - name: cert
+          secret: { secretName: kubearmor-controller-webhook-server-cert }
+        - { name: sys-kernel-security, hostPath: { path: /sys/kernel/security, type: Directory } }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $svc }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "kubearmor.labels" (dict "ctx" . "component" "controller" "app" "kubearmor-controller") | nindent 4 }}
+spec:
+  ports:
+    - { port: 443, protocol: TCP, targetPort: webhook-server }
+  selector:
+    kubearmor-app: kubearmor-controller
+---
+apiVersion: v1
+kind: Secret
+type: kubernetes.io/tls
+metadata:
+  name: kubearmor-controller-webhook-server-cert
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "kubearmor.labels" (dict "ctx" . "component" "controller" "app" "kubearmor-controller") | nindent 4 }}
+data:
+  tls.crt: {{ $cert.Cert | b64enc }}
+  tls.key: {{ $cert.Key | b64enc }}
+  ca.crt: {{ $ca.Cert | b64enc }}
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: MutatingWebhookConfiguration
+metadata:
+  name: kubearmor-controller-mutating-webhook-configuration
+  labels:
+    {{- include "kubearmor.labels" (dict "ctx" . "component" "controller" "app" "kubearmor-controller") | nindent 4 }}
+webhooks:
+  - name: annotation.kubearmor.com
+    admissionReviewVersions: [v1]
+    clientConfig:
+      caBundle: {{ $ca.Cert | b64enc }}
+      service:
+        name: {{ $svc }}
+        namespace: {{ .Release.Namespace }}
+        path: /mutate-pods
+    failurePolicy: {{ $c.failurePolicy }}
+    # KubeArmor's own pods are left alone
+    objectSelector:
+      matchExpressions:
+        - { key: kubearmor-app, operator: DoesNotExist }
+    rules:
+      - apiGroups: [""]
+        apiVersions: [v1]
+        operations: [CREATE, UPDATE]
+        resources: [pods, pods/binding]
+        scope: "*"
+    sideEffects: NoneOnDryRun

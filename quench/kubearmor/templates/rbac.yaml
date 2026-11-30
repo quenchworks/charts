@@ -1,0 +1,165 @@
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: kubearmor
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "kubearmor.labels" (dict "ctx" . "component" "daemon" "app" "kubearmor") | nindent 4 }}
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: kubearmor-controller
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "kubearmor.labels" (dict "ctx" . "component" "controller" "app" "kubearmor-controller") | nindent 4 }}
+---
+{{- if .Values.relay.enabled }}
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: kubearmor-relay
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "kubearmor.labels" (dict "ctx" . "component" "relay" "app" "kubearmor-relay") | nindent 4 }}
+---
+{{- end }}
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: kubearmor
+  labels:
+    {{- include "kubearmor.labels" (dict "ctx" . "component" "daemon" "app" "kubearmor") | nindent 4 }}
+rules:
+  - apiGroups: [""]
+    resources: [namespaces]
+    verbs: [get, list, watch, update]
+  - apiGroups: [""]
+    resources: [pods, nodes, configmaps]
+    verbs: [get, list, watch]
+  - apiGroups: [apps]
+    resources: [deployments, replicasets, daemonsets, statefulsets]
+    verbs: [get, list, watch]
+  - apiGroups: [batch]
+    resources: [jobs, cronjobs]
+    verbs: [get, list, watch]
+  - apiGroups: [security.kubearmor.com]
+    resources: [kubearmorpolicies, kubearmorclusterpolicies, kubearmorhostpolicies, kubearmornetworkpolicies]
+    verbs: [get, list, watch, update, delete]
+  - nonResourceURLs: [/apis, /apis/*]
+    verbs: [get]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: kubearmor
+  labels:
+    {{- include "kubearmor.labels" (dict "ctx" . "component" "daemon" "app" "kubearmor") | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: kubearmor
+subjects:
+  - kind: ServiceAccount
+    name: kubearmor
+    namespace: {{ .Release.Namespace }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: kubearmor-controller
+  labels:
+    {{- include "kubearmor.labels" (dict "ctx" . "component" "controller" "app" "kubearmor-controller") | nindent 4 }}
+rules:
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [create, delete, get, patch, list, watch, update]
+  - apiGroups: [""]
+    resources: [nodes]
+    verbs: [get, list, watch]
+  - apiGroups: [apps]
+    resources: [deployments, statefulsets, daemonsets, replicasets]
+    verbs: [get, update]
+  - apiGroups: [security.kubearmor.com]
+    resources: [kubearmorpolicies, kubearmorclusterpolicies, kubearmorhostpolicies, kubearmornetworkpolicies]
+    verbs: [create, delete, get, list, patch, update, watch]
+  - apiGroups: [security.kubearmor.com]
+    resources: [kubearmorpolicies/status, kubearmorclusterpolicies/status, kubearmorhostpolicies/status, kubearmornetworkpolicies/status]
+    verbs: [get, patch, update]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: kubearmor-controller
+  labels:
+    {{- include "kubearmor.labels" (dict "ctx" . "component" "controller" "app" "kubearmor-controller") | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: kubearmor-controller
+subjects:
+  - kind: ServiceAccount
+    name: kubearmor-controller
+    namespace: {{ .Release.Namespace }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: kubearmor-controller-leader-election
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "kubearmor.labels" (dict "ctx" . "component" "controller" "app" "kubearmor-controller") | nindent 4 }}
+rules:
+  - apiGroups: [""]
+    resources: [configmaps]
+    verbs: [get, list, watch, create, update, patch, delete]
+  - apiGroups: [coordination.k8s.io]
+    resources: [leases]
+    verbs: [get, list, watch, create, update, patch, delete]
+  - apiGroups: [""]
+    resources: [events]
+    verbs: [create, patch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: kubearmor-controller-leader-election
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "kubearmor.labels" (dict "ctx" . "component" "controller" "app" "kubearmor-controller") | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: kubearmor-controller-leader-election
+subjects:
+  - kind: ServiceAccount
+    name: kubearmor-controller
+    namespace: {{ .Release.Namespace }}
+{{- if .Values.relay.enabled }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: kubearmor-relay
+  labels:
+    {{- include "kubearmor.labels" (dict "ctx" . "component" "relay" "app" "kubearmor-relay") | nindent 4 }}
+rules:
+  - apiGroups: [""]
+    resources: [pods, services]
+    verbs: [list, watch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: kubearmor-relay
+  labels:
+    {{- include "kubearmor.labels" (dict "ctx" . "component" "relay" "app" "kubearmor-relay") | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: kubearmor-relay
+subjects:
+  - kind: ServiceAccount
+    name: kubearmor-relay
+    namespace: {{ .Release.Namespace }}
+{{- end }}

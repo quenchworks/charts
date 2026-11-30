@@ -1,0 +1,76 @@
+{{- if .Values.relay.enabled }}
+{{- $r := .Values.relay -}}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: kubearmor-relay
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "kubearmor.labels" (dict "ctx" . "component" "relay" "app" "kubearmor-relay") | nindent 4 }}
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      kubearmor-app: kubearmor-relay
+  template:
+    metadata:
+      labels:
+        {{- include "kubearmor.labels" (dict "ctx" . "component" "relay" "app" "kubearmor-relay") | nindent 8 }}
+    spec:
+      serviceAccountName: kubearmor-relay
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1001
+        runAsGroup: 1001
+        seccompProfile: { type: RuntimeDefault }
+      {{- with $r.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with $r.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: kubearmor-relay-server
+          image: {{ include "kubearmor.image" $r.image }}
+          imagePullPolicy: {{ $r.image.pullPolicy }}
+          args: ["--tlsEnabled=false"]
+          env:
+            - { name: ENABLE_STDOUT_ALERTS, value: {{ $r.stdoutAlerts | quote }} }
+            - { name: ENABLE_STDOUT_LOGS, value: {{ $r.stdoutLogs | quote }} }
+            - { name: ENABLE_STDOUT_MSGS, value: {{ $r.stdoutMessages | quote }} }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+          ports:
+            - { name: grpc, containerPort: 32767, protocol: TCP }
+          readinessProbe:
+            tcpSocket: { port: grpc }
+            periodSeconds: 10
+          livenessProbe:
+            tcpSocket: { port: grpc }
+            initialDelaySeconds: 15
+            periodSeconds: 20
+          resources:
+            {{- toYaml $r.resources | nindent 12 }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  # karmor and log consumers connect here
+  name: kubearmor
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "kubearmor.labels" (dict "ctx" . "component" "relay" "app" "kubearmor-relay") | nindent 4 }}
+spec:
+  ports:
+    - { name: grpc, port: 32767, protocol: TCP, targetPort: grpc }
+  selector:
+    kubearmor-app: kubearmor-relay
+{{- end }}
