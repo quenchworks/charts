@@ -13,25 +13,26 @@ import (
 )
 
 var netpolAllow = map[string][]string{
-	"argocd":                    {"probe"},
-	"coredns":                   {"health", "ready"},
-	"envoy-gateway":             {"health"},
-	"jaeger":                    {"health"},
-	"nginx-gateway-fabric":      {"health"},
-	"questdb":                   {"health"},
-	"trust-manager":             {"readiness"},
-	"apisix":                    {"control"},
-	"emissary":                  {"admin"},
-	"ferretdb":                  {"debug"},
-	"postgrest":                 {"admin"},
-	"elasticsearch":             {"http"},
-	"teleport":                  {"diag", "auth"},        // agents join through web/tunnel; tctl reaches auth in-pod
-	"apisix-ingress-controller": {"probe", "adc-status"}, // adc status, read inside the pod
-	"fulcio":                    {"grpc"},                // clients use the HTTP API
-	"kuma":                      {"diagnostics", "http"}, // the control-plane API is reached through port-forward
-	"headscale":                 {"metrics"},
-	"nats":                      {"monitor"},
-	"postgres-documentdb":       {"metrics"},
+	"haproxy-kubernetes-ingress": {"healthz"}, // kubelet probes only
+	"argocd":                     {"probe"},
+	"coredns":                    {"health", "ready"},
+	"envoy-gateway":              {"health"},
+	"jaeger":                     {"health"},
+	"nginx-gateway-fabric":       {"health"},
+	"questdb":                    {"health"},
+	"trust-manager":              {"readiness"},
+	"apisix":                     {"control"},
+	"emissary":                   {"admin"},
+	"ferretdb":                   {"debug"},
+	"postgrest":                  {"admin"},
+	"elasticsearch":              {"http"},
+	"teleport":                   {"diag", "auth"},        // agents join through web/tunnel; tctl reaches auth in-pod
+	"apisix-ingress-controller":  {"probe", "adc-status"}, // adc status, read inside the pod
+	"fulcio":                     {"grpc"},                // clients use the HTTP API
+	"kuma":                       {"diagnostics", "http"}, // the control-plane API is reached through port-forward
+	"headscale":                  {"metrics"},
+	"nats":                       {"monitor"},
+	"postgres-documentdb":        {"metrics"},
 }
 
 // renderNetpol renders with policies on, with TLS when the chart has a tls block and
