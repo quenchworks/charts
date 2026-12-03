@@ -1,0 +1,79 @@
+# QuenchWorks SonarQube Community Build: one SonarQube pod (web, Compute Engine and the embedded
+# Elasticsearch in one container) on a bundled PostgreSQL.
+image:
+  repository: ghcr.io/quenchworks/images/sonarqube
+  digest: "sha256:2657de78dd7fede63a16a536cc3c95930004deafe0df346aec16bed4f86cc37d"
+  pullPolicy: IfNotPresent
+
+nameOverride: ""
+fullnameOverride: ""
+imagePullSecrets: []
+
+# The admin password. SonarQube starts with admin/admin; a post-install Job changes it to this
+# value (or to a generated one, kept across upgrades, in the <release>-sonarqube-admin Secret).
+# SonarQube requires 12+ characters with an upper, a lower, a digit and a special character. The
+# Job passes it in a URL and a form body, so use letters, digits and - _ . ~ only.
+adminPassword: ""
+
+# Extra SONAR_* settings as env vars, e.g. [{name: SONAR_WEB_CONTEXT, value: /sonar}].
+extraEnv: []
+
+# The embedded Elasticsearch checks vm.max_map_count >= 524288 when its bootstrap checks run.
+# A container cannot raise it, so they are off by default. For production either raise it on
+# the nodes, or set initSysctl.enabled (a privileged init container that runs sysctl) and
+# esBootstrapChecks: true.
+esBootstrapChecks: false
+initSysctl:
+  enabled: false
+  vmMaxMapCount: 524288
+
+resources:
+  requests: { cpu: 500m, memory: 3Gi }
+  limits: { cpu: "2", memory: 6Gi }
+
+# data holds the Elasticsearch indexes; SonarQube rebuilds them from PostgreSQL if lost, which
+# takes a while on a large instance.
+persistence:
+  enabled: true
+  size: 10Gi
+  # storageClass: ""
+  accessModes: ["ReadWriteOnce"]
+
+service:
+  type: ClusterIP
+  port: 9000
+
+ingress:
+  enabled: false
+  className: ""
+  annotations: {}
+  hosts: []
+  tls: []
+
+# Bundled PostgreSQL (the QuenchWorks postgresql chart). SonarQube reads the password from the
+# Secret that chart generates (<release>-postgresql).
+postgresql:
+  enabled: true
+  auth:
+    # the bundled image creates auth.database only when it differs from the superuser
+    username: postgres
+    database: sonarqube
+  primary:
+    persistence:
+      enabled: true
+      size: 8Gi
+
+# Used when postgresql.enabled=false.
+externalDatabase:
+  # jdbc:postgresql://host:5432/sonarqube
+  url: ""
+  username: sonarqube
+  existingSecret: ""
+  existingSecretPasswordKey: password
+
+nodeSelector: {}
+tolerations: []
+affinity: {}
+
+podSecurityContext: {}
+containerSecurityContext: {}

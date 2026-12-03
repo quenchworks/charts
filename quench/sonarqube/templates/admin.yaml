@@ -1,0 +1,79 @@
+{{/* The admin password: given, or generated once and kept across upgrades. */}}
+{{- $pw := .Values.adminPassword -}}
+{{- if not $pw -}}
+{{- with lookup "v1" "Secret" .Release.Namespace (include "sonarqube.adminSecret" .) -}}
+{{- $pw = index .data "password" | b64dec -}}
+{{- end -}}
+{{- end -}}
+apiVersion: v1
+kind: Secret
+metadata:
+  name: {{ include "sonarqube.adminSecret" . }}
+  labels:
+    {{- include "quench-common.labels" . | nindent 4 }}
+  annotations:
+    helm.sh/resource-policy: keep
+type: Opaque
+data:
+  password: {{ default (printf "Qw-%s%s" (randAlphaNum 16) (randNumeric 4)) $pw | b64enc | quote }}
+---
+# SonarQube starts with admin/admin. Replace it before anyone can use it: wait for UP, then, unless the
+# stored password already works (an upgrade), change admin/admin to it.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ include "quench-common.fullname" . }}-admin-password
+  labels:
+    {{- include "quench-common.labels" . | nindent 4 }}
+  annotations:
+    helm.sh/hook: post-install,post-upgrade
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
+spec:
+  backoffLimit: 3
+  activeDeadlineSeconds: 1500
+  template:
+    spec:
+      restartPolicy: OnFailure
+      automountServiceAccountToken: false
+      securityContext:
+        {{- include "quench-common.podSecurityContext" . | nindent 8 }}
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: admin-password
+          image: {{ include "quench-common.image" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          # no wget or curl in the image: HTTP/1.0 over bash's /dev/tcp
+          command: ["/bin/bash", "-c"]
+          args:
+            - |
+              set -eu
+              H={{ include "quench-common.fullname" . }}; P={{ .Values.service.port }}
+              req() { # <method> <path> [user:pass] [form body]
+                local auth="" body="${4:-}"
+                [ -n "${3:-}" ] && auth="Authorization: Basic $(printf %s "$3" | base64 | tr -d '\n')"$'\r\n'
+                exec 3<>"/dev/tcp/$H/$P"
+                printf '%s %s HTTP/1.0\r\nHost: %s\r\n%sContent-Type: application/x-www-form-urlencoded\r\nContent-Length: %s\r\n\r\n%s' \
+                  "$1" "$2" "$H" "$auth" "${#body}" "$body" >&3
+                cat <&3; exec 3<&-
+              }
+              until req GET /api/system/status 2>/dev/null | grep -q '"status":"UP"'; do sleep 5; done
+              if req GET /api/authentication/validate "admin:$PW" | grep -q '"valid":true'; then
+                echo "admin password already set"; exit 0
+              fi
+              req POST /api/users/change_password admin:admin "login=admin&previousPassword=admin&password=$PW" | head -1
+              req GET /api/authentication/validate "admin:$PW" | grep -q '"valid":true'
+              echo "admin password set"
+          env:
+            - name: PW
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "sonarqube.adminSecret" . }}
+                  key: password
+          resources:
+            requests: { cpu: 10m, memory: 16Mi }
+            limits: { cpu: 100m, memory: 64Mi }
+          securityContext:
+            {{- include "quench-common.containerSecurityContext" . | nindent 12 }}

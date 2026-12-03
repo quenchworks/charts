@@ -1,0 +1,131 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "quench-common.fullname" . }}
+  labels:
+    {{- include "quench-common.labels" . | nindent 4 }}
+spec:
+  # one pod: the Community Build has no clustering, and the embedded Elasticsearch owns its data dir
+  replicas: 1
+  # the first start creates the schema and the Elasticsearch indexes: past the 600s default on a busy node
+  progressDeadlineSeconds: 1800
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      {{- include "quench-common.selectorLabels" . | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "quench-common.selectorLabels" . | nindent 8 }}
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        {{- include "quench-common.podSecurityContext" . | nindent 8 }}
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      initContainers:
+        {{- if .Values.initSysctl.enabled }}
+        # raises the node's vm.max_map_count for the embedded Elasticsearch; privileged by nature
+        - name: sysctl
+          image: {{ include "quench-common.image" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: ["/bin/sh", "-c", "sysctl -w vm.max_map_count={{ int .Values.initSysctl.vmMaxMapCount }}"]
+          securityContext:
+            privileged: true
+            runAsUser: 0
+            runAsNonRoot: false
+        {{- end }}
+        # SonarQube stops on a refused database connection at startup, so hold it until
+        # PostgreSQL accepts connections.
+        - name: wait-for-db
+          image: ghcr.io/quenchworks/images/postgresql@sha256:ed1112d83c0d9a14e1f23556e0c40626e310c1fe291d73065785d4a1952284e7
+          imagePullPolicy: IfNotPresent
+          command: ["/bin/sh", "-c"]
+          args:
+            - |
+              hp={{ include "sonarqube.db.hostport" . | quote }}
+              until pg_isready -h "${hp%:*}" -p "${hp##*:}" -t 3; do sleep 2; done
+          securityContext:
+            {{- include "quench-common.containerSecurityContext" . | nindent 12 }}
+      containers:
+        - name: sonarqube
+          image: {{ include "quench-common.image" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          env:
+            - name: SONAR_JDBC_URL
+              value: {{ include "sonarqube.db.url" . | quote }}
+            - name: SONAR_JDBC_USERNAME
+              value: {{ include "sonarqube.db.user" . | quote }}
+            - name: SONAR_JDBC_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "sonarqube.db.secret" . }}
+                  key: {{ include "sonarqube.db.secretKey" . }}
+            {{- if not .Values.esBootstrapChecks }}
+            - name: SONAR_ES_BOOTSTRAP_CHECKS_DISABLE
+              value: "true"
+            {{- end }}
+            {{- with .Values.extraEnv }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+          ports:
+            - name: http
+              containerPort: 9000
+          # the image has no wget or curl (Wolfi's busybox lacks wget); bash's /dev/tcp speaks HTTP.
+          # status answers 200 in every state (STARTING, DB_MIGRATION_NEEDED, UP), so read the body;
+          # the first start creates the schema and the Elasticsearch indexes
+          startupProbe:
+            exec:
+              command: ["/bin/bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/9000 && printf 'GET /api/system/status HTTP/1.0\\r\\n\\r\\n' >&3 && grep -q '\"status\":\"UP\"' <&3"]
+            periodSeconds: 10
+            failureThreshold: 60
+          readinessProbe:
+            exec:
+              command: ["/bin/bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/9000 && printf 'GET /api/system/status HTTP/1.0\\r\\n\\r\\n' >&3 && grep -q '\"status\":\"UP\"' <&3"]
+            periodSeconds: 15
+            timeoutSeconds: 5
+          livenessProbe:
+            tcpSocket: { port: http }
+            periodSeconds: 30
+            failureThreshold: 6
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+          securityContext:
+            {{- include "quench-common.containerSecurityContext" . | nindent 12 }}
+          volumeMounts:
+            - { name: data, mountPath: /opt/sonarqube/data }
+            - { name: extensions, mountPath: /opt/sonarqube/extensions }
+            - { name: logs, mountPath: /opt/sonarqube/logs }
+            - { name: temp, mountPath: /opt/sonarqube/temp }
+            - { name: tmp, mountPath: /tmp }
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      volumes:
+        - name: data
+          {{- if .Values.persistence.enabled }}
+          persistentVolumeClaim:
+            claimName: {{ include "quench-common.fullname" . }}-data
+          {{- else }}
+          emptyDir: {}
+          {{- end }}
+        - name: extensions
+          emptyDir: {}
+        - name: logs
+          emptyDir: {}
+        - name: temp
+          emptyDir: {}
+        - name: tmp
+          emptyDir: {}
