@@ -74,6 +74,7 @@ With TLS on, port 9998 serves HTTPS only and the probes switch to HTTPS.
 | `replicaCount` | `1` | Capped at 1 by the schema: see the storage note. |
 | `server.port` | `9998` | Above 1024, so nonroot binds it with no capability. |
 | `server.defaultUsername` | `admin` | Used when no auth method is configured. |
+| `server.insecureAllowUnauthenticated` | `false` | 5.30+ refuses to start with no auth method configured. Configure one through `extraConfig` (JWT/OIDC, mTLS, API token), or set this to serve every caller as `defaultUsername` (upstream: development only). |
 | `server.publicUrl` | `""` | Required for Google CSE / Microsoft DKE. |
 | `database.type` | `sqlite` | `sqlite` \| `postgresql` \| `mysql` \| `redis-findex`. |
 | `database.existingSecret` | `""` | Required for non-sqlite; holds the connection URL. |
@@ -111,3 +112,12 @@ server loads it at startup and exits without it.
 KMIP 2.1 endpoint at `/kmip/2_1`; `/version` is the cheapest liveness signal. Cosmian's
 `ckms` CLI and PKCS#11 provider are separate binaries and are not in this image. Depends on
 the `quench-common` library chart from `oci://ghcr.io/quenchworks/charts/quench-common`.
+
+## Upgrading to 0.1.0 (Cosmian KMS 5.30)
+
+Cosmian KMS 5.30 refuses to start on a non-loopback address when no authentication method is configured.
+Earlier chart versions ran 5.27 with no authentication, serving every caller as `server.defaultUsername`.
+Before upgrading, either configure authentication through `extraConfig` (for example `KMS_JWT_AUTH_PROVIDER`
+for OIDC, or `KMS_CLIENTS_CA_CERT_FILE` with `tls.enabled` for mTLS), or keep the old behaviour explicitly
+with `server.insecureAllowUnauthenticated: true`. 5.27.1 and 5.29.0 are no longer rebuilt: they carry
+cookie 0.16.2 (CVE-2026-140014), which only 5.30 drops.
