@@ -1,0 +1,79 @@
+# NeuVector: a controller (policy, REST API, admission webhooks), an enforcer on every node (DaemonSet), a
+# vulnerability scanner and the web console (manager). The controller finds its RBAC, Secrets and webhook
+# Services by fixed names (NeuVector 5.7.0 controller/resource/kubernetes_resource.go), so one release per
+# namespace. Digests are the contract with the image factory; they are never tags.
+
+controller:
+  image:
+    repository: ghcr.io/quenchworks/images/neuvector-controller
+    digest: sha256:2393c428d7a49f5537beb35124dfb23194825b83d8f3fd4de860562e8f803b15
+    pullPolicy: IfNotPresent
+  # Controllers form a cluster (Consul); use 3 for HA, never 2.
+  replicas: 1
+  # Registries the controller scans for images (comma-separated), e.g. "docker.io,ghcr.io".
+  searchRegistries: ""
+  # Keep configuration across controller restarts in a PVC (otherwise an emptyDir).
+  persistence:
+    enabled: false
+    size: 1Gi
+    storageClass: ""
+  resources:
+    requests: { cpu: 100m, memory: 512Mi }
+    limits: { cpu: "2", memory: 2Gi }
+  nodeSelector: {}
+  tolerations: []
+
+enforcer:
+  image:
+    repository: ghcr.io/quenchworks/images/neuvector-enforcer
+    digest: sha256:fc7e65b17ef572eadaf33ad61dfeca104f87ff652448a43151dacd41c65ce1ac
+    pullPolicy: IfNotPresent
+  resources:
+    requests: { cpu: 100m, memory: 256Mi }
+    limits: { cpu: "2", memory: 2Gi }
+  # Every node, control plane included.
+  tolerations:
+    - operator: Exists
+  nodeSelector: {}
+
+manager:
+  enabled: true
+  image:
+    repository: ghcr.io/quenchworks/images/neuvector-manager
+    digest: sha256:d9bc345625e0ecf8f673627b4899f0cb5c7112b816f0d4b1904c1d5a1e4e1b85
+    pullPolicy: IfNotPresent
+  service:
+    type: ClusterIP
+    port: 8443
+  resources:
+    requests: { cpu: 50m, memory: 512Mi }
+    limits: { cpu: "1", memory: 1Gi }
+  nodeSelector: {}
+  tolerations: []
+
+scanner:
+  enabled: true
+  image:
+    repository: ghcr.io/quenchworks/images/neuvector-scanner
+    digest: sha256:6c13a82ea529cc4b7b4099186753f723a6b863372fbb436435f6bcba6a3ce0ee
+    pullPolicy: IfNotPresent
+  replicas: 1
+  resources:
+    requests: { cpu: 50m, memory: 512Mi }
+    limits: { cpu: "2", memory: 2Gi }
+  nodeSelector: {}
+  tolerations: []
+
+# Container runtime socket on the nodes (kind and most distributions use containerd).
+runtimeSocket: /var/run/containerd/containerd.sock
+
+# Password of the first admin login (user admin). Empty: a random one is generated and kept across
+# upgrades; read it with kubectl get secret neuvector-bootstrap-secret -o jsonpath='{.data.bootstrapPassword}'.
+bootstrapPassword: ""
+
+# REST API service (controller, HTTPS 10443).
+api:
+  type: ClusterIP
+
+nameOverride: ""
+imagePullSecrets: []

@@ -1,0 +1,90 @@
+{{- $ns := .Release.Namespace -}}
+{{- range $sa := list "controller" "enforcer" "scanner" "basic" }}
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ $sa }}
+  labels:
+    {{- include "quench-common.labels" $ | nindent 4 }}
+{{- end }}
+{{/* Cluster roles: [name, apiGroup, resources, verbs]; each is bound to the controller only. */}}
+{{- $cluster := list
+  (list "neuvector-binding-app" "" (list "nodes" "pods" "services" "namespaces") (list "get" "list" "watch" "update"))
+  (list "neuvector-binding-rbac" "rbac.authorization.k8s.io" (list "roles" "rolebindings" "clusterroles" "clusterrolebindings") (list "get" "list" "watch"))
+  (list "neuvector-binding-admission" "admissionregistration.k8s.io" (list "validatingwebhookconfigurations" "mutatingwebhookconfigurations") (list "get" "list" "watch" "create" "update" "delete"))
+  (list "neuvector-binding-customresourcedefinition" "apiextensions.k8s.io" (list "customresourcedefinitions") (list "get" "watch" "create" "update"))
+  (list "neuvector-binding-nvsecurityrules" "neuvector.com" (list "nvsecurityrules" "nvclustersecurityrules") (list "get" "list" "delete"))
+  (list "neuvector-binding-nvgroupdefinitions" "neuvector.com" (list "nvgroupdefinitions") (list "get" "list" "delete"))
+  (list "neuvector-binding-nvadmissioncontrolsecurityrules" "neuvector.com" (list "nvadmissioncontrolsecurityrules") (list "get" "list" "delete"))
+  (list "neuvector-binding-nvresponserulesecurityrules" "neuvector.com" (list "nvresponserulesecurityrules") (list "get" "list" "delete"))
+  (list "neuvector-binding-nvdlpsecurityrules" "neuvector.com" (list "nvdlpsecurityrules") (list "get" "list" "delete"))
+  (list "neuvector-binding-nvwafsecurityrules" "neuvector.com" (list "nvwafsecurityrules") (list "get" "list" "delete"))
+  (list "neuvector-binding-nvvulnerabilityprofiles" "neuvector.com" (list "nvvulnerabilityprofiles") (list "get" "list" "delete"))
+  (list "neuvector-binding-nvcomplianceprofiles" "neuvector.com" (list "nvcomplianceprofiles") (list "get" "list" "delete")) }}
+{{- range $r := $cluster }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: {{ index $r 0 }}
+  labels:
+    {{- include "quench-common.labels" $ | nindent 4 }}
+rules:
+  - apiGroups: [{{ index $r 1 | quote }}]
+    resources: {{ index $r 2 | toJson }}
+    verbs: {{ index $r 3 | toJson }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: {{ index $r 0 }}
+  labels:
+    {{- include "quench-common.labels" $ | nindent 4 }}
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: {{ index $r 0 }} }
+subjects:
+  - { kind: ServiceAccount, name: controller, namespace: {{ $ns }} }
+{{- end }}
+---
+# read-only view of the cluster, as upstream's least-privilege mode grants
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: neuvector-binding-view
+  labels:
+    {{- include "quench-common.labels" . | nindent 4 }}
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: view }
+subjects:
+  - { kind: ServiceAccount, name: controller, namespace: {{ $ns }} }
+{{/* Namespace roles: [name, apiGroup, resources, verbs, subjects] */}}
+{{- $ns_roles := list
+  (list "neuvector-binding-secret" "" (list "secrets") (list "get" "list" "watch") (list "controller" "enforcer" "scanner"))
+  (list "neuvector-binding-secret-controller" "" (list "secrets") (list "create" "update" "patch") (list "controller"))
+  (list "neuvector-binding-lease" "coordination.k8s.io" (list "leases") (list "create" "get") (list "controller"))
+  (list "neuvector-binding-job-creation" "batch" (list "jobs") (list "create" "get" "delete") (list "controller"))
+  (list "neuvector-binding-scanner" "apps" (list "deployments") (list "get" "watch" "patch" "update") (list "controller")) }}
+{{- range $r := $ns_roles }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ index $r 0 }}
+  labels:
+    {{- include "quench-common.labels" $ | nindent 4 }}
+rules:
+  - apiGroups: [{{ index $r 1 | quote }}]
+    resources: {{ index $r 2 | toJson }}
+    verbs: {{ index $r 3 | toJson }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ index $r 0 }}
+  labels:
+    {{- include "quench-common.labels" $ | nindent 4 }}
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: Role, name: {{ index $r 0 }} }
+subjects:
+  {{- range $s := index $r 4 }}
+  - { kind: ServiceAccount, name: {{ $s }}, namespace: {{ $ns }} }
+  {{- end }}
+{{- end }}

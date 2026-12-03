@@ -1,0 +1,53 @@
+{{- if .Values.scanner.enabled }}
+{{- $s := .Values.scanner -}}
+{{- $lab := dict "ctx" . "app" "neuvector-scanner-pod" "component" "scanner" -}}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  # fixed: the controller patches this Deployment to roll new CVE databases (Role neuvector-binding-scanner)
+  name: neuvector-scanner-pod
+  labels:
+    {{- include "neuvector.labels" $lab | nindent 4 }}
+spec:
+  replicas: {{ $s.replicas }}
+  selector:
+    matchLabels:
+      {{- include "neuvector.selector" $lab | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "neuvector.labels" $lab | nindent 8 }}
+    spec:
+      serviceAccountName: scanner
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with $s.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with $s.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        {{- include "quench-common.podSecurityContext" . | nindent 8 }}
+      containers:
+        - name: neuvector-scanner-pod
+          image: {{ include "neuvector.image" $s.image }}
+          imagePullPolicy: {{ $s.image.pullPolicy }}
+          securityContext:
+            {{- include "quench-common.containerSecurityContext" . | nindent 12 }}
+          env:
+            {{- include "neuvector.podIPEnv" . | nindent 12 }}
+          resources:
+            {{- toYaml $s.resources | nindent 12 }}
+          volumeMounts:
+            - { name: tmp, mountPath: /tmp }
+            {{- include "neuvector.internalCertMounts" . | nindent 12 }}
+      volumes:
+        {{- include "neuvector.internalCertVolume" . | nindent 8 }}
+        - name: tmp
+          emptyDir: {}
+{{- end }}

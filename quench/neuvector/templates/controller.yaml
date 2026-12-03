@@ -1,0 +1,173 @@
+{{- $c := .Values.controller -}}
+{{- $lab := dict "ctx" . "app" "neuvector-controller-pod" "component" "controller" -}}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  # fixed: the controller finds its own Deployment by this name
+  name: neuvector-controller-pod
+  labels:
+    {{- include "neuvector.labels" $lab | nindent 4 }}
+spec:
+  replicas: {{ $c.replicas }}
+  selector:
+    matchLabels:
+      {{- include "neuvector.selector" $lab | nindent 6 }}
+  strategy:
+    type: RollingUpdate
+    rollingUpdate: { maxSurge: 1, maxUnavailable: 0 }
+  template:
+    metadata:
+      labels:
+        {{- include "neuvector.labels" $lab | nindent 8 }}
+    spec:
+      serviceAccountName: controller
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with $c.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with $c.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      affinity:
+        podAntiAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              podAffinityTerm:
+                topologyKey: kubernetes.io/hostname
+                labelSelector:
+                  matchLabels:
+                    {{- include "neuvector.selector" $lab | nindent 20 }}
+      containers:
+        - name: neuvector-controller-pod
+          image: {{ include "neuvector.image" $c.image }}
+          imagePullPolicy: {{ $c.image.pullPolicy }}
+          # The controller reads the runtime socket and the host's /proc and cgroups to map containers; it
+          # needs root and full privileges, overriding the image's default user (1001) for this container only.
+          securityContext:
+            privileged: true
+            runAsUser: 0
+            runAsGroup: 0
+          env:
+            {{- include "neuvector.podIPEnv" . | nindent 12 }}
+            - name: CTRL_SERVER_PORT
+              value: "10443"
+            - name: CTRL_PERSIST_CONFIG
+              value: "1"
+            # no NO_DEFAULT_ADMIN: it stops the controller from creating the admin user at all; on a new cluster the
+            # controller creates admin with the password from neuvector-bootstrap-secret (controller/kv/create.go)
+            {{- with $c.searchRegistries }}
+            - name: CTRL_SEARCH_REGISTRIES
+              value: {{ . | quote }}
+            {{- end }}
+          ports:
+            - { name: api, containerPort: 10443, protocol: TCP }
+            - { name: admission, containerPort: 20443, protocol: TCP }
+            - { name: crd-webhook, containerPort: 30443, protocol: TCP }
+            - { name: cluster-rpc, containerPort: 18300, protocol: TCP }
+            - { name: cluster-lan, containerPort: 18301, protocol: TCP }
+            - { name: cluster-lan-u, containerPort: 18301, protocol: UDP }
+            - { name: ready, containerPort: 18500, protocol: TCP }
+          readinessProbe:
+            httpGet: { path: /ready, port: 18500 }
+            initialDelaySeconds: 10
+            periodSeconds: 5
+          resources:
+            {{- toYaml $c.resources | nindent 12 }}
+          volumeMounts:
+            - { name: nv-share, mountPath: /var/neuvector }
+            - { name: runtime-sock, mountPath: /var/run/containerd/containerd.sock, readOnly: true }
+            - { name: proc, mountPath: /host/proc, readOnly: true }
+            - { name: cgroup, mountPath: /host/cgroup, readOnly: true }
+            {{- include "neuvector.internalCertMounts" . | nindent 12 }}
+      volumes:
+        {{- include "neuvector.internalCertVolume" . | nindent 8 }}
+        - name: nv-share
+          {{- if $c.persistence.enabled }}
+          persistentVolumeClaim: { claimName: neuvector-data }
+          {{- else }}
+          emptyDir: {}
+          {{- end }}
+        - name: runtime-sock
+          hostPath: { path: {{ .Values.runtimeSocket }}, type: Socket }
+        - name: proc
+          hostPath: { path: /proc, type: Directory }
+        - name: cgroup
+          hostPath: { path: /sys/fs/cgroup, type: Directory }
+{{- if $c.persistence.enabled }}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: neuvector-data
+  labels:
+    {{- include "neuvector.labels" $lab | nindent 4 }}
+  annotations:
+    helm.sh/resource-policy: keep
+spec:
+  accessModes: [ReadWriteMany]
+  {{- with $c.persistence.storageClass }}
+  storageClassName: {{ . }}
+  {{- end }}
+  resources:
+    requests:
+      storage: {{ $c.persistence.size }}
+{{- end }}
+---
+# headless: every component joins the controller cluster through it (CLUSTER_JOIN_ADDR)
+apiVersion: v1
+kind: Service
+metadata:
+  name: neuvector-svc-controller
+  labels:
+    {{- include "neuvector.labels" $lab | nindent 4 }}
+spec:
+  clusterIP: None
+  selector:
+    {{- include "neuvector.selector" $lab | nindent 4 }}
+  ports:
+    - { name: cluster-tcp-18300, port: 18300, protocol: TCP }
+    - { name: cluster-tcp-18301, port: 18301, protocol: TCP }
+    - { name: cluster-udp-18301, port: 18301, protocol: UDP }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: neuvector-svc-controller-api
+  labels:
+    {{- include "neuvector.labels" $lab | nindent 4 }}
+spec:
+  type: {{ .Values.api.type }}
+  selector:
+    {{- include "neuvector.selector" $lab | nindent 4 }}
+  ports:
+    - { name: controller-api, port: 10443, targetPort: 10443, protocol: TCP }
+---
+# fixed names: the controller registers its webhooks against these (5.7.0 kubernetes_resource.go:254-255)
+apiVersion: v1
+kind: Service
+metadata:
+  name: neuvector-svc-admission-webhook
+  labels:
+    {{- include "neuvector.labels" $lab | nindent 4 }}
+spec:
+  selector:
+    {{- include "neuvector.selector" $lab | nindent 4 }}
+  ports:
+    - { name: admission-webhook, port: 443, targetPort: 20443, protocol: TCP }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: neuvector-svc-crd-webhook
+  labels:
+    {{- include "neuvector.labels" $lab | nindent 4 }}
+spec:
+  selector:
+    {{- include "neuvector.selector" $lab | nindent 4 }}
+  ports:
+    - { name: crd-webhook, port: 443, targetPort: 30443, protocol: TCP }

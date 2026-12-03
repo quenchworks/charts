@@ -1,0 +1,66 @@
+{{- $e := .Values.enforcer -}}
+{{- $lab := dict "ctx" . "app" "neuvector-enforcer-pod" "component" "enforcer" -}}
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: neuvector-enforcer-pod
+  labels:
+    {{- include "neuvector.labels" $lab | nindent 4 }}
+spec:
+  selector:
+    matchLabels:
+      {{- include "neuvector.selector" $lab | nindent 6 }}
+  updateStrategy:
+    type: RollingUpdate
+  template:
+    metadata:
+      labels:
+        {{- include "neuvector.labels" $lab | nindent 8 }}
+    spec:
+      serviceAccountName: enforcer
+      # The enforcer inspects and filters every container's processes and traffic on its node.
+      hostPID: true
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with $e.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with $e.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: neuvector-enforcer-pod
+          image: {{ include "neuvector.image" $e.image }}
+          imagePullPolicy: {{ $e.image.pullPolicy }}
+          # privileged and root: network and process enforcement on the host (image default user is 1001)
+          securityContext:
+            privileged: true
+            runAsUser: 0
+            runAsGroup: 0
+          env:
+            {{- include "neuvector.podIPEnv" . | nindent 12 }}
+          resources:
+            {{- toYaml $e.resources | nindent 12 }}
+          volumeMounts:
+            - { name: modules, mountPath: /lib/modules, readOnly: true }
+            - { name: runtime-sock, mountPath: /var/run/containerd/containerd.sock, readOnly: true }
+            - { name: proc, mountPath: /host/proc, readOnly: true }
+            - { name: cgroup, mountPath: /host/cgroup, readOnly: true }
+            - { name: debug, mountPath: /var/nv_debug }
+            {{- include "neuvector.internalCertMounts" . | nindent 12 }}
+      volumes:
+        {{- include "neuvector.internalCertVolume" . | nindent 8 }}
+        - name: modules
+          hostPath: { path: /lib/modules, type: Directory }
+        - name: runtime-sock
+          hostPath: { path: {{ .Values.runtimeSocket }}, type: Socket }
+        - name: proc
+          hostPath: { path: /proc, type: Directory }
+        - name: cgroup
+          hostPath: { path: /sys/fs/cgroup, type: Directory }
+        - name: debug
+          emptyDir: {}

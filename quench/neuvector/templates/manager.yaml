@@ -1,0 +1,79 @@
+{{- if .Values.manager.enabled }}
+{{- $m := .Values.manager -}}
+{{- $lab := dict "ctx" . "app" "neuvector-manager-pod" "component" "manager" -}}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: neuvector-manager-pod
+  labels:
+    {{- include "neuvector.labels" $lab | nindent 4 }}
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      {{- include "neuvector.selector" $lab | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "neuvector.labels" $lab | nindent 8 }}
+    spec:
+      serviceAccountName: basic
+      automountServiceAccountToken: false
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with $m.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with $m.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        {{- include "quench-common.podSecurityContext" . | nindent 8 }}
+      containers:
+        - name: neuvector-manager-pod
+          image: {{ include "neuvector.image" $m.image }}
+          imagePullPolicy: {{ $m.image.pullPolicy }}
+          securityContext:
+            {{- include "quench-common.containerSecurityContext" . | nindent 12 }}
+          env:
+            - name: CTRL_SERVER_IP
+              value: {{ printf "neuvector-svc-controller-api.%s" .Release.Namespace }}
+            - name: CTRL_SERVER_PORT
+              value: "10443"
+            - name: MANAGER_SERVER_PORT
+              value: {{ $m.service.port | quote }}
+          ports:
+            - { name: https, containerPort: {{ $m.service.port }}, protocol: TCP }
+          readinessProbe:
+            httpGet: { path: /, port: https, scheme: HTTPS }
+            initialDelaySeconds: 20
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: { path: /, port: https, scheme: HTTPS }
+            initialDelaySeconds: 60
+            periodSeconds: 20
+          resources:
+            {{- toYaml $m.resources | nindent 12 }}
+          volumeMounts:
+            - { name: tmp, mountPath: /tmp }
+      volumes:
+        - name: tmp
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: neuvector-service-webui
+  labels:
+    {{- include "neuvector.labels" $lab | nindent 4 }}
+spec:
+  type: {{ $m.service.type }}
+  selector:
+    {{- include "neuvector.selector" $lab | nindent 4 }}
+  ports:
+    - { name: manager, port: {{ $m.service.port }}, targetPort: https, protocol: TCP }
+{{- end }}
