@@ -83,6 +83,7 @@ func Deps(args []string) int {
 			}
 			m := re.FindStringSubmatchIndex(t)
 			t = t[:m[0]] + t[m[2]:m[3]] + sub.Version + t[m[1]:]
+			t = syncImages(t, core.ReadFile(core.ChartsRoot, "quench", d.Name, "Chart.yaml"))
 			notes = append(notes, fmt.Sprintf("%s subchart %s -> %s", d.Name, d.Version, sub.Version))
 			k = max(k, subBump(d.Version, sub.Version))
 		}
@@ -107,4 +108,16 @@ func Deps(args []string) int {
 	}
 	fmt.Printf("%d chart(s) moved onto their current subcharts\n", moved)
 	return 0
+}
+
+var imageRef = regexp.MustCompile(`(ghcr\.io/quenchworks/images/[^@\s"]+)@sha256:[0-9a-f]{64}`)
+
+// syncImages points the parent's digest pins for each image the subchart lists at the subchart's
+// own digest, so a moved dependency does not leave artifacthub.io/images on the old image.
+func syncImages(parent, sub string) string {
+	for _, m := range imageRef.FindAllStringSubmatch(sub, -1) {
+		re := regexp.MustCompile(regexp.QuoteMeta(m[1]) + `@sha256:[0-9a-f]{64}`)
+		parent = re.ReplaceAllLiteralString(parent, m[0])
+	}
+	return parent
 }
