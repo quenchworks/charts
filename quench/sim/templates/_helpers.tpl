@@ -53,6 +53,12 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 - { name: BETTER_AUTH_URL, value: {{ $url | quote }} }
 {{- include "sim.dbEnv" . }}
 {{- include "sim.secretEnv" . }}
+{{- if and .Values.valkey.enabled (not (hasKey .Values.settings "REDIS_URL")) }}
+- name: SIM_VALKEY_PASSWORD
+  valueFrom:
+    secretKeyRef: { name: {{ printf "%s-valkey" .Release.Name }}, key: valkey-password }
+- { name: REDIS_URL, value: "redis://:$(SIM_VALKEY_PASSWORD)@{{ .Release.Name }}-valkey:6379" }
+{{- end }}
 {{- range $k, $v := .Values.settings }}
 - { name: {{ $k }}, value: {{ $v | quote }} }
 {{- end }}

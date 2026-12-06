@@ -37,6 +37,7 @@ through `settings` and `extraEnvVarsSecret` (for example `OPENAI_API_KEY`, or `O
 | `socketUrl` | `""` | Where browsers reach the realtime server; empty means the page origin under `/socket.io` (the Ingress routes it) |
 | `secret.existingSecret` | `""` | A Secret with `better-auth-secret`, `encryption-key`, `internal-api-secret`, `cron-secret` instead |
 | `realtime.enabled` | `true` | The realtime server; set `REDIS_URL` in `settings` before raising `realtime.replicaCount` |
+| `valkey.enabled` | `true` | The bundled Valkey that realtime needs (`REDIS_URL` is built from it); turn it off and set `REDIS_URL` in `settings` to use your own Redis |
 | `cronjobs.enabled` | `true` | Scheduled work; `cronjobs.jobs` maps a name to a `schedule` and the `paths` it calls |
 | `postgresql.enabled` | `true` | The bundled PostgreSQL; or `externalDatabase.existingSecret` with a `DATABASE_URL` to a server with pgvector |
 | `settings` | `{}` | More Sim environment variables on the app and realtime pods |
