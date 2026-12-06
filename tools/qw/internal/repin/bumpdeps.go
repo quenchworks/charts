@@ -64,6 +64,7 @@ func Deps(args []string) int {
 	moved := 0
 	for _, c := range names {
 		var notes []string
+		k := patch
 		cp := filepath.Join(core.ChartsRoot, "quench", c, "Chart.yaml")
 		t := core.ReadFile(cp)
 		for _, d := range metas[c].Dependencies {
@@ -83,12 +84,13 @@ func Deps(args []string) int {
 			m := re.FindStringSubmatchIndex(t)
 			t = t[:m[0]] + t[m[2]:m[3]] + sub.Version + t[m[1]:]
 			notes = append(notes, fmt.Sprintf("%s subchart %s -> %s", d.Name, d.Version, sub.Version))
+			k = max(k, subBump(d.Version, sub.Version))
 		}
 		if len(notes) == 0 {
 			continue
 		}
 		if cur := metas[c].Version; cur == headVersion(c) {
-			t = common.ReplaceFirst(regexp.MustCompile(`(?m)^version:\s*\S+`), t, "version: "+bumpPatch(cur))
+			t = common.ReplaceFirst(regexp.MustCompile(`(?m)^version:\s*\S+`), t, "version: "+nextVersion(cur, k))
 			block := "  artifacthub.io/changes: |\n    - kind: changed\n      description: \"Bumped the " + strings.Join(notes, ", ") + ".\"\n"
 			if strings.Contains(t, "artifacthub.io/changes:") {
 				t = common.ReplaceFirst(regexp.MustCompile(`  artifacthub\.io/changes: \|\n(?:    .*\n)+`), t, block)

@@ -165,6 +165,18 @@ The shared `quench-common` library chart lives in its own repo, [quenchworks/com
 
 The image factory builds and signs an image, then fires an `image-published` dispatch to this repo. `on-digest.yml` repins the chart's `values.yaml` to the new digest and commits. That push triggers `release-<app>.yml`, which lints, templates, installs into a kind cluster and runs a real client roundtrip as a gate, then packages and pushes the cosign-signed OCI chart and publishes the ArtifactHub metadata.
 
+## Versioning
+
+A chart version tells you what changed, so you can decide whether to read the notes before you upgrade:
+
+| Bump | When |
+|---|---|
+| major (`2.0.0`) | the app's major version moves, or a values key is removed or renamed |
+| minor (`1.3.0`) | the app ships a new release, or the chart gains a feature or values key |
+| patch (`1.2.4`) | the same app version on a rebuilt image digest (CVE fixes), or a chart fix |
+
+`qw repin` and `qw bump-deps` pick the bump from the app and subchart versions they move. Charts released before this rule are on `0.0.x`; each one moves to `1.0.0` on its next release. Stacks follow their subcharts: a subchart's major is a major for the stack.
+
 ## The clean-room rule
 
 Charts here are written from each application's own upstream documentation. They are not copied or adapted from any other vendor's charts. See [CONTRIBUTING](https://github.com/quenchworks/.github/blob/main/CONTRIBUTING.md).

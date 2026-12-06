@@ -162,7 +162,7 @@ func FromLock(args []string) int {
 		ver := regexp.MustCompile(`(?m)^version:\s*(\S+)`).FindStringSubmatch(t)[1]
 		desc := "Re-pinned " + strings.Join(uniq(notes), ", ") + " to the rebuilt digests."
 		if ver == headVersion(c) {
-			t = common.ReplaceFirst(regexp.MustCompile(`(?m)^version:\s*\S+`), t, "version: "+bumpPatch(ver))
+			t = common.ReplaceFirst(regexp.MustCompile(`(?m)^version:\s*\S+`), t, "version: "+nextVersion(ver, patch))
 			t = replaceFirstExpand(regexp.MustCompile(`(artifacthub\.io/changes: \|\n\s+- kind: )\w+(\n\s+description: )"[^"]*"`), t, "${1}changed${2}\""+desc+"\"")
 		} else {
 			// repin already bumped it in this run: add to its note instead of a second bump

@@ -25,7 +25,7 @@ var commands = map[string]struct {
 	"check-pins":              {checkpins.Run, "[--lock path]", "every pin is a published image and every subchart is current"},
 	"check-default-passwords": {func([]string) int { return passwords.Run() }, "", "no chart ships a fixed default password"},
 	"check-netpol-ports":      {netpol.Run, "[chart...]", "every listening port is allowed by the chart's NetworkPolicy"},
-	"repin":                   {repin.Pins, "<chart> <appVersion> <digest>", "move a chart to a new image digest, patch-bump it"},
+	"repin":                   {repin.Pins, "<chart> <appVersion> <digest>", "move a chart to a new image digest and bump its version"},
 	"repin-stacks":            {repin.Stacks, "[--audit] | <image> <sha256:...> [...]", "re-pin the stacks that bundle an image"},
 	"bump-deps":               {repin.Deps, "[--published-only]", "move charts onto their subcharts' current versions (one wave)"},
 	"repin-lock":              {repin.FromLock, "[--images <checkout>] [--depth N]", "re-pin every pin missing from the lock to the newest digest on its line"},

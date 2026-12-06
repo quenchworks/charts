@@ -94,7 +94,7 @@ func bumpStackVersion(st, note string) (string, error) {
 	cp := filepath.Join(core.ChartsRoot, "quench", st, "Chart.yaml")
 	t := core.ReadFile(cp)
 	m := regexp.MustCompile(`(?m)^version:\s*(\S+)`).FindStringSubmatch(t)
-	nv := bumpPatch(m[1])
+	nv := nextVersion(m[1], patch)
 	t = common.ReplaceFirst(regexp.MustCompile(`(?m)^version:\s*\S+`), t, "version: "+nv)
 	block := "  artifacthub.io/changes: |\n    - kind: security\n      description: \"" + note + "\"\n"
 	if strings.Contains(t, "artifacthub.io/changes:") {

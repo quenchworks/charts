@@ -6,7 +6,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
-	"strconv"
 	"strings"
 
 	"github.com/quenchworks/charts/tools/qw/internal/common"
@@ -14,13 +13,6 @@ import (
 )
 
 var digestRe = regexp.MustCompile(`sha256:[0-9a-f]{64}`)
-
-func bumpPatch(v string) string {
-	p := strings.Split(strings.TrimSpace(v), ".")
-	n, _ := strconv.Atoi(p[len(p)-1])
-	p[len(p)-1] = strconv.Itoa(n + 1)
-	return strings.Join(p, ".")
-}
 
 func Pins(argv []string) int {
 	var args []string
@@ -83,7 +75,7 @@ func Pins(argv []string) int {
 	}
 	oldver := regexp.MustCompile(`(?m)^version:\s*(\S+)`).FindStringSubmatch(ctext)[1]
 	oldapp := regexp.MustCompile(`(?m)^appVersion:\s*"?([^"\n]+)"?`).FindStringSubmatch(ctext)[1]
-	newver := bumpPatch(oldver)
+	newver := nextVersion(oldver, appBump(oldapp, appver))
 	vtext = strings.ReplaceAll(vtext, old, digest)
 	ctext = strings.ReplaceAll(ctext, old, digest)
 	// the tag beside our image's digest follows the app version
