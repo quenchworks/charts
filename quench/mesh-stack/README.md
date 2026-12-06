@@ -7,9 +7,9 @@ cosign-signed.
 
 | Component | Chart | Name in the cluster |
 |---|---|---|
-| istiod 1.30.8 (control plane, CA) | istiod 0.0.12 | Deployment and Service `istiod` |
-| Istio CNI node agent 1.30.8 | istio-cni 0.0.8 | DaemonSet `istio-cni-node` |
-| ztunnel 1.30.8 (L4 proxy) | ztunnel 0.0.7 | DaemonSet `ztunnel` |
+| istiod 1.30.9 (control plane, CA) | istiod 0.0.17 | Deployment and Service `istiod` |
+| Istio CNI node agent 1.30.9 | istio-cni 0.0.14 | DaemonSet `istio-cni-node` |
+| ztunnel 1.30.9 (L4 proxy) | ztunnel 0.0.12 | DaemonSet `ztunnel` |
 
 ## Install
 
