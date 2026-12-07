@@ -66,7 +66,38 @@ jobs:
           kubectl rollout status deployment/rtest-ejbca --timeout=900s
           grep -q 'CN=GateCA,O=Quenchworks' <<<"$(cli ca listcas)" || { echo "the CA is gone after a restart"; exit 1; }
           fwd crl
-          echo "ejbca: health ALLOK, CA created and a certificate issued through the CLI, CRL served, CA kept across a pod restart: ok"
+          # client-certificate TLS for the admin and RA web: the README bootstrap, end to end
+          cli ca init --caname ManagementCA --dn "CN=ManagementCA,O=Quenchworks" --tokenType soft --tokenPass null \
+            --keytype RSA --keyspec 2048 -v 365 --policy null -s SHA256WithRSA
+          cli ra addendentity --username tlsserver --dn "CN=localhost" --altname "dNSName=localhost" --caname ManagementCA \
+            --type 1 --token P12 --password Gate-Tls-2026 --certprofile SERVER
+          cli ra setclearpwd tlsserver Gate-Tls-2026
+          cli ra addendentity --username superadmin --dn "CN=SuperAdmin" --caname ManagementCA --type 1 --token P12 --password Gate-Admin-2026
+          cli ra setclearpwd superadmin Gate-Admin-2026
+          cli batch tlsserver -dir /tmp/tls
+          cli batch superadmin -dir /tmp/tls
+          cli roles addrolemember --role "Super Administrator Role" --caname ManagementCA --with WITH_COMMONNAME --value SuperAdmin
+          cli ca getcacert --caname ManagementCA -f /tmp/tls/ca.pem
+          kubectl exec deploy/rtest-ejbca -- keytool -importcert -noprompt -alias managementca -file /tmp/tls/ca.pem \
+            -keystore /tmp/tls/truststore.p12 -storetype PKCS12 -storepass Gate-Tls-2026
+          for f in tlsserver truststore superadmin; do kubectl exec deploy/rtest-ejbca -- base64 /tmp/tls/$f.p12 | base64 -d > /tmp/$f.p12; done
+          kubectl create secret generic ejbca-tls --from-file=keystore.p12=/tmp/tlsserver.p12 \
+            --from-file=truststore.p12=/tmp/truststore.p12 --from-literal=password=Gate-Tls-2026
+          helm upgrade rtest "${CHART_DIR}" -f "${CHART_DIR}/ci/default-values.yaml" --set tls.existingSecret=ejbca-tls --wait --timeout 20m
+          kubectl rollout status deployment/rtest-ejbca --timeout=900s
+          tlsfwd() { kubectl port-forward svc/rtest-ejbca 8443:8443 >/tmp/pf.log 2>&1 & local pf=$!; sleep 3; local rc=0; "$@" || rc=$?; kill $pf 2>/dev/null || true; return $rc; }
+          # the admin web answers 200 either way: the page tells a session from a refusal
+          admin() {
+            S=https://127.0.0.1:8443
+            grep -q 'EJBCA Administration' <<<"$(curl -fsSk --cert-type P12 --cert /tmp/superadmin.p12:Gate-Admin-2026 "$S/ejbca/adminweb/")" \
+              || { echo "the superadmin certificate does not open the admin web"; return 1; }
+            grep -q 'No client certificate was presented' <<<"$(curl -fsSk "$S/ejbca/adminweb/")" \
+              || { echo "the admin web did not refuse a request without a client certificate"; return 1; }
+            grep -q 'Logged in as SuperAdmin' <<<"$(curl -fsSk --cert-type P12 --cert /tmp/superadmin.p12:Gate-Admin-2026 "$S/ejbca/ra/")" \
+              || { echo "the superadmin certificate does not log in to the RA web"; return 1; }
+          }
+          tlsfwd admin
+          echo "ejbca: health ALLOK, CA created and a certificate issued through the CLI, CRL served, CA kept across a pod restart, admin and RA web open with a CLI-issued superadmin certificate and refuse without one: ok"
 
       - name: Why the install gate failed
         if: failure()
