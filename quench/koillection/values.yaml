@@ -1,0 +1,125 @@
+# The digest below is the contract with the image factory. CI rewrites it from
+# the image-published dispatch after every green image build. It is never a tag.
+image:
+  repository: ghcr.io/quenchworks/images/koillection
+  digest: "sha256:d30e310e1646f9e452f5a0f93d901daed9e1866f4023d07b48a8aa406c59ebe2"
+  pullPolicy: IfNotPresent
+
+nameOverride: ""
+
+# Koillection keeps uploads and the JWT keypair on the volume: one replica (Recreate).
+replicaCount: 1
+updateStrategy:
+  type: Recreate
+
+# The first admin, created on the first start while the database has no user (upstream otherwise shows an open
+# first-connection page). The password must be at least 8 characters; empty: generated into the Secret
+# <fullname> (admin-password). Change it later in the app; the chart does not reset it.
+admin:
+  username: admin
+  email: ""            # default <username>@localhost.localdomain
+  password: ""
+
+# APP_SECRET (sessions, remember-me, CSRF) and the passphrase of the API's JWT keypair. Empty: generated into the
+# Secret <fullname> (app-secret, jwt-passphrase) once and kept across upgrades.
+secret:
+  existingSecret: ""   # a Secret with keys app-secret, jwt-passphrase and admin-password instead
+
+# More environment variables, e.g. TZ: Europe/Amsterdam (also the admin's time zone), or CORS_ALLOW_ORIGIN.
+settings: {}
+
+# The bundled PostgreSQL (the catalog's postgresql chart). Off: set externalDatabase.
+postgresql:
+  enabled: true
+  auth:
+    username: koillection
+    password: ""
+    database: koillection_db   # differs from the user: the catalog postgresql creates POSTGRES_DB only then
+  primary:
+    persistence:
+      enabled: true
+      size: 5Gi
+
+# Your own PostgreSQL or MySQL when postgresql.enabled=false. version is the server version Doctrine plans for
+# (e.g. 18 for PostgreSQL, 8.4 for MySQL).
+externalDatabase:
+  driver: pdo_pgsql    # or pdo_mysql
+  host: ""
+  port: 5432
+  database: koillection
+  username: koillection
+  version: "18"
+  existingSecret: ""
+  existingSecretPasswordKey: password
+
+# The data volume (/var/lib/koillection): uploaded images, the JWT keypair, and the cache.
+persistence:
+  enabled: true
+  existingClaim: ""
+  accessModes: [ReadWriteOnce]
+  size: 5Gi
+  storageClass: ""
+  annotations: {}
+
+resources:
+  requests: { cpu: 50m, memory: 256Mi }
+  limits: { cpu: 2, memory: 1Gi }
+
+service:
+  type: ClusterIP
+  port: 8080
+  annotations: {}
+  externalTrafficPolicy: ""
+
+# Native TLS: nginx serves HTTPS instead of HTTP on its one port from the PEM pair at /tls. The
+# certificate comes from the first source set: existingSecret, then a cert-manager Certificate, else a
+# Helm-generated CA + certificate.
+tls:
+  enabled: false
+  existingSecret: ""
+  certManager:
+    enabled: false
+    issuerRef: { name: "", kind: ClusterIssuer }
+    dnsNames: []
+    duration: ""
+  selfSigned:
+    validityDays: 365
+
+# --- Common production knobs, wired through quench-common (all optional) ---
+podLabels: {}
+podAnnotations: {}
+nodeSelector: {}
+affinity: {}
+tolerations: []
+topologySpreadConstraints: []
+priorityClassName: ""
+schedulerName: ""
+terminationGracePeriodSeconds: 30
+extraEnvVars: []
+extraEnvVarsCM: ""
+extraEnvVarsSecret: ""
+extraVolumes: []
+extraVolumeMounts: []
+initContainers: []
+sidecars: []
+lifecycleHooks: {}
+podSecurityContext: {}
+containerSecurityContext: {}
+livenessProbe: {}
+readinessProbe: {}
+customLivenessProbe: {}
+customReadinessProbe: {}
+customStartupProbe: {}
+
+serviceAccount:
+  create: true
+  name: ""
+  annotations: {}
+
+networkPolicy:
+  enabled: true
+  allowExternal: true
+
+podDisruptionBudget:
+  enabled: false
+  minAvailable: 1

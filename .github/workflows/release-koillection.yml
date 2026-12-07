@@ -1,0 +1,164 @@
+name: release-koillection
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "quench/koillection/**"
+      - ".github/workflows/release-koillection.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write        # push the OCI chart to GHCR
+  id-token: write
+
+env:
+  CHART_DIR: quench/koillection
+  OCI_REPO: oci://ghcr.io/quenchworks/charts
+
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: azure/setup-helm@9bc31f4ebc9c6b171d7bfbaa5d006ae7abdb4310 # v5.0.1
+      - uses: helm/kind-action@1544676c07bb3570fcb70166beaa07c4528fd4aa # v1.15.1
+      - uses: sigstore/cosign-installer@7e8b541eb2e61bf99390e1afd4be13a184e9ebc5 # v3.10.1
+
+      - name: Log in to GHCR (for cosign)
+        uses: docker/login-action@81c6f93d4bc991e510b342a00b419b3bb4efc5c6 # v4.7.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Lint and template
+        run: |
+          helm dependency build "${CHART_DIR}"
+          helm lint "${CHART_DIR}" -f "${CHART_DIR}/ci/default-values.yaml"
+          helm template "${CHART_DIR}" -f "${CHART_DIR}/ci/default-values.yaml" >/dev/null
+
+      - name: Install gate (kind)
+        run: |
+          set -o pipefail
+          helm install rtest "${CHART_DIR}" -f "${CHART_DIR}/ci/default-values.yaml" --wait --timeout 15m
+          kubectl rollout status deployment/rtest-koillection --timeout=600s
+          PW=Quench-CI-koillection-2026; T="Quench Gate Collection"
+          fwd() { kubectl port-forward svc/rtest-koillection 8080:8080 >/tmp/pf.log 2>&1 & local pf=$!; sleep 3; local rc=0; "$@" || rc=$?; kill $pf 2>/dev/null || true; return $rc; }
+          code() { curl -s -o /tmp/ko.out -w '%{http_code}' $CURL -c /tmp/ko.jar -b /tmp/ko.jar "$@"; }
+          last() { curl -s -o /tmp/ko.out -w '%{url_effective}' -L $CURL -c /tmp/ko.jar -b /tmp/ko.jar "$@"; }
+          csrf() { grep -o 'name="_csrf_token" value="[^"]*"' /tmp/ko.out | head -1 | cut -d'"' -f4; }
+          # the web login form at /, then the collections page
+          login() {
+            rm -f /tmp/ko.jar
+            code "$1/" >/dev/null
+            local t; t=$(csrf); [ -n "$t" ] || return 1
+            code --data-urlencode "_csrf_token=$t" --data-urlencode _login=admin --data-urlencode "_password=$2" "$1/" >/dev/null
+            case "$(last "$1/collections")" in */collections) return 0;; *) return 1;; esac
+          }
+          # a token for the JSON API from the JWT keypair on the volume
+          jwt() { curl -s $CURL -H 'Content-Type: application/json' -d "{\"username\":\"admin\",\"password\":\"$PW\"}" "$1/api/authentication_token" | sed -n 's/.*"token":"\([^"]*\)".*/\1/p'; }
+          ready() { for _ in $(seq 1 90); do case "$(code "$1/")" in [23]??) return 0;; esac; sleep 2; done; echo "no /"; return 1; }
+          gate() {
+            local b=$1; ready "$b" || return 1
+            rm -f /tmp/ko.jar
+            case "$(last "$b/first-connection")" in */first-connection) echo "the first-connection page is open"; return 1;; esac
+            rm -f /tmp/ko.jar
+            case "$(last "$b/collections")" in */collections) echo "the collections page opened without a login"; return 1;; esac
+            ! login "$b" wrong-password-1 || { echo "a wrong password signed in"; return 1; }
+            login "$b" "$PW" || { echo "the admin did not sign in"; return 1; }
+            grep -q "$T" /tmp/ko.out || { echo "the collection is not listed"; return 1; }
+            local k; k=$(jwt "$b"); [ -n "$k" ] || { echo "no API token"; return 1; }
+            [ "$(curl -s $CURL -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $k" -H 'Accept: application/json' "$b/api/collections")" = 200 ] \
+              || { echo "the API refused the token"; return 1; }
+          }
+          first() {
+            local b=$1; ready "$b" || return 1
+            local k; k=$(jwt "$b"); [ -n "$k" ] || { echo "no API token"; return 1; }
+            [ "$(curl -s $CURL -o /tmp/ko.api -w '%{http_code}' -H "Authorization: Bearer $k" -H 'Content-Type: application/json' \
+              -H 'Accept: application/json' -d "{\"title\":\"$T\"}" "$b/api/collections")" = 201 ] || { echo "creating a collection failed: $(head -c 300 /tmp/ko.api)"; return 1; }
+            gate "$b"
+          }
+          CURL="" fwd first http://127.0.0.1:8080
+          # the collection (PostgreSQL), the admin and the JWT keypair (PVC) survive a pod restart
+          kubectl delete pod -l app.kubernetes.io/instance=rtest,app.kubernetes.io/name=koillection --wait=true
+          kubectl rollout status deployment/rtest-koillection --timeout=600s
+          CURL="" fwd gate http://127.0.0.1:8080
+          # native TLS on the same port with the Helm-made CA, plain HTTP refused
+          helm upgrade rtest "${CHART_DIR}" -f "${CHART_DIR}/ci/default-values.yaml" --set tls.enabled=true --wait --timeout 10m
+          kubectl rollout status deployment/rtest-koillection --timeout=600s
+          kubectl get secret rtest-koillection-tls -o jsonpath='{.data.ca\.crt}' | base64 -d > /tmp/ko-ca.crt
+          tlsgate() { gate https://rtest-koillection:8080; }
+          CURL="--cacert /tmp/ko-ca.crt --resolve rtest-koillection:8080:127.0.0.1" fwd tlsgate
+          plain() { ! curl -fsS -o /dev/null http://127.0.0.1:8080/ 2>/dev/null; }
+          fwd plain || { echo "plain HTTP still answers with tls.enabled"; exit 1; }
+          echo "koillection: first-connection page closed, login required, wrong password refused, a collection created through the JWT API shows on the web page, kept across a pod restart, native TLS: ok"
+
+      - name: Why the install gate failed
+        if: failure()
+        run: |
+          kubectl get pods -o wide || true
+          kubectl describe pods || true
+          kubectl get events --sort-by=.lastTimestamp | tail -40 || true
+          for p in $(kubectl get pods -o name); do
+            for c in $(kubectl get "$p" -o jsonpath='{.spec.containers[*].name}'); do
+              echo "=== $p [$c] current"
+              kubectl logs "$p" -c "$c" --tail=400 || true
+              echo "=== $p [$c] previous"
+              kubectl logs "$p" -c "$c" --previous --tail=400 || true
+            done
+          done
+
+      # A push that edits this workflow re-runs the whole release, including for a
+      # chart whose version is already published (one bulk edit once fired 161
+      # releases). The gate above still runs, which is what a workflow edit needs;
+      # an existing version is never re-pushed, re-signed or overwritten. Manual
+      # dispatch always publishes: that is an explicit operator decision.
+      - name: Skip a version that is already published
+        id: published
+        run: |
+          name="$(awk '/^name:/{print $2; exit}' "${CHART_DIR}/Chart.yaml")"
+          ver="$(awk '/^version:/{print $2; exit}' "${CHART_DIR}/Chart.yaml")"
+          if [ "${{ github.event_name }}" = push ] && helm show chart "${OCI_REPO}/${name}" --version "${ver}" >/dev/null 2>&1; then
+            echo "::notice::${name} ${ver} is already on GHCR; gate ran, nothing re-published. Bump the chart version to release."
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Package and push (OCI)
+        if: steps.published.outputs.skip != 'true'
+        id: push
+        run: |
+          set -o pipefail
+          echo "${{ secrets.GITHUB_TOKEN }}" | helm registry login ghcr.io -u "${{ github.actor }}" --password-stdin
+          helm package "${CHART_DIR}" -d ./dist
+          helm push ./dist/koillection-*.tgz "${OCI_REPO}" 2>&1 | tee push.txt
+          digest="$(awk '/Digest:/ {print $2}' push.txt)"
+          test -n "$digest"
+          echo "digest=${digest}" >> "$GITHUB_OUTPUT"
+
+      - name: Sign chart (cosign keyless)
+        if: steps.published.outputs.skip != 'true'
+        env:
+          COSIGN_YES: "true"
+        run: |
+          cosign sign "ghcr.io/quenchworks/charts/koillection@${{ steps.push.outputs.digest }}"
+
+      - name: Set up oras
+        if: steps.published.outputs.skip != 'true'
+        uses: oras-project/setup-oras@5e2f2482b30b0cb3e14e67f89a80c88c659a7c63 # v2.0.3
+
+      - name: Publish ArtifactHub metadata (verified publisher)
+        if: steps.published.outputs.skip != 'true'
+        run: |
+          if grep -qE '^repositoryID:[[:space:]]*REPLACE_WITH' "${CHART_DIR}/artifacthub-repo.yml"; then
+            echo "::warning::artifacthub-repo.yml has a placeholder repositoryID; skipping metadata push."
+            exit 0
+          fi
+          echo "${{ secrets.GITHUB_TOKEN }}" | oras login ghcr.io -u "${{ github.actor }}" --password-stdin
+          cd "${CHART_DIR}"
+          oras push ghcr.io/quenchworks/charts/koillection:artifacthub.io \
+            --config /dev/null:application/vnd.cncf.artifacthub.config.v1+yaml \
+            "artifacthub-repo.yml:application/vnd.cncf.artifacthub.repository-metadata.layer.v1.yaml"
