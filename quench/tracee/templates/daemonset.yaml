@@ -1,0 +1,111 @@
+{{- $sock := .Values.containerRuntime.socket -}}
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: {{ include "quench-common.fullname" . }}
+  labels:
+    {{- include "quench-common.labels" . | nindent 4 }}
+spec:
+  selector:
+    matchLabels:
+      {{- include "quench-common.selectorLabels" . | nindent 6 }}
+  updateStrategy:
+    type: RollingUpdate
+  template:
+    metadata:
+      labels:
+        {{- include "quench-common.selectorLabels" . | nindent 8 }}
+    spec:
+      # Tracee reads no Kubernetes API.
+      automountServiceAccountToken: false
+      # Events are attributed to processes by host PID.
+      hostPID: true
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.priorityClassName }}
+      priorityClassName: {{ . }}
+      {{- end }}
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      terminationGracePeriodSeconds: 30
+      containers:
+        - name: tracee
+          image: "{{ .Values.image.repository }}@{{ .Values.image.digest }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          args:
+            - --server
+            - http-address=:3366
+            - --server
+            - healthz
+            {{- if .Values.metrics }}
+            - --server
+            - metrics
+            {{- end }}
+            {{- if .Values.events }}
+            - --events
+            - {{ join "," .Values.events | quote }}
+            {{- end }}
+            {{- range .Values.output }}
+            - --output
+            - {{ . | quote }}
+            {{- end }}
+            {{- if $sock }}
+            - --containers
+            - enrich=true
+            - --containers
+            - {{ printf "sockets.%s=%s" .Values.containerRuntime.name $sock | quote }}
+            {{- end }}
+            {{- range .Values.extraArgs }}
+            - {{ . | quote }}
+            {{- end }}
+          # Loading eBPF programs needs root and full privileges; the image's
+          # default user (1001) is overridden for this container only.
+          securityContext:
+            privileged: true
+            runAsUser: 0
+            runAsGroup: 0
+          ports:
+            - { name: http, containerPort: 3366, protocol: TCP }
+          # /healthz answers once the BPF programs are loaded.
+          startupProbe:
+            httpGet: { path: /healthz, port: http }
+            periodSeconds: 5
+            failureThreshold: 60
+          livenessProbe:
+            httpGet: { path: /healthz, port: http }
+            periodSeconds: 20
+            timeoutSeconds: 5
+          readinessProbe:
+            httpGet: { path: /healthz, port: http }
+            periodSeconds: 10
+            timeoutSeconds: 5
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+          volumeMounts:
+            # The node's OS identity picks the right BTF; the image's own
+            # os-release would describe the container instead.
+            - { name: os-release, mountPath: /etc/os-release-host, readOnly: true }
+            - { name: lsm, mountPath: /sys/kernel/security, readOnly: true }
+            {{- if $sock }}
+            - { name: runtime-sock, mountPath: {{ $sock }}, readOnly: true }
+            {{- end }}
+            - { name: tmp, mountPath: /tmp }
+      volumes:
+        - name: os-release
+          hostPath: { path: /etc/os-release, type: File }
+        - name: lsm
+          hostPath: { path: /sys/kernel/security, type: Directory }
+        {{- if $sock }}
+        - name: runtime-sock
+          hostPath: { path: {{ $sock }}, type: Socket }
+        {{- end }}
+        - name: tmp
+          emptyDir: {}
