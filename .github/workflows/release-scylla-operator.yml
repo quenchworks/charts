@@ -54,7 +54,7 @@ jobs:
             name: $1
           spec:
             version: 2026.3.6
-            agentVersion: 3.4.0
+            agentVersion: 3.13.0
             repository: ghcr.io/quenchworks/images/scylladb
             developerMode: true
             datacenter:
@@ -81,8 +81,12 @@ jobs:
           for _ in $(seq 1 60); do kubectl get statefulset gate-dc1-rack1 >/dev/null 2>&1 && break; sleep 3; done
           kubectl get statefulset gate-dc1-rack1 -o jsonpath='{.spec.template.spec.initContainers[*].image}' | grep -q 'images/scylla-operator@sha256:' \
             || { echo "the StatefulSet does not run the operator image in its init containers"; kubectl get statefulset gate-dc1-rack1 -o yaml | head -80; exit 1; }
-          kubectl delete scyllacluster gate --wait=true --timeout=120s
-          echo "scylla-operator: CRDs established, webhook rejected a duplicate rack and admitted a valid cluster, the operator reconciled it into a StatefulSet running its own image: ok"
+          # the node runs on the catalog scylladb image through the operator's /docker-entrypoint.py
+          kubectl wait scyllacluster/gate --for=condition=Available --timeout=15m
+          kubectl exec gate-dc1-rack1-0 -c scylla -- nodetool status | grep -q '^UN ' \
+            || { echo "the ScyllaDB node is not Up/Normal"; kubectl exec gate-dc1-rack1-0 -c scylla -- nodetool status; exit 1; }
+          kubectl delete scyllacluster gate --wait=true --timeout=300s
+          echo "scylla-operator: CRDs established, webhook rejected a duplicate rack, and a 1-node ScyllaCluster on the catalog scylladb image reached Available with the node Up/Normal: ok"
 
       - name: Why the install gate failed
         if: failure()

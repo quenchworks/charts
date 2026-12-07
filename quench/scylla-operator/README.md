@@ -19,9 +19,14 @@ Install it once per cluster: the ClusterRoles are cluster-scoped.
 
 ## ScyllaDB image
 
-The operator starts ScyllaDB through upstream's image entrypoint (`/docker-entrypoint.py`) inside each ScyllaDB pod.
-The QuenchWorks `scylladb` image is laid out differently and does not provide it yet, so a `ScyllaCluster` needs an
-image with the upstream layout in `spec.repository` until it does.
+The operator starts ScyllaDB through `/docker-entrypoint.py` inside each ScyllaDB pod. The QuenchWorks `scylladb`
+image provides it, so a `ScyllaCluster` can run on it:
+
+```yaml
+spec:
+  repository: ghcr.io/quenchworks/images/scylladb
+  version: 2026.3.6
+```
 
 ## Configuration
 
