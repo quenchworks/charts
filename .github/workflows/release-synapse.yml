@@ -1,0 +1,158 @@
+name: release-synapse
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "quench/synapse/**"
+      - ".github/workflows/release-synapse.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write        # push the OCI chart to GHCR
+  id-token: write
+
+env:
+  CHART_DIR: quench/synapse
+  OCI_REPO: oci://ghcr.io/quenchworks/charts
+
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: azure/setup-helm@9bc31f4ebc9c6b171d7bfbaa5d006ae7abdb4310 # v5.0.1
+      - uses: helm/kind-action@1544676c07bb3570fcb70166beaa07c4528fd4aa # v1.15.1
+      - uses: sigstore/cosign-installer@7e8b541eb2e61bf99390e1afd4be13a184e9ebc5 # v3.10.1
+
+      - name: Log in to GHCR (for cosign)
+        uses: docker/login-action@81c6f93d4bc991e510b342a00b419b3bb4efc5c6 # v4.7.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Lint and template
+        run: |
+          helm dependency build "${CHART_DIR}"
+          helm lint "${CHART_DIR}" -f "${CHART_DIR}/ci/default-values.yaml"
+          helm template "${CHART_DIR}" -f "${CHART_DIR}/ci/default-values.yaml" >/dev/null
+
+      - name: Install gate (kind)
+        run: |
+          set -o pipefail
+          helm install rtest "${CHART_DIR}" -f "${CHART_DIR}/ci/default-values.yaml" --wait --timeout 20m
+          kubectl rollout status deployment/rtest-synapse --timeout=900s
+          SECRETS=$(kubectl get secret rtest-synapse -o jsonpath='{.data}')
+          for k in registration-shared-secret macaroon-secret-key form-secret; do
+            [ "$(jq -r --arg k "$k" '.[$k]' <<<"$SECRETS" | base64 -d | wc -c)" -ge 50 ] || { echo "the generated $k is too short"; exit 1; }
+          done
+          PW=Quench-Synapse-Gate-2026
+          # the first user, created the way NOTES.txt says (the shared secret from the generated config)
+          kubectl exec deploy/rtest-synapse -- register_new_matrix_user -c /tmp/homeserver.yaml --admin -u admin -p "$PW" http://localhost:8008
+          fwd() { kubectl port-forward svc/rtest-synapse 18008:8008 >/tmp/pf.log 2>&1 & local pf=$!; sleep 3; local rc=0; "$@" || rc=$?; kill $pf 2>/dev/null || true; return $rc; }
+          B=http://127.0.0.1:18008
+          # login <password>: an access token, or nothing
+          login() { curl -s -H 'Content-Type: application/json' -d "$(jq -n --arg p "$1" '{type:"m.login.password",identifier:{type:"m.id.user",user:"admin"},password:$p}')" "$B/_matrix/client/v3/login" | jq -r '.access_token // empty'; }
+          up() { for _ in $(seq 1 90); do [ "$(curl -s -o /dev/null -w '%{http_code}' "$B/health")" = 200 ] && return 0; sleep 2; done; echo "/health never answered 200"; return 1; }
+          keyid() { curl -s "$B/_matrix/key/v2/server" | jq -r 'select(.server_name == "quench-ci.test") | .verify_keys | keys[0] // empty'; }
+          # kept: the message (PostgreSQL) reads back with the first token (the macaroon key in the Secret)
+          kept() {
+            curl -s -H "Authorization: Bearer $(cat /tmp/tok)" "$B/_matrix/client/v3/rooms/$(cat /tmp/room)/messages?dir=b&limit=20" > /tmp/msgs.json
+            jq -e '[.chunk[].content.body] | index("quench gate message")' /tmp/msgs.json >/dev/null || { echo "the message is gone: $(head -c 400 /tmp/msgs.json)"; return 1; }
+            [ "$(keyid)" = "$(cat /tmp/key)" ] || { echo "the signing key changed: $(keyid) vs $(cat /tmp/key)"; return 1; }
+          }
+          first() {
+            up || return 1
+            curl -s "$B/_matrix/federation/v1/version" | jq -e '.server.name == "Synapse"' >/dev/null || { echo "federation version endpoint"; return 1; }
+            local k t room; k=$(keyid); [ -n "$k" ] || { echo "no signing key published"; return 1; }; echo "$k" > /tmp/key
+            t=$(login "$PW"); [ -n "$t" ] || { echo "the registered admin cannot log in"; return 1; }
+            [ -z "$(login wrong-password-1)" ] || { echo "a wrong password logged in"; return 1; }
+            [ "$(curl -s -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' -d '{"username":"open","password":"x-open-registration-1"}' "$B/_matrix/client/v3/register")" = 403 ] || { echo "open registration is not refused"; return 1; }
+            echo "$t" > /tmp/tok
+            curl -s -H "Authorization: Bearer $t" "$B/_synapse/admin/v2/users/@admin:quench-ci.test" | jq -e '.admin == true' >/dev/null || { echo "admin API: @admin is not an admin"; return 1; }
+            room=$(curl -s -H "Authorization: Bearer $t" -H 'Content-Type: application/json' -d '{"name":"quench gate"}' "$B/_matrix/client/v3/createRoom" | jq -r '.room_id // empty')
+            [ -n "$room" ] || { echo "createRoom failed"; return 1; }
+            room=${room//!/%21}; echo "$room" > /tmp/room
+            curl -s -X PUT -H "Authorization: Bearer $t" -H 'Content-Type: application/json' -d '{"msgtype":"m.text","body":"quench gate message"}' "$B/_matrix/client/v3/rooms/$room/send/m.room.message/gate1" | jq -e '.event_id' >/dev/null || { echo "sending a message failed"; return 1; }
+            kept
+          }
+          again() { up && kept; }
+          fwd first
+          # the message (PostgreSQL), the token (the Secret) and the signing key (the volume) survive a pod restart and an upgrade
+          kubectl delete pod -l app.kubernetes.io/instance=rtest,app.kubernetes.io/name=synapse --wait=true
+          kubectl rollout status deployment/rtest-synapse --timeout=900s
+          fwd again
+          helm upgrade rtest "${CHART_DIR}" -f "${CHART_DIR}/ci/default-values.yaml" --wait --timeout 20m
+          [ "$(kubectl get secret rtest-synapse -o jsonpath='{.data}')" = "$SECRETS" ] || { echo "the generated secrets changed on upgrade"; exit 1; }
+          kubectl rollout status deployment/rtest-synapse --timeout=900s
+          fwd again
+          echo "synapse: migrate on PostgreSQL, admin registered with the shared secret (NOTES command), password login (a wrong password and open registration refused), admin API, room created and a message sent and read, kept with the first token and the same signing key across a pod restart and an upgrade: ok"
+      - name: Why the install gate failed
+        if: failure()
+        run: |
+          kubectl get pods -o wide || true
+          kubectl describe pods || true
+          kubectl get events --sort-by=.lastTimestamp | tail -40 || true
+          for p in $(kubectl get pods -o name); do
+            for c in $(kubectl get "$p" -o jsonpath='{.spec.initContainers[*].name} {.spec.containers[*].name}'); do
+              echo "=== $p [$c] current"
+              kubectl logs "$p" -c "$c" --tail=400 || true
+              echo "=== $p [$c] previous"
+              kubectl logs "$p" -c "$c" --previous --tail=400 || true
+            done
+          done
+
+      # A push that edits this workflow re-runs the whole release, including for a
+      # chart whose version is already published (one bulk edit once fired 161
+      # releases). The gate above still runs, which is what a workflow edit needs;
+      # an existing version is never re-pushed, re-signed or overwritten. Manual
+      # dispatch always publishes: that is an explicit operator decision.
+      - name: Skip a version that is already published
+        id: published
+        run: |
+          name="$(awk '/^name:/{print $2; exit}' "${CHART_DIR}/Chart.yaml")"
+          ver="$(awk '/^version:/{print $2; exit}' "${CHART_DIR}/Chart.yaml")"
+          if [ "${{ github.event_name }}" = push ] && helm show chart "${OCI_REPO}/${name}" --version "${ver}" >/dev/null 2>&1; then
+            echo "::notice::${name} ${ver} is already on GHCR; gate ran, nothing re-published. Bump the chart version to release."
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Package and push (OCI)
+        if: steps.published.outputs.skip != 'true'
+        id: push
+        run: |
+          set -o pipefail
+          echo "${{ secrets.GITHUB_TOKEN }}" | helm registry login ghcr.io -u "${{ github.actor }}" --password-stdin
+          helm package "${CHART_DIR}" -d ./dist
+          helm push ./dist/synapse-*.tgz "${OCI_REPO}" 2>&1 | tee push.txt
+          digest="$(awk '/Digest:/ {print $2}' push.txt)"
+          test -n "$digest"
+          echo "digest=${digest}" >> "$GITHUB_OUTPUT"
+
+      - name: Sign chart (cosign keyless)
+        if: steps.published.outputs.skip != 'true'
+        env:
+          COSIGN_YES: "true"
+        run: |
+          cosign sign "ghcr.io/quenchworks/charts/synapse@${{ steps.push.outputs.digest }}"
+
+      - name: Set up oras
+        if: steps.published.outputs.skip != 'true'
+        uses: oras-project/setup-oras@5e2f2482b30b0cb3e14e67f89a80c88c659a7c63 # v2.0.3
+
+      - name: Publish ArtifactHub metadata (verified publisher)
+        if: steps.published.outputs.skip != 'true'
+        run: |
+          if grep -qE '^repositoryID:[[:space:]]*REPLACE_WITH' "${CHART_DIR}/artifacthub-repo.yml"; then
+            echo "::warning::artifacthub-repo.yml has a placeholder repositoryID; skipping metadata push."
+            exit 0
+          fi
+          echo "${{ secrets.GITHUB_TOKEN }}" | oras login ghcr.io -u "${{ github.actor }}" --password-stdin
+          cd "${CHART_DIR}"
+          oras push ghcr.io/quenchworks/charts/synapse:artifacthub.io \
+            --config /dev/null:application/vnd.cncf.artifacthub.config.v1+yaml \
+            "artifacthub-repo.yml:application/vnd.cncf.artifacthub.repository-metadata.layer.v1.yaml"
