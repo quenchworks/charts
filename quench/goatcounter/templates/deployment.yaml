@@ -1,0 +1,140 @@
+{{- $probe := dict "tcpSocket" (dict "port" 8080) "initialDelaySeconds" 3 "periodSeconds" 10 -}}
+{{- $vhost := required "site.vhost is required: the host name GoatCounter answers on (e.g. stats.example.com)" .Values.site.vhost -}}
+{{- $tls := eq (include "quench-common.tls.enabled" .) "true" -}}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "quench-common.fullname" . }}
+  labels:
+    {{- include "quench-common.labels" . | nindent 4 }}
+spec:
+  replicas: {{ .Values.replicaCount }}
+  {{- with .Values.updateStrategy }}
+  strategy:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+  selector:
+    matchLabels:
+      {{- include "quench-common.selectorLabels" . | nindent 6 }}
+  template:
+    metadata:
+      annotations:
+        # the init container syncs the site and superuser and the server reads its flags at start
+        checksum/config: {{ toJson (list .Values.site .Values.admin .Values.database .Values.extraArgs) | sha256sum }}
+        {{- with .Values.podAnnotations }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      labels:
+        {{- include "quench-common.selectorLabels" . | nindent 8 }}
+        {{- include "quench-common.podLabels" . | nindent 8 }}
+    spec:
+      serviceAccountName: {{ include "quench-common.serviceAccountName" . }}
+      securityContext:
+        {{- include "quench-common.podSecurityContext" . | nindent 8 }}
+      {{- include "quench-common.podSpecFields" . | nindent 6 }}
+      initContainers:
+        # Creates the site and its superuser on the first start (else the web UI offers an open
+        # first-site form), keeps the password in step with the Secret, and joins the TLS pair into the
+        # one PEM file GoatCounter reads.
+        - name: setup
+          image: {{ include "quench-common.image" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          securityContext:
+            {{- include "quench-common.containerSecurityContext" . | nindent 12 }}
+          command: ["/bin/sh", "-c"]
+          args:
+            - |
+              set -e
+              goatcounter db show site -db "$GC_DB" -find "$GC_VHOST" >/dev/null 2>&1 ||
+                goatcounter db create site -db "$GC_DB" -createdb -vhost "$GC_VHOST" -user.email "$GC_EMAIL" -user.password "$GC_PASSWORD"
+              goatcounter db update user -db "$GC_DB" -find "$GC_EMAIL" -password "$GC_PASSWORD"
+              {{- if $tls }}
+              cat /tls/tls.crt /tls/tls.key > /run/goatcounter-tls/goatcounter.pem
+              {{- end }}
+          env:
+            {{- include "goatcounter.dbEnv" . | nindent 12 }}
+            - { name: GC_VHOST, value: {{ $vhost | quote }} }
+            - { name: GC_EMAIL, value: {{ .Values.admin.email | quote }} }
+            - name: GC_PASSWORD
+              valueFrom:
+                secretKeyRef: { name: {{ include "goatcounter.secretName" . }}, key: password }
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+            - name: data
+              mountPath: /home/goatcounter/goatcounter-data
+            {{- if $tls }}
+            - name: pem
+              mountPath: /run/goatcounter-tls
+            {{- include "quench-common.tls.volumeMount" . | nindent 12 }}
+            {{- end }}
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+        {{- with .Values.initContainers }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      containers:
+        - name: goatcounter
+          image: {{ include "quench-common.image" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          securityContext:
+            {{- include "quench-common.containerSecurityContext" . | nindent 12 }}
+          args:
+            - serve
+            - -automigrate
+            - -listen
+            - ":8080"
+            - -db
+            - $(GC_DB)
+            - -tls
+            - {{ ternary "/run/goatcounter-tls/goatcounter.pem" "http" $tls }}
+            {{- range .Values.extraArgs }}
+            - {{ . | quote }}
+            {{- end }}
+          env:
+            {{- include "goatcounter.dbEnv" . | nindent 12 }}
+            {{- include "quench-common.extraEnvVars" . | nindent 12 }}
+          {{- include "quench-common.envFrom" . | nindent 10 }}
+          ports:
+            {{- range (include "goatcounter.ports" . | fromJsonArray) }}
+            - name: {{ .name }}
+              containerPort: {{ .port }}
+              protocol: {{ .protocol }}
+            {{- end }}
+          {{- include "quench-common.probe" (dict "ctx" . "name" "liveness" "default" $probe) | nindent 10 }}
+          {{- include "quench-common.probe" (dict "ctx" . "name" "readiness" "default" $probe) | nindent 10 }}
+          {{- with .Values.customStartupProbe }}
+          startupProbe:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          {{- include "quench-common.lifecycleHooks" . | nindent 10 }}
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+            - name: data
+              mountPath: /home/goatcounter/goatcounter-data
+            {{- if $tls }}
+            - name: pem
+              mountPath: /run/goatcounter-tls
+              readOnly: true
+            {{- end }}
+            {{- include "quench-common.extraVolumeMounts" . | nindent 12 }}
+        {{- include "quench-common.sidecars" . | nindent 8 }}
+      volumes:
+        - name: tmp
+          emptyDir: {}
+        - name: data
+          {{- if .Values.persistence.enabled }}
+          persistentVolumeClaim:
+            claimName: {{ include "goatcounter.pvcName" . }}
+          {{- else }}
+          emptyDir: {}
+          {{- end }}
+        {{- if $tls }}
+        - name: pem
+          emptyDir: { medium: Memory }
+        {{- include "quench-common.tls.volume" . | nindent 8 }}
+        {{- end }}
+        {{- include "quench-common.extraVolumes" . | nindent 8 }}

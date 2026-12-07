@@ -1,0 +1,107 @@
+# The digest below is the contract with the image factory. CI rewrites it from
+# the image-published dispatch after every green image build. It is never a tag.
+image:
+  repository: ghcr.io/quenchworks/images/goatcounter
+  digest: "sha256:c27ebcb2748a197d0b29fc71cb526cc352c375380f433a153a97a65bfca97fb9"
+  pullPolicy: IfNotPresent
+
+nameOverride: ""
+
+# GoatCounter on SQLite keeps its database on the volume: one replica (Recreate).
+replicaCount: 1
+updateStrategy:
+  type: Recreate
+
+# The site the chart creates on the first start. GoatCounter answers only on this host name, so it must
+# be the name visitors and the tracking script use (e.g. stats.example.com). Required.
+site:
+  vhost: ""
+
+# The site's superuser, created with the site; its password is kept in step with the Secret on every
+# start. Empty password: generated into the Secret <fullname> (password).
+admin:
+  email: admin@example.com
+  password: ""
+  existingSecret: ""   # a Secret with key "password" instead
+
+# Empty: SQLite on the data volume. Otherwise a Secret whose key holds the connection string, e.g.
+# "postgresql+postgres://user:pass@host/goatcounter?sslmode=require" (the database is created if missing).
+database:
+  existingSecret: ""
+  key: url
+
+# More `goatcounter serve` flags, e.g. ["-public-port", "443", "-email-from", "stats@example.com"].
+extraArgs: []
+
+# The data volume (/home/goatcounter/goatcounter-data): the SQLite database and GeoIP files.
+persistence:
+  enabled: true
+  existingClaim: ""
+  accessModes: [ReadWriteOnce]
+  size: 2Gi
+  storageClass: ""
+  annotations: {}
+
+resources:
+  requests: { cpu: 10m, memory: 64Mi }
+  limits: { cpu: 1, memory: 512Mi }
+
+service:
+  type: ClusterIP
+  port: 8080
+  annotations: {}
+  externalTrafficPolicy: ""
+
+# Native TLS: GoatCounter serves HTTPS instead of HTTP on 8080 from the PEM pair at /tls (joined into
+# the one PEM file it reads by the init container). The
+# certificate comes from the first source set: existingSecret, then a cert-manager Certificate, else a
+# Helm-generated CA + certificate.
+tls:
+  enabled: false
+  existingSecret: ""
+  certManager:
+    enabled: false
+    issuerRef: { name: "", kind: ClusterIssuer }
+    dnsNames: []
+    duration: ""
+  selfSigned:
+    validityDays: 365
+
+# --- Common production knobs, wired through quench-common (all optional) ---
+podLabels: {}
+podAnnotations: {}
+nodeSelector: {}
+affinity: {}
+tolerations: []
+topologySpreadConstraints: []
+priorityClassName: ""
+schedulerName: ""
+terminationGracePeriodSeconds: 30
+extraEnvVars: []
+extraEnvVarsCM: ""
+extraEnvVarsSecret: ""
+extraVolumes: []
+extraVolumeMounts: []
+initContainers: []
+sidecars: []
+lifecycleHooks: {}
+podSecurityContext: {}
+containerSecurityContext: {}
+livenessProbe: {}
+readinessProbe: {}
+customLivenessProbe: {}
+customReadinessProbe: {}
+customStartupProbe: {}
+
+serviceAccount:
+  create: true
+  name: ""
+  annotations: {}
+
+networkPolicy:
+  enabled: true
+  allowExternal: true
+
+podDisruptionBudget:
+  enabled: false
+  minAvailable: 1
