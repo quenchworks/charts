@@ -1,0 +1,156 @@
+name: release-hexstrike-ai
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "quench/hexstrike-ai/**"
+      - ".github/workflows/release-hexstrike-ai.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write        # push the OCI chart to GHCR
+  id-token: write
+
+env:
+  CHART_DIR: quench/hexstrike-ai
+  OCI_REPO: oci://ghcr.io/quenchworks/charts
+
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: azure/setup-helm@9bc31f4ebc9c6b171d7bfbaa5d006ae7abdb4310 # v5.0.1
+      - uses: helm/kind-action@1544676c07bb3570fcb70166beaa07c4528fd4aa # v1.15.1
+      - uses: sigstore/cosign-installer@7e8b541eb2e61bf99390e1afd4be13a184e9ebc5 # v3.10.1
+
+      - name: Log in to GHCR (for cosign)
+        uses: docker/login-action@81c6f93d4bc991e510b342a00b419b3bb4efc5c6 # v4.7.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Lint and template
+        run: |
+          helm dependency build "${CHART_DIR}"
+          helm lint "${CHART_DIR}" -f "${CHART_DIR}/ci/default-values.yaml"
+          helm template "${CHART_DIR}" -f "${CHART_DIR}/ci/default-values.yaml" >/dev/null
+
+      - name: Install gate (kind)
+        run: |
+          set -o pipefail
+          helm install rtest "${CHART_DIR}" -f "${CHART_DIR}/ci/default-values.yaml" --wait --timeout 8m
+          kubectl rollout status deployment/rtest-hexstrike-ai --timeout=300s
+          TOK=quench-ci-api-token
+          fwd() { kubectl port-forward svc/rtest-hexstrike-ai 8888:8888 >/tmp/pf.log 2>&1 & local pf=$!; sleep 3; local rc=0; "$@" || rc=$?; kill $pf 2>/dev/null || true; return $rc; }
+          # cmd AUTH COMMAND [curl flags]: POST /api/command; prints the status, then the body ($W: base URL)
+          cmd() { local a=$1 c=$2; shift 2; curl -s "$@" -w '\n%{http_code}' -H 'Content-Type: application/json' ${a:+-H "Authorization: $a"} \
+            -d "$(jq -cn --arg c "$c" '{command: $c, use_cache: false}')" "${W:-http://127.0.0.1:8888}/api/command"; }
+          code() { tail -n 1 <<<"$1"; }
+          gate() {
+            for _ in $(seq 1 30); do curl -fsS "$@" -o /dev/null "${W:-http://127.0.0.1:8888}/health" && break; sleep 2; done
+            [ "$(code "$(cmd '' 'echo hi' "$@")")" = 401 ] || { echo "/api/command answered without a token"; return 1; }
+            [ "$(code "$(cmd 'Bearer wrong-token' 'echo hi' "$@")")" = 401 ] || { echo "/api/command took a wrong token"; return 1; }
+            local r
+            r="$(cmd "Bearer $TOK" 'echo quench-gate-$((40+2))' "$@")"
+            [ "$(code "$r")" = 200 ] && jq -e '.stdout | contains("quench-gate-42")' <<<"$(head -n -1 <<<"$r")" >/dev/null || { echo "a shell command did not run: $r"; return 1; }
+            # a real tool through the API: nuclei, bundled in the image
+            r="$(cmd "Bearer $TOK" 'nuclei -version 2>&1' "$@")"
+            jq -e '.stdout | contains("Nuclei Engine Version")' <<<"$(head -n -1 <<<"$r")" >/dev/null || { echo "nuclei did not run: $r"; return 1; }
+          }
+          fwd gate
+          # an upgrade keeps the token; a fresh install without apiToken gets a random one the API accepts
+          helm upgrade rtest "${CHART_DIR}" --reuse-values --wait --timeout 8m
+          [ "$(kubectl get secret rtest-hexstrike-ai -o jsonpath='{.data.token}' | base64 -d)" = quench-ci-api-token ] || { echo "the upgrade changed the token"; exit 1; }
+          helm uninstall rtest --wait
+          helm install rtest "${CHART_DIR}" --wait --timeout 8m
+          kubectl rollout status deployment/rtest-hexstrike-ai --timeout=300s
+          TOK="$(kubectl get secret rtest-hexstrike-ai -o jsonpath='{.data.token}' | base64 -d)"
+          [ "${#TOK}" -ge 32 ] && [ "$TOK" != quench-ci-api-token ] || { echo "no generated token"; exit 1; }
+          fwd gate
+          # native TLS on the same port with the Helm-made CA, plain HTTP refused
+          helm upgrade rtest "${CHART_DIR}" --reuse-values --set tls.enabled=true --wait --timeout 8m
+          kubectl rollout status deployment/rtest-hexstrike-ai --timeout=300s
+          kubectl get secret rtest-hexstrike-ai-tls -o jsonpath='{.data.ca\.crt}' | base64 -d > /tmp/hx-ca.crt
+          W=https://rtest-hexstrike-ai:8888 fwd gate --cacert /tmp/hx-ca.crt --resolve rtest-hexstrike-ai:8888:127.0.0.1
+          # its own port-forward: the server resets a plain-HTTP connection, and kubectl drops the forward on a reset
+          plain() { ! curl -fsS -o /dev/null http://127.0.0.1:8888/health 2>/dev/null || { echo "plain HTTP still answers with tls.enabled"; return 1; }; }
+          fwd plain
+          echo "hexstrike-ai: /api/command refuses a missing or wrong token, runs a shell command and nuclei with the set and with a generated token, native TLS: ok"
+
+      # A failed install gate otherwise reports only "Progress deadline exceeded",
+      # which says a pod never became ready and nothing about why: helm --wait
+      # aborts before the smoke checks, so no logs are kept. Per container, not
+      # --all-containers, because a chatty sidecar spends the whole tail; and a
+      # large tail, because a crash floods the log with every open request failing
+      # at once and buries the error that triggered it.
+      - name: Why the install gate failed
+        if: failure()
+        run: |
+          kubectl get pods -o wide || true
+          kubectl describe pods || true
+          kubectl get events --sort-by=.lastTimestamp | tail -40 || true
+          for p in $(kubectl get pods -o name); do
+            for c in $(kubectl get "$p" -o jsonpath='{.spec.containers[*].name}'); do
+              echo "=== $p [$c] current"
+              kubectl logs "$p" -c "$c" --tail=400 || true
+              echo "=== $p [$c] previous"
+              kubectl logs "$p" -c "$c" --previous --tail=400 || true
+            done
+          done
+
+      # A push that edits this workflow re-runs the whole release, including for a
+      # chart whose version is already published (one bulk edit once fired 161
+      # releases). The gate above still runs, which is what a workflow edit needs;
+      # an existing version is never re-pushed, re-signed or overwritten. Manual
+      # dispatch always publishes: that is an explicit operator decision.
+      - name: Skip a version that is already published
+        id: published
+        run: |
+          name="$(awk '/^name:/{print $2; exit}' "${CHART_DIR}/Chart.yaml")"
+          ver="$(awk '/^version:/{print $2; exit}' "${CHART_DIR}/Chart.yaml")"
+          if [ "${{ github.event_name }}" = push ] && helm show chart "${OCI_REPO}/${name}" --version "${ver}" >/dev/null 2>&1; then
+            echo "::notice::${name} ${ver} is already on GHCR; gate ran, nothing re-published. Bump the chart version to release."
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Package and push (OCI)
+        if: steps.published.outputs.skip != 'true'
+        id: push
+        run: |
+          set -o pipefail
+          echo "${{ secrets.GITHUB_TOKEN }}" | helm registry login ghcr.io -u "${{ github.actor }}" --password-stdin
+          helm package "${CHART_DIR}" -d ./dist
+          helm push ./dist/hexstrike-ai-*.tgz "${OCI_REPO}" 2>&1 | tee push.txt
+          digest="$(awk '/Digest:/ {print $2}' push.txt)"
+          test -n "$digest"
+          echo "digest=${digest}" >> "$GITHUB_OUTPUT"
+
+      - name: Sign chart (cosign keyless)
+        if: steps.published.outputs.skip != 'true'
+        env:
+          COSIGN_YES: "true"
+        run: |
+          cosign sign "ghcr.io/quenchworks/charts/hexstrike-ai@${{ steps.push.outputs.digest }}"
+
+      - name: Set up oras
+        if: steps.published.outputs.skip != 'true'
+        uses: oras-project/setup-oras@5e2f2482b30b0cb3e14e67f89a80c88c659a7c63 # v2.0.3
+
+      - name: Publish ArtifactHub metadata (verified publisher)
+        if: steps.published.outputs.skip != 'true'
+        run: |
+          if grep -qE '^repositoryID:[[:space:]]*REPLACE_WITH' "${CHART_DIR}/artifacthub-repo.yml"; then
+            echo "::warning::artifacthub-repo.yml has a placeholder repositoryID; skipping metadata push."
+            exit 0
+          fi
+          echo "${{ secrets.GITHUB_TOKEN }}" | oras login ghcr.io -u "${{ github.actor }}" --password-stdin
+          cd "${CHART_DIR}"
+          oras push ghcr.io/quenchworks/charts/hexstrike-ai:artifacthub.io \
+            --config /dev/null:application/vnd.cncf.artifacthub.config.v1+yaml \
+            "artifacthub-repo.yml:application/vnd.cncf.artifacthub.repository-metadata.layer.v1.yaml"

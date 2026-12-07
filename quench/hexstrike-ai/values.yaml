@@ -1,0 +1,84 @@
+# The digest below is the contract with the image factory. CI rewrites it from
+# the image-published dispatch after every green image build. It is never a tag.
+image:
+  repository: ghcr.io/quenchworks/images/hexstrike-ai
+  digest: "sha256:ab631b879ded26345d5782ad904c457a29240a55b6c935fae51db1811d2f780b"
+  pullPolicy: IfNotPresent
+
+nameOverride: ""
+
+# HexStrike keeps no state worth keeping (scratch and hexstrike.log go to emptyDirs).
+replicaCount: 1
+
+# Every /api/* call needs "Authorization: Bearer <token>" (/health is open). Empty token: generated
+# into the Secret <fullname> (token). The MCP client reads it from HEXSTRIKE_API_TOKEN.
+apiToken: ""
+existingSecret: ""   # a Secret with key "token" instead
+
+# More environment for the server, e.g. tool API keys.
+extraEnv: []
+
+resources:
+  requests: { cpu: 10m, memory: 64Mi }
+  limits: { cpu: 2, memory: 1Gi }
+
+service:
+  type: ClusterIP
+  port: 8888
+  annotations: {}
+  externalTrafficPolicy: ""
+
+# Native TLS: HexStrike serves HTTPS instead of HTTP on 8888 from the PEM pair at /tls. The
+# certificate comes from the first source set: existingSecret, then a cert-manager Certificate, else a
+# Helm-generated CA + certificate.
+tls:
+  enabled: false
+  existingSecret: ""
+  certManager:
+    enabled: false
+    issuerRef: { name: "", kind: ClusterIssuer }
+    dnsNames: []
+    duration: ""
+  selfSigned:
+    validityDays: 365
+
+# --- Common production knobs, wired through quench-common (all optional) ---
+podLabels: {}
+podAnnotations: {}
+nodeSelector: {}
+affinity: {}
+tolerations: []
+topologySpreadConstraints: []
+priorityClassName: ""
+schedulerName: ""
+terminationGracePeriodSeconds: 30
+extraEnvVars: []
+extraEnvVarsCM: ""
+extraEnvVarsSecret: ""
+extraVolumes: []
+extraVolumeMounts: []
+initContainers: []
+sidecars: []
+lifecycleHooks: {}
+podSecurityContext: {}
+containerSecurityContext: {}
+livenessProbe: {}
+readinessProbe: {}
+customLivenessProbe: {}
+customReadinessProbe: {}
+customStartupProbe: {}
+
+serviceAccount:
+  create: true
+  name: ""
+  annotations: {}
+
+# The API runs shell commands for whoever holds the token: by default only pods in the release's
+# namespace may connect (add peers with networkPolicy.extraFrom).
+networkPolicy:
+  enabled: true
+  allowExternal: false
+
+podDisruptionBudget:
+  enabled: false
+  minAvailable: 1
