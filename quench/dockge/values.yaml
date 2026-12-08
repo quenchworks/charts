@@ -1,0 +1,95 @@
+# The digest below is the contract with the image factory. CI rewrites it from
+# the image-published dispatch after every green image build. It is never a tag.
+image:
+  repository: ghcr.io/quenchworks/images/dockge
+  digest: "sha256:93ab0c1c89c3e62bc91cf8917627261cc33b3997d22bbd9626cc0a6a864160b1"
+  pullPolicy: IfNotPresent
+
+nameOverride: ""
+
+# Dockge keeps its SQLite database and settings on the data volume: one replica (Recreate).
+replicaCount: 1
+updateStrategy:
+  type: Recreate
+
+# Dockge drives a Docker daemon; without one it starts and shows no stacks. Pick one way in:
+docker:
+  # The node's Docker socket, mounted with hostPath. This hands the pod control of the node's Docker: root on the
+  # node in practice. Only for a node that runs Docker and that you dedicate to this.
+  socket:
+    enabled: false
+    path: /var/run/docker.sock
+    # The socket's group id on the node (stat -c %g /var/run/docker.sock): added to the pod's supplemental groups.
+    groupId: null
+    # compose reads relative bind mounts from the node, so the stacks dir is this node path, mounted at the same
+    # path in the pod. Without the socket, stacks live on the data volume under /app/data/stacks.
+    stacksHostPath: /opt/stacks
+  # Or a remote daemon, as DOCKER_HOST (e.g. tcp://docker.example.internal:2376). TLS client certificates go in
+  # through extraVolumes and DOCKER_CERT_PATH/DOCKER_TLS_VERIFY in settings.
+  host: ""
+
+# The console tab: a shell in the Dockge container. Off, as upstream ships it.
+enableConsole: false
+
+# More settings as environment variables (DOCKGE_HOSTNAME, DOCKGE_SSL_KEY, DOCKER_TLS_VERIFY, ...).
+settings: {}
+
+# The data volume (/app/data): the SQLite database, settings and, without the host socket, the stacks.
+persistence:
+  enabled: true
+  existingClaim: ""
+  accessModes: [ReadWriteOnce]
+  size: 1Gi
+  storageClass: ""
+  annotations: {}
+
+resources:
+  requests: { cpu: 20m, memory: 128Mi }
+  limits: { cpu: 1, memory: 512Mi }
+
+service:
+  type: ClusterIP
+  port: 5001
+  annotations: {}
+  externalTrafficPolicy: ""
+
+# No TLS listener in the chart: terminate TLS at an ingress or gateway in front of the Service.
+
+# --- Common production knobs, wired through quench-common (all optional) ---
+podLabels: {}
+podAnnotations: {}
+nodeSelector: {}
+affinity: {}
+tolerations: []
+topologySpreadConstraints: []
+priorityClassName: ""
+schedulerName: ""
+terminationGracePeriodSeconds: 30
+extraEnvVars: []
+extraEnvVarsCM: ""
+extraEnvVarsSecret: ""
+extraVolumes: []
+extraVolumeMounts: []
+initContainers: []
+sidecars: []
+lifecycleHooks: {}
+podSecurityContext: {}
+containerSecurityContext: {}
+livenessProbe: {}
+readinessProbe: {}
+customLivenessProbe: {}
+customReadinessProbe: {}
+customStartupProbe: {}
+
+serviceAccount:
+  create: true
+  name: ""
+  annotations: {}
+
+networkPolicy:
+  enabled: true
+  allowExternal: true
+
+podDisruptionBudget:
+  enabled: false
+  minAvailable: 1
