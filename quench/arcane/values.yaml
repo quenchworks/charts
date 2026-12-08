@@ -1,0 +1,115 @@
+# The digest below is the contract with the image factory. CI rewrites it from
+# the image-published dispatch after every green image build. It is never a tag.
+image:
+  repository: ghcr.io/quenchworks/images/arcane
+  digest: "sha256:39366e9934ce4597dada46ac5899ca19c57ef794a259091163ef32fd516ed30b"
+  pullPolicy: IfNotPresent
+
+nameOverride: ""
+
+# The URL users reach Arcane at (ARCANE_APP_URL: links, OIDC redirects, agent enrollment), no trailing slash.
+appUrl: ""
+
+# The admin Arcane creates on first start. The password is generated into the Secret <fullname> (key
+# admin-password) unless set here; it only seeds the account, so change it in the UI afterwards. It must meet
+# Arcane's password policy (by default upper and lower case, a number and a symbol) or no admin is created.
+adminUsername: arcane
+adminPassword: ""
+
+# admin-password plus the encryption key stored credentials are sealed with: generated and kept on upgrade.
+secret:
+  existingSecret: ""   # a Secret with keys admin-password and encryption-key (32+ chars) instead
+
+# The Docker API Arcane manages: every container, compose project, image, volume and network it shows lives there.
+docker:
+  # A Podman sidecar serving the Docker API on the pod's loopback. It runs PRIVILEGED as root: put the release in
+  # a namespace whose Pod Security admission allows that. Its containers and images live on an emptyDir, so they
+  # go with the pod; point docker.host at a real daemon to manage a lasting host.
+  sidecar:
+    enabled: true
+    image:
+      repository: ghcr.io/quenchworks/images/podman
+      digest: "sha256:3b6b582d19f58e3a58976cfec17523c3f68022b2801626a87ea0d967517a90f9"
+      pullPolicy: IfNotPresent
+    storageSizeLimit: 20Gi
+    resources:
+      requests: { cpu: 100m, memory: 256Mi }
+      limits: { cpu: 4, memory: 8Gi }
+  # With sidecar.enabled=false: your own Docker API, e.g. tcp://docker.example:2376 (TLS via DOCKER_TLS_VERIFY and
+  # DOCKER_CERT_PATH in settings plus extraVolumes).
+  host: ""
+
+# One server with its SQLite database on one volume: one replica, replaced with Recreate (the default when empty).
+replicaCount: 1
+updateStrategy: {}
+
+persistence:
+  enabled: true
+  existingClaim: ""
+  storageClass: ""
+  accessModes: ["ReadWriteOnce"]
+  size: 2Gi
+  annotations: {}
+
+# More Arcane settings as environment variables (ARCANE_*, https://getarcane.app/docs), e.g. ARCANE_LOG_LEVEL,
+# ARCANE_OIDC_*. Secrets belong in extraEnvVarsSecret.
+settings: {}
+
+resources:
+  requests: { cpu: 50m, memory: 128Mi }
+  limits: { cpu: 2, memory: 1Gi }
+
+service:
+  type: ClusterIP
+  port: 3552
+  annotations: {}
+  externalTrafficPolicy: ""
+
+ingress:
+  enabled: false
+  className: ""
+  annotations: {}
+  servicePort: null
+  # e.g. [{host: arcane.example.com, paths: [{path: /, pathType: Prefix}]}]
+  hosts: []
+  # e.g. [{hosts: [arcane.example.com], secretName: arcane-tls}]
+  tls: []
+
+# --- Common production knobs, wired through quench-common (all optional) ---
+podLabels: {}
+podAnnotations: {}
+nodeSelector: {}
+affinity: {}
+tolerations: []
+topologySpreadConstraints: []
+priorityClassName: ""
+schedulerName: ""
+terminationGracePeriodSeconds: 30
+extraEnvVars: []
+extraEnvVarsCM: ""
+extraEnvVarsSecret: ""
+extraVolumes: []
+extraVolumeMounts: []
+initContainers: []
+sidecars: []
+lifecycleHooks: {}
+podSecurityContext: {}
+containerSecurityContext: {}
+livenessProbe: {}
+readinessProbe: {}
+customLivenessProbe: {}
+customReadinessProbe: {}
+customStartupProbe: {}
+
+serviceAccount:
+  create: true
+  name: ""
+  annotations: {}
+
+networkPolicy:
+  enabled: true
+  allowExternal: true
+
+podDisruptionBudget:
+  enabled: false
+  minAvailable: 1
