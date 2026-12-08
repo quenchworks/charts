@@ -3,6 +3,7 @@ package audit
 import (
 	"fmt"
 	"regexp"
+	"strings"
 
 	"github.com/quenchworks/charts/tools/qw/internal/checkpins"
 	"github.com/quenchworks/charts/tools/qw/internal/core"
@@ -31,6 +32,10 @@ func DepLag(args []string) int {
 		var doc checkpins.ChartMeta
 		_ = yaml.Unmarshal([]byte(text), &doc)
 		for _, dep := range doc.Dependencies {
+			// only our own subcharts: quench/dapr wraps upstream's chart of the same name
+			if strings.TrimRight(dep.Repository, "/") != "oci://ghcr.io/quenchworks/charts" {
+				continue
+			}
 			if actual := chartVersion(dep.Name); actual != "" && fmt.Sprint(dep.Version) != actual {
 				lagging = append(lagging, lag{d, dep.Name, fmt.Sprint(dep.Version), actual})
 			}
