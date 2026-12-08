@@ -1,0 +1,104 @@
+# The digest below is the contract with the image factory. CI rewrites it from
+# the image-published dispatch after every green image build. It is never a tag.
+image:
+  repository: ghcr.io/quenchworks/images/homarr
+  digest: "sha256:b8ca252dcf73e40fc519300673d1cb2584460b3c120b6495f5fb74bfa67d4696"
+  pullPolicy: IfNotPresent
+
+nameOverride: ""
+
+# Homarr keeps its SQLite database, the Valkey dump and trusted certificates on the volume: one replica (Recreate).
+replicaCount: 1
+updateStrategy:
+  type: Recreate
+
+# AUTH_SECRET (signs sessions) and SECRET_ENCRYPTION_KEY (64 hex; encrypts the integration credentials, so it must
+# never change). Empty existingSecret: both generated into the Secret <fullname> once and kept across upgrades and
+# uninstalls. existingSecret: a Secret with keys "auth-secret" and "secret-encryption-key" instead.
+secret:
+  existingSecret: ""
+
+# Proxies (IPs or CIDRs) whose X-Forwarded-For Homarr trusts for the client address (rate limits, logs), e.g. the
+# ingress controller's pod CIDR. Empty: the TCP peer is the client.
+trustedProxies: []
+
+# An external Redis or Valkey instead of the one inside the pod, e.g. host: my-valkey, port: 6379.
+externalRedis:
+  host: ""
+  port: 6379
+
+# More environment variables, e.g. TZ: Europe/Amsterdam, AUTH_PROVIDERS: "credentials,oidc" with the AUTH_OIDC_*
+# settings, or LOG_LEVEL: debug.
+settings: {}
+
+# The data volume (/appdata): db/ (SQLite), redis/ (Valkey dump) and trusted-certificates/.
+persistence:
+  enabled: true
+  existingClaim: ""
+  accessModes: [ReadWriteOnce]
+  size: 5Gi
+  storageClass: ""
+  annotations: {}
+
+resources:
+  requests: { cpu: 50m, memory: 384Mi }
+  limits: { cpu: 2, memory: 1536Mi }
+
+service:
+  type: ClusterIP
+  port: 7575
+  annotations: {}
+  externalTrafficPolicy: ""
+
+# Native TLS: nginx serves HTTPS instead of HTTP on 7575 from the PEM pair at /tls. The
+# certificate comes from the first source set: existingSecret, then a cert-manager Certificate, else a
+# Helm-generated CA + certificate.
+tls:
+  enabled: false
+  existingSecret: ""
+  certManager:
+    enabled: false
+    issuerRef: { name: "", kind: ClusterIssuer }
+    dnsNames: []
+    duration: ""
+  selfSigned:
+    validityDays: 365
+
+# --- Common production knobs, wired through quench-common (all optional) ---
+podLabels: {}
+podAnnotations: {}
+nodeSelector: {}
+affinity: {}
+tolerations: []
+topologySpreadConstraints: []
+priorityClassName: ""
+schedulerName: ""
+terminationGracePeriodSeconds: 30
+extraEnvVars: []
+extraEnvVarsCM: ""
+extraEnvVarsSecret: ""
+extraVolumes: []
+extraVolumeMounts: []
+initContainers: []
+sidecars: []
+lifecycleHooks: {}
+podSecurityContext: {}
+containerSecurityContext: {}
+livenessProbe: {}
+readinessProbe: {}
+customLivenessProbe: {}
+customReadinessProbe: {}
+customStartupProbe: {}
+
+serviceAccount:
+  create: true
+  name: ""
+  annotations: {}
+
+networkPolicy:
+  enabled: true
+  allowExternal: true
+
+podDisruptionBudget:
+  enabled: false
+  minAvailable: 1
