@@ -1,0 +1,57 @@
+{{- /* The deploy steps, once per install and upgrade (a new Job per revision: a Job's template
+       cannot change). Not a hook: under --wait a post hook would wait on the workers, which
+       need these migrations. MySQL may still be in its first start (it answers, then
+       restarts), so the steps retry until they pass. All of them are safe to repeat. */}}
+{{- $c := dict "ctx" . "component" "deploy" -}}
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ printf "%s-%d" (include "fleetbase.name" $c) .Release.Revision | trunc 63 | trimSuffix "-" }}
+  labels:
+    {{- include "fleetbase.labels" $c | nindent 4 }}
+spec:
+  ttlSecondsAfterFinished: 86400
+  backoffLimit: {{ .Values.deploy.backoffLimit }}
+  template:
+    metadata:
+      labels:
+        {{- include "fleetbase.selector" $c | nindent 8 }}
+    spec:
+      restartPolicy: Never
+      serviceAccountName: {{ include "quench-common.serviceAccountName" . }}
+      automountServiceAccountToken: false
+      securityContext:
+        {{- include "quench-common.podSecurityContext" . | nindent 8 }}
+      {{- include "quench-common.podSpecFields" . | nindent 6 }}
+      containers:
+        - name: deploy
+          image: {{ include "quench-common.image" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          args:
+            - /bin/sh
+            - -c
+            - |
+              set -e
+              i=0
+              until php artisan mysql:createdb; do
+                i=$((i+1)); [ "$i" -lt 60 ] || exit 1
+                echo "waiting for MySQL ($i)"; sleep 5
+              done
+              php artisan migrate --force
+              php artisan sandbox:migrate --force
+              php artisan fleetbase:seed
+              php artisan fleetbase:create-permissions
+              php artisan schedule-monitor:sync || true
+          securityContext:
+            {{- include "quench-common.containerSecurityContext" . | nindent 12 }}
+          env:
+            {{- include "fleetbase.apiEnv" . | nindent 12 }}
+          {{- include "quench-common.envFrom" . | nindent 10 }}
+          resources:
+            {{- toYaml .Values.deploy.resources | nindent 12 }}
+          volumeMounts:
+            - { name: storage, mountPath: /fleetbase/api/storage }
+            - { name: tmp, mountPath: /tmp }
+      volumes:
+        - { name: storage, emptyDir: {} }
+        - { name: tmp, emptyDir: {} }

@@ -1,0 +1,37 @@
+{{- if .Values.ingress.enabled }}
+{{- $rules := list }}
+{{- if .Values.ingress.apiHost }}{{ $rules = append $rules (list .Values.ingress.apiHost "api" .Values.service.port) }}{{ end }}
+{{- if and .Values.console.enabled .Values.ingress.consoleHost }}{{ $rules = append $rules (list .Values.ingress.consoleHost "console" .Values.console.service.port) }}{{ end }}
+{{- if and .Values.socket.enabled .Values.ingress.socketHost }}{{ $rules = append $rules (list .Values.ingress.socketHost "socket" .Values.socket.service.port) }}{{ end }}
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: {{ include "quench-common.fullname" . }}
+  labels:
+    {{- include "quench-common.labels" . | nindent 4 }}
+  {{- with .Values.ingress.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  {{- with .Values.ingress.className }}
+  ingressClassName: {{ . }}
+  {{- end }}
+  {{- with .Values.ingress.tls }}
+  tls:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+  rules:
+    {{- range $rules }}
+    - host: {{ index . 0 | quote }}
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: {{ include "fleetbase.name" (dict "ctx" $ "component" (index . 1)) }}
+                port:
+                  number: {{ index . 2 }}
+    {{- end }}
+{{- end }}

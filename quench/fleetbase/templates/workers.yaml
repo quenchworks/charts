@@ -1,0 +1,56 @@
+{{- /* The queue worker and the scheduler: the API image with a command. Their storage is an
+       emptyDir (logs and framework cache); shared files need FILESYSTEM_DRIVER=s3. */}}
+{{- range $w := list (dict "component" "queue" "enabled" .Values.queue.enabled "replicas" .Values.queue.replicaCount "resources" .Values.queue.resources "cmd" (list "php" "artisan" "queue:work" "--sleep=3" "--tries=3" "--max-time=3600"))
+                     (dict "component" "scheduler" "enabled" .Values.scheduler.enabled "replicas" 1 "resources" .Values.scheduler.resources "cmd" (list "php" "artisan" "schedule:work")) }}
+{{- if $w.enabled }}
+{{- $c := dict "ctx" $ "component" $w.component }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "fleetbase.name" $c }}
+  labels:
+    {{- include "fleetbase.labels" $c | nindent 4 }}
+spec:
+  replicas: {{ $w.replicas }}
+  selector:
+    matchLabels:
+      {{- include "fleetbase.selector" $c | nindent 6 }}
+  template:
+    metadata:
+      annotations:
+        checksum/secret: {{ include (print $.Template.BasePath "/secret.yaml") $ | sha256sum }}
+        {{- with $.Values.podAnnotations }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      labels:
+        {{- include "fleetbase.selector" $c | nindent 8 }}
+        {{- include "quench-common.podLabels" $ | nindent 8 }}
+    spec:
+      serviceAccountName: {{ include "quench-common.serviceAccountName" $ }}
+      automountServiceAccountToken: false
+      securityContext:
+        {{- include "quench-common.podSecurityContext" $ | nindent 8 }}
+      {{- include "quench-common.podSpecFields" $ | nindent 6 }}
+      containers:
+        - name: {{ $w.component }}
+          image: {{ include "quench-common.image" $ }}
+          imagePullPolicy: {{ $.Values.image.pullPolicy }}
+          args: {{ toJson $w.cmd }}
+          securityContext:
+            {{- include "quench-common.containerSecurityContext" $ | nindent 12 }}
+          env:
+            {{- include "fleetbase.apiEnv" $ | nindent 12 }}
+          {{- include "quench-common.envFrom" $ | nindent 10 }}
+          resources:
+            {{- toYaml $w.resources | nindent 12 }}
+          volumeMounts:
+            - { name: storage, mountPath: /fleetbase/api/storage }
+            - { name: tmp, mountPath: /tmp }
+            {{- include "quench-common.extraVolumeMounts" $ | nindent 12 }}
+      volumes:
+        - { name: storage, emptyDir: {} }
+        - { name: tmp, emptyDir: {} }
+        {{- include "quench-common.extraVolumes" $ | nindent 8 }}
+{{- end }}
+{{- end }}

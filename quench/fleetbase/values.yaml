@@ -1,0 +1,180 @@
+# The digests below are the contract with the image factory. CI rewrites them from the
+# image-published dispatch after every green image build. They are never tags.
+# image is the API: the web server, the queue worker, the scheduler and the deploy Job.
+image:
+  repository: ghcr.io/quenchworks/images/fleetbase-api
+  digest: "sha256:ee5ce46dc037b547412433c7464033bef1c309a09dcab656462579230ad5900d"
+  pullPolicy: IfNotPresent
+
+nameOverride: ""
+
+# The addresses browsers use. The console reads them at runtime (fleetbase.config.json) and
+# the API uses them for links, CORS and the console origin. The defaults fit
+# `kubectl port-forward` (api 8000, console 4200, socket 38000); set real https URLs with
+# an ingress or a LoadBalancer.
+urls:
+  api: http://localhost:8000
+  console: http://localhost:4200
+  # host:port the console opens the WebSocket to, and whether it is wss
+  socketHost: localhost
+  socketPort: 38000
+  socketSecure: false
+
+# Laravel APP_KEY ("base64:" + 32 random bytes) and the shared key that signs API calls to
+# the socket server. Empty: generated into the Secret <fullname> and kept across upgrades.
+# Losing APP_KEY makes every encrypted value in the database unreadable: back up the Secret.
+appKey: ""
+socketKey: ""
+existingSecret: ""   # keys: app-key, socket-key
+
+# Telemetry to fleetbase.io (instance and install events). Off unless set to false.
+telemetry:
+  disabled: true
+
+# More API settings as env (mail, storage, Google Maps, Twilio, ...): see
+# https://docs.fleetbase.io. Uploads go to the web pod's volume by default; set
+# FILESYSTEM_DRIVER=s3 with the AWS_* settings so the queue worker sees the same files.
+extraEnvVars: []
+
+api:
+  replicaCount: 1
+  resources:
+    requests: { cpu: 250m, memory: 512Mi }
+    limits: { cpu: "2", memory: 2Gi }
+
+queue:
+  enabled: true
+  replicaCount: 1
+  resources:
+    requests: { cpu: 100m, memory: 256Mi }
+    limits: { cpu: "1", memory: 1Gi }
+
+scheduler:
+  enabled: true
+  resources:
+    requests: { cpu: 50m, memory: 128Mi }
+    limits: { cpu: 500m, memory: 512Mi }
+
+# The deploy steps (database create, migrations, seed, permissions), run by a hook Job
+# after every install and upgrade. It retries while MySQL finishes its first start.
+deploy:
+  backoffLimit: 6
+  resources:
+    requests: { cpu: 100m, memory: 256Mi }
+    limits: { cpu: "1", memory: 1Gi }
+
+console:
+  enabled: true
+  image:
+    repository: ghcr.io/quenchworks/images/fleetbase-console
+    digest: "sha256:725e6555d5f7864a6744688c926dc5a12e3988380e100c1e42baa8e5996fa20e"
+    pullPolicy: IfNotPresent
+  replicaCount: 1
+  service:
+    type: ClusterIP
+    port: 4200
+  resources:
+    requests: { cpu: 10m, memory: 32Mi }
+    limits: { cpu: 500m, memory: 128Mi }
+
+socket:
+  enabled: true
+  image:
+    repository: ghcr.io/quenchworks/images/fleetbase-socket
+    digest: "sha256:0458f09f854bc73d75102231e25b12374400ab6200d6f7dd70e99d482e869092"
+    pullPolicy: IfNotPresent
+  # enforce: each subscription is checked with the API; log: allowed but logged; off: no checks
+  authMode: enforce
+  service:
+    type: ClusterIP
+    port: 38000
+  resources:
+    requests: { cpu: 50m, memory: 128Mi }
+    limits: { cpu: "1", memory: 512Mi }
+
+# --- Bundled MySQL (default) ---
+# Fleetbase uses two schemas (fleetbase and fleetbase_sandbox) and creates them itself, so it
+# connects as the bundled server's root user, read from the MySQL chart's Secret.
+mysql:
+  enabled: true
+  auth:
+    rootPassword: ""
+  primary:
+    persistence:
+      enabled: true
+      size: 8Gi
+
+# External MySQL 8, used when mysql.enabled is false: a mysql://user:password@host:3306/fleetbase
+# URL in a Secret. The user needs rights on <db> and <db>_sandbox.
+externalDatabase:
+  existingSecret: ""
+  existingSecretKey: database-url
+
+# --- Bundled Valkey (default): queue, cache and broadcast ---
+valkey:
+  enabled: true
+
+# External Redis or Valkey, used when valkey.enabled is false.
+externalRedis:
+  host: ""
+  port: 6379
+  existingSecret: ""
+  existingSecretKey: redis-password
+
+# /fleetbase/api/storage on the web pod: logs, framework cache, local uploads.
+persistence:
+  enabled: true
+  existingClaim: ""
+  accessModes: [ReadWriteOnce]
+  size: 5Gi
+  storageClass: ""
+  annotations: {}
+
+service:
+  type: ClusterIP
+  port: 8000
+  annotations: {}
+
+# One Ingress with a rule per host you set; the paths go to the API, the console and the
+# socket server. Set urls.* to the same https addresses.
+ingress:
+  enabled: false
+  className: ""
+  annotations: {}
+  apiHost: ""
+  consoleHost: ""
+  socketHost: ""
+  tls: []
+
+# --- Common production knobs, wired through quench-common (all optional) ---
+podLabels: {}
+podAnnotations: {}
+nodeSelector: {}
+affinity: {}
+tolerations: []
+topologySpreadConstraints: []
+priorityClassName: ""
+schedulerName: ""
+terminationGracePeriodSeconds: 30
+extraEnvVarsCM: ""
+extraEnvVarsSecret: ""
+extraVolumes: []
+extraVolumeMounts: []
+initContainers: []
+sidecars: []
+lifecycleHooks: {}
+podSecurityContext: {}
+containerSecurityContext: {}
+livenessProbe: {}
+readinessProbe: {}
+customLivenessProbe: {}
+customReadinessProbe: {}
+
+serviceAccount:
+  create: true
+  name: ""
+  annotations: {}
+
+networkPolicy:
+  enabled: true
+  allowExternal: true
