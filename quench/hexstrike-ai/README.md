@@ -9,9 +9,10 @@ needs `Authorization: Bearer <token>`, the server refuses to listen off loopback
 Werkzeug debugger stays on loopback, and it can serve TLS. The chart generates the token and by
 default lets only pods in the release's namespace connect.
 
-Bundled tools: nuclei, sqlmap, exiftool, checksec, curl and jq (Wolfi packages with OSI licences that
-pass the CVE gate). HexStrike reports the others as missing; build a derived image to add more. The
-browser agent (Chromium) and the pwntools/angr binary-analysis paths are not included.
+Bundled tools: sqlmap, exiftool, checksec, curl and jq (Wolfi packages with OSI licences that
+pass the CVE gate). HexStrike reports the others as missing; build a derived image to add more. Nuclei
+is not included (Wolfi's build links x/crypto/openpgp, GO-2026-5932). The browser agent (Chromium)
+and the pwntools/angr binary-analysis paths are not included.
 
 ## Install
 
