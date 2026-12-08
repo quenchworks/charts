@@ -1,0 +1,93 @@
+{{- $probe := dict "httpGet" (dict "path" "/api/v1/health" "port" "http") "periodSeconds" 15 "timeoutSeconds" 5 -}}
+{{- $startup := dict "httpGet" (dict "path" "/api/v1/health" "port" "http") "periodSeconds" 10 "timeoutSeconds" 5 "failureThreshold" 60 -}}
+{{- $mongo := printf "%s-mongodb" .Release.Name -}}
+{{- $valkey := printf "%s-valkey" .Release.Name -}}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "quench-common.fullname" . }}
+  labels:
+    {{- include "quench-common.labels" . | nindent 4 }}
+spec:
+  # One server per release: Appsmith keeps Git working copies on the RWO volume.
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      {{- include "quench-common.selectorLabels" . | nindent 6 }}
+  template:
+    metadata:
+      annotations:
+        checksum/secret: {{ include (print $.Template.BasePath "/secret.yaml") . | sha256sum }}
+        {{- with .Values.podAnnotations }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      labels:
+        {{- include "quench-common.selectorLabels" . | nindent 8 }}
+        {{- include "quench-common.podLabels" . | nindent 8 }}
+    spec:
+      serviceAccountName: {{ include "quench-common.serviceAccountName" . }}
+      automountServiceAccountToken: false
+      securityContext:
+        {{- include "quench-common.podSecurityContext" . | nindent 8 }}
+      {{- include "quench-common.podSpecFields" . | nindent 6 }}
+      {{- include "quench-common.initContainers" . | nindent 6 }}
+      containers:
+        - name: appsmith
+          image: {{ include "quench-common.image" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          securityContext:
+            {{- include "quench-common.containerSecurityContext" . | nindent 12 }}
+          env:
+            - name: APPSMITH_ENCRYPTION_PASSWORD
+              valueFrom: { secretKeyRef: { name: {{ include "appsmith.secretName" . }}, key: encryption-password } }
+            - name: APPSMITH_ENCRYPTION_SALT
+              valueFrom: { secretKeyRef: { name: {{ include "appsmith.secretName" . }}, key: encryption-salt } }
+            {{- if .Values.mongodb.enabled }}
+            {{- /* read from the MongoDB chart's own Secret: a copy made here would not match on a first install */}}
+            - name: MONGODB_PASSWORD
+              valueFrom: { secretKeyRef: { name: {{ .Values.mongodb.auth.existingSecret | default $mongo }}, key: {{ .Values.mongodb.auth.existingSecretPasswordKey }} } }
+            - name: APPSMITH_DB_URL
+              value: "mongodb://{{ .Values.mongodb.auth.rootUsername }}:$(MONGODB_PASSWORD)@{{ $mongo }}:27017/appsmith?authSource=admin&replicaSet={{ .Values.mongodb.ha.replicaSetName }}"
+            {{- else }}
+            - name: APPSMITH_DB_URL
+              valueFrom: { secretKeyRef: { name: {{ required "externalMongodb.existingSecret is required when mongodb.enabled is false" .Values.externalMongodb.existingSecret }}, key: {{ .Values.externalMongodb.existingSecretKey }} } }
+            {{- end }}
+            {{- if .Values.valkey.enabled }}
+            - name: VALKEY_PASSWORD
+              valueFrom: { secretKeyRef: { name: {{ $valkey }}, key: valkey-password } }
+            - name: APPSMITH_REDIS_URL
+              value: "redis://:$(VALKEY_PASSWORD)@{{ $valkey }}:6379"
+            {{- else }}
+            - name: APPSMITH_REDIS_URL
+              valueFrom: { secretKeyRef: { name: {{ required "externalRedis.existingSecret is required when valkey.enabled is false" .Values.externalRedis.existingSecret }}, key: {{ .Values.externalRedis.existingSecretKey }} } }
+            {{- end }}
+            - { name: APPSMITH_DISABLE_TELEMETRY, value: {{ .Values.telemetry.disabled | quote }} }
+            {{- include "quench-common.extraEnvVars" . | nindent 12 }}
+          {{- include "quench-common.envFrom" . | nindent 10 }}
+          ports:
+            - { name: http, containerPort: 8000, protocol: TCP }
+          {{- include "quench-common.probe" (dict "ctx" . "name" "liveness" "default" $probe) | nindent 10 }}
+          {{- include "quench-common.probe" (dict "ctx" . "name" "readiness" "default" $probe) | nindent 10 }}
+          startupProbe:
+            {{- toYaml (.Values.customStartupProbe | default $startup) | nindent 12 }}
+          {{- include "quench-common.lifecycleHooks" . | nindent 10 }}
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+          volumeMounts:
+            - { name: stacks, mountPath: /appsmith-stacks }
+            - { name: tmp, mountPath: /tmp }
+            {{- include "quench-common.extraVolumeMounts" . | nindent 12 }}
+        {{- include "quench-common.sidecars" . | nindent 8 }}
+      volumes:
+        - name: tmp
+          emptyDir: {}
+        - name: stacks
+          {{- if .Values.persistence.enabled }}
+          persistentVolumeClaim:
+            claimName: {{ include "appsmith.pvcName" . }}
+          {{- else }}
+          emptyDir: {}
+          {{- end }}
+        {{- include "quench-common.extraVolumes" . | nindent 8 }}
