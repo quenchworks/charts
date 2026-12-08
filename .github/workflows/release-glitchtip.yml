@@ -1,0 +1,147 @@
+name: release-glitchtip
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "quench/glitchtip/**"
+      - ".github/workflows/release-glitchtip.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write        # push the OCI chart to GHCR
+  id-token: write
+
+env:
+  CHART_DIR: quench/glitchtip
+  OCI_REPO: oci://ghcr.io/quenchworks/charts
+
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: azure/setup-helm@9bc31f4ebc9c6b171d7bfbaa5d006ae7abdb4310 # v5.0.1
+      - uses: helm/kind-action@1544676c07bb3570fcb70166beaa07c4528fd4aa # v1.15.1
+      - uses: sigstore/cosign-installer@7e8b541eb2e61bf99390e1afd4be13a184e9ebc5 # v3.10.1
+
+      - name: Log in to GHCR (for cosign)
+        uses: docker/login-action@81c6f93d4bc991e510b342a00b419b3bb4efc5c6 # v4.7.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Lint and template
+        run: |
+          helm dependency build "${CHART_DIR}"
+          helm lint "${CHART_DIR}" -f "${CHART_DIR}/ci/default-values.yaml"
+          helm template "${CHART_DIR}" -f "${CHART_DIR}/ci/default-values.yaml" >/dev/null
+
+      - name: Install gate (kind)
+        run: |
+          set -o pipefail
+          helm install rtest "${CHART_DIR}" -f "${CHART_DIR}/ci/default-values.yaml" --wait --timeout 15m
+          kubectl rollout status deployment/rtest-glitchtip --timeout=600s
+          [ "$(kubectl get pod -l app.kubernetes.io/instance=rtest,app.kubernetes.io/name=glitchtip -o jsonpath='{.items[0].spec.securityContext.runAsUser}')" = 1001 ] || { echo "not uid 1001"; exit 1; }
+          KEY=$(kubectl get secret rtest-glitchtip -o jsonpath='{.data.secret-key}')
+          [ "$(echo "$KEY" | base64 -d | wc -c)" -ge 50 ] || { echo "the generated SECRET_KEY is too short"; exit 1; }
+          # a user, org "org", project "project", its DSN key and an API token, made in the running pod
+          kubectl exec deploy/rtest-glitchtip -- env DEBUG=True python manage.py bootstrap_dev > /tmp/boot.txt
+          TOK=$(sed -n 's/^ *Token: *//p' /tmp/boot.txt); DSN=$(sed -n 's/^ *DSN: *//p' /tmp/boot.txt)
+          PUB=$(echo "$DSN" | sed -E 's#^https?://([0-9a-f]+)@.*#\1#'); PID=${DSN##*/}
+          [ -n "$TOK" ] && [ -n "$PUB" ] && [ -n "$PID" ] || { echo "bootstrap_dev printed no token or DSN:"; cat /tmp/boot.txt; exit 1; }
+          pids=()
+          fwd() { kubectl port-forward svc/rtest-glitchtip 18000:8000 >/tmp/pf.log 2>&1 & pids+=($!); sleep 3; }
+          unfwd() { kill "${pids[@]}" 2>/dev/null || true; pids=(); }
+          B=http://127.0.0.1:18000
+          healthy() { for _ in $(seq 1 60); do [ "$(curl -s -o /dev/null -w '%{http_code}' "$B/_health/")" = 200 ] && return 0; sleep 2; done; echo "/_health/ never 200"; return 1; }
+          issues() { curl -s -H "Authorization: Bearer $TOK" "$B/api/0/projects/org/project/issues/"; }
+          fwd
+          healthy
+          curl -s "$B/" | grep -q '<gt-root' || { echo "the Angular app is not served"; exit 1; }
+          curl -s -o /tmp/st.txt -w '%{http_code}\n' -H 'Content-Type: application/json' \
+            -H "X-Sentry-Auth: Sentry sentry_version=7, sentry_key=$PUB, sentry_client=quench-gate/1.0" \
+            -d '{"event_id":"8d4c7e8a6b2d4f0e9c8b7a5f3c0e1a9b","platform":"python","level":"error","exception":{"values":[{"type":"QuenchGateError","value":"kind gate event"}]}}' \
+            "$B/api/$PID/store/" | grep -qx 200 || { echo "store refused the event: $(cat /tmp/st.txt)"; exit 1; }
+          for i in $(seq 1 30); do issues | grep -q QuenchGateError && break; [ "$i" = 30 ] && { echo "the event never became an issue: $(issues)"; exit 1; }; sleep 3; done
+          [ "$(curl -s -o /dev/null -w '%{http_code}' -H 'Authorization: Bearer wrong-token-0000' "$B/api/0/projects/org/project/issues/")" = 401 ] || { echo "a wrong token was not refused"; exit 1; }
+          unfwd
+          # the issue (PostgreSQL) survives an upgrade; SECRET_KEY is kept
+          helm upgrade rtest "${CHART_DIR}" -f "${CHART_DIR}/ci/default-values.yaml" --set-string podAnnotations.gate=upgraded --wait --timeout 15m
+          kubectl rollout status deployment/rtest-glitchtip --timeout=600s
+          [ "$(kubectl get secret rtest-glitchtip -o jsonpath='{.data.secret-key}')" = "$KEY" ] || { echo "SECRET_KEY changed on upgrade"; exit 1; }
+          fwd
+          healthy
+          issues | grep -q QuenchGateError || { echo "the issue is gone after the upgrade"; exit 1; }
+          unfwd
+          echo "glitchtip: migrated on PostgreSQL + Valkey, uid 1001, app served, Sentry store event became an issue, wrong token refused, kept across an upgrade with the same SECRET_KEY: ok"
+
+      - name: Why the install gate failed
+        if: failure()
+        run: |
+          kubectl get pods -o wide || true
+          kubectl describe pods || true
+          kubectl get events --sort-by=.lastTimestamp | tail -40 || true
+          for p in $(kubectl get pods -o name); do
+            for c in $(kubectl get "$p" -o jsonpath='{.spec.containers[*].name}'); do
+              echo "=== $p [$c] current"
+              kubectl logs "$p" -c "$c" --tail=400 || true
+              echo "=== $p [$c] previous"
+              kubectl logs "$p" -c "$c" --previous --tail=400 || true
+            done
+          done
+
+      # A push that edits this workflow re-runs the whole release, including for a
+      # chart whose version is already published (one bulk edit once fired 161
+      # releases). The gate above still runs, which is what a workflow edit needs;
+      # an existing version is never re-pushed, re-signed or overwritten. Manual
+      # dispatch always publishes: that is an explicit operator decision.
+      - name: Skip a version that is already published
+        id: published
+        run: |
+          name="$(awk '/^name:/{print $2; exit}' "${CHART_DIR}/Chart.yaml")"
+          ver="$(awk '/^version:/{print $2; exit}' "${CHART_DIR}/Chart.yaml")"
+          if [ "${{ github.event_name }}" = push ] && helm show chart "${OCI_REPO}/${name}" --version "${ver}" >/dev/null 2>&1; then
+            echo "::notice::${name} ${ver} is already on GHCR; gate ran, nothing re-published. Bump the chart version to release."
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Package and push (OCI)
+        if: steps.published.outputs.skip != 'true'
+        id: push
+        run: |
+          set -o pipefail
+          echo "${{ secrets.GITHUB_TOKEN }}" | helm registry login ghcr.io -u "${{ github.actor }}" --password-stdin
+          helm package "${CHART_DIR}" -d ./dist
+          helm push ./dist/glitchtip-*.tgz "${OCI_REPO}" 2>&1 | tee push.txt
+          digest="$(awk '/Digest:/ {print $2}' push.txt)"
+          test -n "$digest"
+          echo "digest=${digest}" >> "$GITHUB_OUTPUT"
+
+      - name: Sign chart (cosign keyless)
+        if: steps.published.outputs.skip != 'true'
+        env:
+          COSIGN_YES: "true"
+        run: |
+          cosign sign "ghcr.io/quenchworks/charts/glitchtip@${{ steps.push.outputs.digest }}"
+
+      - name: Set up oras
+        if: steps.published.outputs.skip != 'true'
+        uses: oras-project/setup-oras@5e2f2482b30b0cb3e14e67f89a80c88c659a7c63 # v2.0.3
+
+      - name: Publish ArtifactHub metadata (verified publisher)
+        if: steps.published.outputs.skip != 'true'
+        run: |
+          if grep -qE '^repositoryID:[[:space:]]*REPLACE_WITH' "${CHART_DIR}/artifacthub-repo.yml"; then
+            echo "::warning::artifacthub-repo.yml has a placeholder repositoryID; skipping metadata push."
+            exit 0
+          fi
+          echo "${{ secrets.GITHUB_TOKEN }}" | oras login ghcr.io -u "${{ github.actor }}" --password-stdin
+          cd "${CHART_DIR}"
+          oras push ghcr.io/quenchworks/charts/glitchtip:artifacthub.io \
+            --config /dev/null:application/vnd.cncf.artifacthub.config.v1+yaml \
+            "artifacthub-repo.yml:application/vnd.cncf.artifacthub.repository-metadata.layer.v1.yaml"
