@@ -167,15 +167,17 @@ The image factory builds and signs an image, then fires an `image-published` dis
 
 ## Versioning
 
-A chart version tells you what changed, so you can decide whether to read the notes before you upgrade:
+A chart version tells you what changed and how fresh its images are. Major and minor say whether to read the notes before you upgrade; the patch is the release date:
 
-| Bump | When |
+| Part | When it moves |
 |---|---|
-| major (`2.0.0`) | the app's major version moves, or a values key is removed or renamed |
-| minor (`1.3.0`) | the app ships a new release, or the chart gains a feature or values key |
-| patch (`1.2.4`) | the same app version on a rebuilt image digest (CVE fixes), or a chart fix |
+| major (`2.0.2026121000`) | the app's major version moves, or a values key is removed or renamed |
+| minor (`1.3.2026121000`) | the app ships a new release, or the chart gains a feature or values key |
+| patch (`1.2.2026121000`) | every release: `YYYYMMDD` of the release plus a two-digit counter for releases on the same day |
 
-`qw repin` and `qw bump-deps` pick the bump from the app and subchart versions they move. Charts released before this rule are on `0.0.x`; each one moves to `1.0.0` on its next release. Stacks follow their subcharts: a subchart's major is a major for the stack.
+So `1.2.2026121001` is line 1.2, released 2026-12-10, the second release that day. A release with only a patch change is the same app version on rebuilt image digests (CVE fixes) or a chart fix. Ranges keep working: `~1.2` takes every rebuild of the line, `^1` every release without a breaking change.
+
+`qw repin` and `qw bump-deps` pick the bump from the app and subchart versions they move. Charts released before this change (2026-12-09) are on small patch numbers (`1.2.4`) or `0.0.x`; each moves to the date patch on its next release, which always sorts higher. Stacks follow their subcharts: a subchart's major is a major for the stack.
 
 ## The clean-room rule
 
