@@ -1,0 +1,124 @@
+# The digest below is the contract with the image factory. CI rewrites it from
+# the image-published dispatch after every green image build. It is never a tag.
+image:
+  repository: ghcr.io/quenchworks/images/hortusfox
+  digest: "sha256:47f858628f54e5fa117d2618325b10ce9175467d6f802e0ab6ea28182ecfbbf5"
+  pullPolicy: IfNotPresent
+
+nameOverride: ""
+
+# HortusFox keeps photos, attachments, backups, exports, themes, logs and its migration state on the volume:
+# one replica (Recreate).
+replicaCount: 1
+updateStrategy:
+  type: Recreate
+
+# The workspace name and the default language (APP_WORKSPACE, APP_LANG), used when the settings are first created.
+workspace: My workspace
+language: en
+
+# The admin the image creates on the first start. Empty password: generated into the Secret <fullname>
+# (admin-password). HortusFox reads it once: change the password later in the UI.
+admin:
+  email: admin@example.com
+  password: ""
+
+# More environment variables, e.g. SMTP_HOST, SMTP_PORT, SMTP_FROMADDRESS, SMTP_USERNAME, APP_TIMEZONE,
+# PHOTO_RESIZE_FACTOR_DEFAULT; secrets (SMTP_PASSWORD) through extraEnvVarsSecret.
+settings: {}
+
+# --- DATABASE, mode 1 (default): the bundled MariaDB subchart. ---
+mariadb:
+  enabled: true
+  auth:
+    # Both are generated into MariaDB's Secret if left empty.
+    rootPassword: ""
+    password: ""
+    database: hortusfox
+    username: hortusfox
+  primary:
+    persistence:
+      enabled: true
+      size: 8Gi
+
+# --- DATABASE, mode 2: external MySQL or MariaDB (mariadb.enabled=false). ---
+externalDatabase:
+  host: ""
+  port: 3306
+  database: hortusfox
+  user: hortusfox
+  password: ""
+  existingSecret: ""
+  existingSecretPasswordKey: db-password
+
+# The data volume (/var/lib/hortusfox): photos, attachments, backups, exports, themes, logs, migration state.
+persistence:
+  enabled: true
+  existingClaim: ""
+  accessModes: [ReadWriteOnce]
+  size: 5Gi
+  storageClass: ""
+  annotations: {}
+
+resources:
+  requests: { cpu: 10m, memory: 64Mi }
+  limits: { cpu: 1, memory: 512Mi }
+
+service:
+  type: ClusterIP
+  port: 8080
+  annotations: {}
+  externalTrafficPolicy: ""
+
+# Native TLS: nginx serves HTTPS instead of HTTP on its one port from the PEM pair at /tls. The
+# certificate comes from the first source set: existingSecret, then a cert-manager Certificate, else a
+# Helm-generated CA + certificate.
+tls:
+  enabled: false
+  existingSecret: ""
+  certManager:
+    enabled: false
+    issuerRef: { name: "", kind: ClusterIssuer }
+    dnsNames: []
+    duration: ""
+  selfSigned:
+    validityDays: 365
+
+# --- Common production knobs, wired through quench-common (all optional) ---
+podLabels: {}
+podAnnotations: {}
+nodeSelector: {}
+affinity: {}
+tolerations: []
+topologySpreadConstraints: []
+priorityClassName: ""
+schedulerName: ""
+terminationGracePeriodSeconds: 30
+extraEnvVars: []
+extraEnvVarsCM: ""
+extraEnvVarsSecret: ""
+extraVolumes: []
+extraVolumeMounts: []
+initContainers: []
+sidecars: []
+lifecycleHooks: {}
+podSecurityContext: {}
+containerSecurityContext: {}
+livenessProbe: {}
+readinessProbe: {}
+customLivenessProbe: {}
+customReadinessProbe: {}
+customStartupProbe: {}
+
+serviceAccount:
+  create: true
+  name: ""
+  annotations: {}
+
+networkPolicy:
+  enabled: true
+  allowExternal: true
+
+podDisruptionBudget:
+  enabled: false
+  minAvailable: 1
