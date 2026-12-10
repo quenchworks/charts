@@ -1,6 +1,9 @@
 package repin
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestLineAndVersionLess(t *testing.T) {
 	for _, c := range []struct{ v, want string }{{"1.9.6", "1.9"}, {"v2.50.10", "2.50"}, {"19", "19"}, {"2026.10.2", "2026.10"}, {"18.6", "18"}, {"17.12", "17"}} {
@@ -28,3 +31,13 @@ func TestScanLock(t *testing.T) {
 }
 
 const zeros = "0000000000000000000000000000000000000000000000000000000000000000"
+
+func TestFollowAppVersion(t *testing.T) {
+	c := "name: fleetbase\nversion: 1.1.1\nappVersion: \"0.9.4\"\n"
+	if got := followAppVersion(c, "0.9.4", "0.9.5"); !strings.Contains(got, "appVersion: \"0.9.5\"\n") {
+		t.Fatalf("not moved: %q", got)
+	}
+	if got := followAppVersion("appVersion: 2.9.5\n", "1.9.5", "1.9.6"); got != "appVersion: 2.9.5\n" {
+		t.Fatalf("moved a product appVersion: %q", got)
+	}
+}

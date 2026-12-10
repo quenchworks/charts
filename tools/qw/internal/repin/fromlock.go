@@ -166,6 +166,15 @@ func FromLock(args []string) int {
 		t := core.ReadFile(cp)
 		ver := regexp.MustCompile(`(?m)^version:\s*(\S+)`).FindStringSubmatch(t)[1]
 		desc := "Re-pinned " + strings.Join(uniq(notes), ", ") + " to the rebuilt digests."
+		// a chart whose main image is not named after it (fleetbase -> fleetbase-api) takes this path, so its
+		// appVersion follows the main image here; image names survive the swap, only digests change
+		if ps := checkpins.Pins(core.ReadFile(cdir, "values.yaml"), ""); len(ps) > 0 {
+			for _, s := range sibling[c] {
+				if s.image == ps[0][0] {
+					t = followAppVersion(t, s.from, s.to)
+				}
+			}
+		}
 		if ver == headVersion(c) {
 			t = common.ReplaceFirst(regexp.MustCompile(`(?m)^version:\s*\S+`), t, "version: "+nextVersion(ver, patch))
 			t = replaceFirstExpand(regexp.MustCompile(`(artifacthub\.io/changes: \|\n\s+- kind: )\w+(\n\s+description: )"[^"]*"`), t, "${1}changed${2}\""+desc+"\"")
@@ -185,6 +194,13 @@ func FromLock(args []string) int {
 		return 1
 	}
 	return 0
+}
+
+// followAppVersion moves appVersion from the old main-image version to the new one; any other appVersion (a
+// product release such as flux's or calico's) is left alone.
+func followAppVersion(chart, from, to string) string {
+	re := regexp.MustCompile(`(?m)^appVersion:[ \t]*"?` + regexp.QuoteMeta(from) + `"?[ \t]*$`)
+	return common.ReplaceFirst(re, chart, `appVersion: "`+to+`"`)
 }
 
 // replaceFirstExpand replaces the first match of re, expanding ${n} groups in repl (common.ReplaceFirst is literal).
