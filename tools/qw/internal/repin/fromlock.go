@@ -106,6 +106,11 @@ func FromLock(args []string) int {
 	for _, c := range core.ChartDirs() {
 		values := core.ReadFile(core.ChartsRoot, "quench", c, "values.yaml")
 		meta := core.ReadFile(core.ChartsRoot, "quench", c, "Chart.yaml")
+		// A deprecated chart's app is delisted: its images stop publishing, so its pins stay where they are.
+		if regexp.MustCompile(`(?m)^deprecated:\s*true\s*$`).MatchString(meta) {
+			fmt.Printf("-- %s: deprecated, pins left as they are\n", c)
+			continue
+		}
 		for _, p := range checkpins.Pins(values, meta) {
 			img, old := p[0], p[1]
 			if _, ok := cur[old]; ok {
