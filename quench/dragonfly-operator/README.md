@@ -35,3 +35,6 @@ helm install dragonfly-operator oci://ghcr.io/quenchworks/charts/dragonfly-opera
   cluster.
 - Helm installs the CRD on first install and never upgrades or deletes it. Apply
   the new `crds/crds.yaml` yourself before upgrading across operator releases.
+- LDAP authentication (a Dragonfly resource's `authentication.ldap`, new in 1.9.0) adds
+  upstream's `ghcr.io/dragonflydb/operator-auth-sidecar` to every Dragonfly pod. That
+  image is not part of this catalog; set the resource's sidecar image to one you trust.
