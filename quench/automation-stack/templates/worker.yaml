@@ -35,6 +35,30 @@ spec:
       {{- with .Values.worker.affinity }}
       affinity: {{- toYaml . | nindent 8 }}
       {{- end }}
+      # n8n worker gives up on PostgreSQL after ~30s of retries and exits; on a fresh install the bundled database
+      # takes longer than that. Wait for its port with the image's own node (no shell in the image).
+      initContainers:
+        - name: wait-for-db
+          image: "{{ .Values.worker.image.repository }}@{{ .Values.worker.image.digest }}"
+          imagePullPolicy: {{ .Values.worker.image.pullPolicy }}
+          command:
+            - /usr/bin/node
+            - -e
+            - |
+              const net = require("net"), [host, port] = process.argv.slice(1), end = Date.now() + 600000;
+              (function tryOnce() {
+                const s = net.connect(+port, host, () => { s.end(); process.exit(0); });
+                s.on("error", () => { s.destroy(); if (Date.now() > end) { console.error("PostgreSQL never answered on " + host + ":" + port); process.exit(1); } setTimeout(tryOnce, 2000); });
+              })();
+            - {{ $pg.host | quote }}
+            - {{ $pg.port | quote }}
+          resources:
+            requests: { cpu: 10m, memory: 32Mi }
+            limits: { cpu: 100m, memory: 128Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
       containers:
         - name: worker
           image: "{{ .Values.worker.image.repository }}@{{ .Values.worker.image.digest }}"
