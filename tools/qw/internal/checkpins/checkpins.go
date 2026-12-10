@@ -56,7 +56,8 @@ type lockFile struct {
 }
 
 type ChartMeta struct {
-	Version      any `yaml:"version"`
+	Version      any  `yaml:"version"`
+	Deprecated   bool `yaml:"deprecated"`
 	Dependencies []struct {
 		Name       string `yaml:"name"`
 		Version    any    `yaml:"version"`
@@ -95,16 +96,21 @@ func Run(args []string) int {
 	charts := map[string]ChartMeta{}
 	for _, c := range core.ChartDirs() {
 		found := map[pin]bool{}
+		meta := core.ReadFile(core.ChartsRoot, "quench", c, "Chart.yaml")
+		var cm ChartMeta
+		if meta != "" && yaml.Unmarshal([]byte(meta), &cm) == nil && cm.Deprecated {
+			// A deprecated chart's app is delisted: its images leave the lock and nothing bundles it.
+			continue
+		}
 		if v := core.ReadFile(core.ChartsRoot, "quench", c, "values.yaml"); v != "" {
 			for _, p := range append(valuesPins(v), inlinePins(v)...) {
 				found[p] = true
 			}
 		}
-		if meta := core.ReadFile(core.ChartsRoot, "quench", c, "Chart.yaml"); meta != "" {
+		if meta != "" {
 			for _, p := range inlinePins(meta) {
 				found[p] = true
 			}
-			var cm ChartMeta
 			if yaml.Unmarshal([]byte(meta), &cm) == nil {
 				charts[c] = cm
 			}
