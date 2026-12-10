@@ -42,7 +42,7 @@ credentials in the `pg-app` Secret.
   into the webhook configurations. Their names, the `cnpg-webhook-service` Service
   and the `cnpg-default-monitoring` ConfigMap are upstream's fixed names: install
   one operator per cluster.
-- **CRDs** (eleven, from 1.30.1) are in `crds/`. Helm installs them once and never
+- **CRDs** (eleven, from 1.31.0) are in `crds/`. Helm installs them once and never
   upgrades them; apply a newer chart's `crds/` with `kubectl apply --server-side`.
 
 ## Values
