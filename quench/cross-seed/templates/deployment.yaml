@@ -1,0 +1,89 @@
+{{- /* /api/ping answers without the API key. */}}
+{{- $ready := dict "httpGet" (dict "path" "/api/ping" "port" "http") "periodSeconds" 10 "timeoutSeconds" 5 -}}
+{{- $live := dict "httpGet" (dict "path" "/api/ping" "port" "http") "periodSeconds" 20 "timeoutSeconds" 5 "failureThreshold" 6 -}}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "quench-common.fullname" . }}
+  labels:
+    {{- include "quench-common.labels" . | nindent 4 }}
+spec:
+  # one pod: the SQLite database and the torrent cache live on a ReadWriteOnce volume
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      {{- include "quench-common.selectorLabels" . | nindent 6 }}
+  template:
+    metadata:
+      {{- with .Values.podAnnotations }}
+      annotations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      labels:
+        {{- include "quench-common.selectorLabels" . | nindent 8 }}
+        {{- include "quench-common.podLabels" . | nindent 8 }}
+    spec:
+      serviceAccountName: {{ include "quench-common.serviceAccountName" . }}
+      securityContext:
+        {{- include "quench-common.podSecurityContext" . | nindent 8 }}
+      {{- include "quench-common.podSpecFields" . | nindent 6 }}
+      {{- with .Values.initContainers }}
+      initContainers:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      containers:
+        # the daemon and its API on 2468; config.js, the SQLite database, the torrent cache and logs in /config
+        - name: cross-seed
+          image: {{ include "quench-common.image" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          securityContext:
+            {{- include "quench-common.containerSecurityContext" . | nindent 12 }}
+          args: ["daemon", "--api-key", "$(CROSS_SEED_API_KEY)"{{ range .Values.extraArgs }}, {{ . | quote }}{{ end }}]
+          env:
+            - { name: TZ, value: {{ .Values.timezone | quote }} }
+            - name: CROSS_SEED_API_KEY
+              valueFrom:
+                secretKeyRef: { name: {{ include "cross-seed.secretName" . }}, key: {{ .Values.auth.existingSecretKey | default "api-key" }} }
+            {{- include "quench-common.extraEnvVars" . | nindent 12 }}
+          {{- include "quench-common.envFrom" . | nindent 10 }}
+          ports:
+            {{- range (include "cross-seed.ports" . | fromJsonArray) }}
+            - name: {{ .name }}
+              containerPort: {{ .port }}
+              protocol: {{ .protocol }}
+            {{- end }}
+          {{- include "quench-common.probe" (dict "ctx" . "name" "liveness" "default" $live) | nindent 10 }}
+          {{- include "quench-common.probe" (dict "ctx" . "name" "readiness" "default" $ready) | nindent 10 }}
+          startupProbe:
+            {{- toYaml (.Values.customStartupProbe | default (dict "httpGet" (dict "path" "/api/ping" "port" "http") "periodSeconds" 5 "failureThreshold" 120)) | nindent 12 }}
+          {{- include "quench-common.lifecycleHooks" . | nindent 10 }}
+          {{- with .Values.resources }}
+          resources:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          volumeMounts:
+            - { name: tmp, mountPath: /tmp }
+            - { name: data, mountPath: /config }
+            {{- if or .Values.config .Values.existingConfigSecret }}
+            - { name: config, mountPath: /config/config.js, subPath: config.js, readOnly: true }
+            {{- end }}
+            {{- include "quench-common.extraVolumeMounts" . | nindent 12 }}
+        {{- include "quench-common.sidecars" . | nindent 8 }}
+      volumes:
+        - name: tmp
+          emptyDir: {}
+        - name: data
+          {{- if .Values.persistence.enabled }}
+          persistentVolumeClaim:
+            claimName: {{ include "cross-seed.pvcName" . }}
+          {{- else }}
+          emptyDir: {}
+          {{- end }}
+        {{- if or .Values.config .Values.existingConfigSecret }}
+        - name: config
+          secret:
+            secretName: {{ .Values.existingConfigSecret | default (printf "%s-config" (include "quench-common.fullname" .)) }}
+        {{- end }}
+        {{- include "quench-common.extraVolumes" . | nindent 8 }}
