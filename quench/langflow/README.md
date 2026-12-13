@@ -2,7 +2,7 @@
 
 [Langflow](https://github.com/langflow-ai/langflow) is a visual builder for LLM applications and agent workflows:
 compose flows from components (models, prompts, tools, vector stores) in a React UI and run them through the REST
-API. The image is built by QuenchWorks from the 1.13.3 tag, CVE-gated, signed with cosign and pinned by digest.
+API. The image is built by QuenchWorks from the 1.14.0 tag, CVE-gated, signed with cosign and pinned by digest.
 
 ## Install
 
