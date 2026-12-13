@@ -125,7 +125,15 @@ jobs:
           ok=""; for i in $(seq 1 30); do [ "$(code /allowed)" = 200 ] && [ "$(code /denied)" = 403 ] && { ok=1; break; }; sleep 4; done
           echo "GET /allowed -> $(code /allowed), GET /denied -> $(code /denied)"
           [ -n "$ok" ] || { echo "L7 policy not enforced through cilium-envoy"; exit 1; }
-          echo "Cilium: nodes Ready, CIDRs assigned, overlay healthy, DNS from both nodes, NetworkPolicy deny and L7 HTTP policy enforced: ok"
+          # Hubble: each agent serves its flows over mTLS behind hubble-peer, and records the traffic above
+          for s in cilium-ca hubble-server-certs hubble-relay-client-certs; do kubectl -n kube-system get secret "$s" -o name; done
+          test -n "$(kubectl -n kube-system get endpointslices -l kubernetes.io/service-name=hubble-peer -o jsonpath='{.items[*].endpoints[*].addresses[0]}')"
+          ap="$(kubectl -n kube-system get pods -l app.kubernetes.io/instance=rtest,app.kubernetes.io/name=cilium --field-selector "spec.nodeName=${nodes[0]}" -o name)"
+          kubectl -n kube-system exec "$ap" -c cilium-agent -- cilium-dbg status | grep -E '^Hubble:[[:space:]]+Ok'
+          fl="$(kubectl -n kube-system exec "$ap" -c cilium-agent -- hubble observe --last 500 --namespace l7 -o compact)"
+          grep -F 'l7/web' <<<"$fl" | tail -3 || true
+          grep -qF 'l7/web' <<<"$fl" || { echo "Hubble recorded no flows for l7/web"; exit 1; }
+          echo "Cilium: nodes Ready, CIDRs assigned, overlay healthy, DNS from both nodes, NetworkPolicy deny, L7 HTTP policy and Hubble flows: ok"
       # A failed install gate otherwise reports only "Progress deadline exceeded",
       # which says a pod never became ready and nothing about why: helm --wait
       # aborts before the smoke checks, so no logs are kept. Per container, not

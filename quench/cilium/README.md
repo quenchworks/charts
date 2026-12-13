@@ -33,7 +33,16 @@ agent turns on `enable-l7-proxy` and `external-envoy-proxy`, so CiliumNetworkPol
 Kafka and DNS rules are enforced. Its bootstrap is upstream's, rendered for this appVersion
 into `files/cilium-envoy-bootstrap.json`; regenerate it on every appVersion bump.
 
-Not included: Hubble and its relay, clustermesh, IPv6 and cloud IPAM modes.
+With `hubble.enabled`, each agent records the flows it forwards and serves them on port 4244
+over mutual TLS, behind the `hubble-peer` Service that the quench `hubble-relay` chart dials.
+The chart generates the `cilium-ca` CA, the agents' `hubble-server-certs` and the relay's
+`hubble-relay-client-certs`, and reads them back on upgrade so they stay the same. To bring
+your own (cert-manager, say), set `hubble.tls.generate: false` and supply the server Secret;
+its certificate's name must be `*.<config.clusterName>.hubble-grpc.cilium.io`. Run
+`hubble observe` inside an agent pod to read that node's flows.
+
+Not included: Hubble Relay and Hubble UI (their own charts), clustermesh, IPv6 and cloud IPAM
+modes.
 
 ## Values
 
@@ -50,6 +59,11 @@ Not included: Hubble and its relay, clustermesh, IPv6 and cloud IPAM modes.
 | `envoy.enabled` | `true` | the cilium-envoy DaemonSet and L7 policy |
 | `envoy.image.digest` | pinned | the cilium-envoy image, by digest |
 | `envoy.logLevel` | `info` | Envoy log level |
+| `hubble.enabled` | `false` | Hubble flow recording and the `hubble-peer` Service |
+| `hubble.tls.enabled` | `true` | mutual TLS on port 4244 (the peer Service on 443, else 80) |
+| `hubble.tls.generate` | `true` | generate the CA and both certificates; off to bring your own |
+| `hubble.tls.serverSecret` | `hubble-server-certs` | the Secret the agents serve with |
+| `hubble.tls.validityDays` | `1095` | lifetime of generated certificates |
 | `resources` | 100m / 256Mi, 1Gi limit | agent resources (`GOMEMLIMIT` follows the limit) |
 | `tolerations` | everything | an agent runs on every node |
 
@@ -67,7 +81,8 @@ CiliumNode to get a pod CIDR, every node to turn Ready, `cilium-dbg status` to r
 agent OK with both nodes reachable over the overlay, CoreDNS to answer a pod on the other
 node, a deny-all ingress NetworkPolicy to stop cross-node pings that worked before it, an L7
 CiliumNetworkPolicy that lets `GET /allowed` through and gets a 403 from Envoy for
-`GET /denied`, and no agent restarts.
+`GET /denied`, Hubble on with its certificates and a `hubble-peer` endpoint, `cilium-dbg status`
+reporting Hubble OK, `hubble observe` showing flows for the L7 test pod, and no agent restarts.
 
 The chart depends on the `quench-common` and `cilium-operator` charts from
 `oci://ghcr.io/quenchworks/charts`.

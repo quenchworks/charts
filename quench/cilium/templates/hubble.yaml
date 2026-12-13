@@ -1,0 +1,69 @@
+{{- if .Values.hubble.enabled }}
+# The address the hubble-relay chart dials: every node's agent, each pod reaching only its
+# own node's agent (Local), on 443 with TLS and 80 without, as upstream Cilium names it.
+apiVersion: v1
+kind: Service
+metadata:
+  name: hubble-peer
+  labels:
+    {{- include "quench-common.labels" . | nindent 4 }}
+spec:
+  selector:
+    {{- include "quench-common.selectorLabels" . | nindent 4 }}
+  ports:
+    - name: peer-service
+      port: {{ .Values.hubble.tls.enabled | ternary 443 80 }}
+      targetPort: 4244
+      protocol: TCP
+  internalTrafficPolicy: Local
+{{- if and .Values.hubble.tls.enabled .Values.hubble.tls.generate }}
+{{- /* one CA for the agents and the relay, read back from the cluster so an upgrade keeps it */}}
+{{- $days := .Values.hubble.tls.validityDays | int }}
+{{- $ns := .Release.Namespace }}
+{{- $ca := genCA "hubble-ca.cilium.io" $days }}
+{{- $caCrt := $ca.Cert | b64enc }}
+{{- $caKey := $ca.Key | b64enc }}
+{{- with lookup "v1" "Secret" $ns "cilium-ca" }}
+{{- $caCrt = index .data "ca.crt" }}
+{{- $caKey = index .data "ca.key" }}
+{{- $ca = buildCustomCert $caCrt $caKey }}
+{{- end }}
+{{- $scn := printf "*.%s.hubble-grpc.cilium.io" (.Values.config.clusterName | replace "." "-") }}
+{{- $server := genSignedCert $scn nil (list $scn) $days $ca }}
+{{- $client := genSignedCert "*.hubble-relay.cilium.io" nil (list "*.hubble-relay.cilium.io") $days $ca }}
+{{- $certs := dict
+  .Values.hubble.tls.serverSecret (dict "tls.crt" ($server.Cert | b64enc) "tls.key" ($server.Key | b64enc))
+  "hubble-relay-client-certs" (dict "tls.crt" ($client.Cert | b64enc) "tls.key" ($client.Key | b64enc)) }}
+{{- range $name := keys $certs | sortAlpha }}
+{{- $data := get $certs $name }}
+{{- with lookup "v1" "Secret" $ns $name }}
+{{- if and (index .data "tls.crt") (index .data "tls.key") }}
+{{- $data = dict "tls.crt" (index .data "tls.crt") "tls.key" (index .data "tls.key") }}
+{{- end }}
+{{- end }}
+---
+apiVersion: v1
+kind: Secret
+type: kubernetes.io/tls
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "quench-common.labels" $ | nindent 4 }}
+data:
+  ca.crt: {{ $caCrt }}
+  tls.crt: {{ get $data "tls.crt" }}
+  tls.key: {{ get $data "tls.key" }}
+{{- end }}
+---
+apiVersion: v1
+kind: Secret
+type: Opaque
+metadata:
+  name: cilium-ca
+  labels:
+    {{- include "quench-common.labels" . | nindent 4 }}
+data:
+  ca.crt: {{ $caCrt }}
+  ca.key: {{ $caKey }}
+{{- end }}
+{{- end }}
