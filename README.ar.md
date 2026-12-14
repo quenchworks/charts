@@ -13,7 +13,7 @@
   <a href="https://github.com/quenchworks"><img src="https://img.shields.io/endpoint?url=https://quench-works.com/api/v1/badge/license.json" alt="license"></a>
 </p>
 
-مخططات Helm بأسلوب الغرفة النظيفة لكتالوج [QuenchWorks](https://github.com/quenchworks). كل مخطط ينشر صورة مُحصَّنة بصفر ثغرات (0-CVE) من مصنع [images](https://quench-works.com/images)، ويثبّتها بصرامة بواسطة بصمة `sha256`، ويُشحن كأداة OCI موقّعة بـ cosign على GHCR، ومُدرَج على ArtifactHub كـ **ناشر موثَّق** مع مخطط Values.
+مخططات Helm بأسلوب الغرفة النظيفة لكتالوج [QuenchWorks](https://github.com/quenchworks). كل مخطط ينشر صورة مُحصَّنة تجتاز بوابة الثغرات عند البناء من مصنع [images](https://quench-works.com/images)، ويثبّتها بصرامة بواسطة بصمة `sha256`، ويُشحن كأداة OCI موقّعة بـ cosign على GHCR، ومُدرَج على ArtifactHub كـ **ناشر موثَّق** مع مخطط Values.
 
 <p align="center">
   <a href="https://quench-works.com"><img src="https://raw.githubusercontent.com/quenchworks/.github/main/profile/assets/demo.gif" alt="QuenchWorks في الطرفية: تشغيل صورة بصفر ثغرات، والتحقق منها باستخدام cosign، ونشر مخطط Helm، ومراقبة وصول الـ pod إلى حالة Running." width="760"></a>
@@ -31,9 +31,36 @@ helm install cache oci://ghcr.io/quenchworks/charts/redis
 
 ثلاثة ضمانات، مدمجة في كل مخطط:
 
-- **مثبّت بالبصمة، دائمًا.** تحل المخططات الصور بواسطة `repository@sha256:...`، وليس بواسطة الوسم أبدًا. يُرفض المرجع المعتمد على الوسم فقط عن قصد، بحيث لا يمكن لمخطط فيزيائيًا أن يشحن صورة غير مثبّتة.
+- **مثبّت بالبصمة افتراضيًا.** تحل المخططات صورها بواسطة `repository@sha256:...`. لا يُستخدم الوسم إلا إذا أفرغت البصمة لتشغيل صورتك الخاصة (أدناه)، فلا يشحن أي مخطط صورة غير مثبّتة.
 - **خط أساس مُحصَّن واحد.** يرث كل مخطط نفس سياق أمان الـ pod والحاوية من مخطط مكتبة [`quench-common`](https://github.com/quenchworks/common): غير جذري، نظام ملفات جذري للقراءة فقط، لا تصعيد للامتيازات، إسقاط كل القدرات، seccomp ‏`RuntimeDefault`. أصلحه مرة واحدة، يُصلَح في كل مكان.
 - **مصدر قابل للتحقق.** المخططات موقّعة بـ cosign بلا مفتاح، والصور التي تشير إليها موقّعة وتحمل SBOM. يمكنك التحقق من كل ذلك بنفسك.
+
+## صورتك الخاصة والمستخدم والصلاحيات
+
+ينشر كل مخطط صورة QuenchWorks افتراضيًا، ويمكن لكل مخطط أن يشغّل صورة أخرى:
+
+```sh
+# صورتك الخاصة مثبّتة بالبصمة (السجل اختياري)
+helm install app oci://ghcr.io/quenchworks/charts/opa \
+  --set image.registry=registry.example.com --set image.repository=team/opa \
+  --set image.digest=sha256:<digest>
+
+# صورتك الخاصة بالوسم: أفرغ البصمة، وإلا تبقى بصمة المخطط هي المعتمدة
+helm install app oci://ghcr.io/quenchworks/charts/opa \
+  --set image.repository=team/opa --set-string image.tag=1.2.3 --set image.digest=
+
+# المستخدم والمجموعة اللذان يعمل بهما الـ pod، وحساب خدمة تديره بنفسك
+helm install app oci://ghcr.io/quenchworks/charts/opa \
+  --set podSecurityContext.runAsUser=2000 --set podSecurityContext.runAsGroup=3000 \
+  --set podSecurityContext.fsGroup=3000 \
+  --set serviceAccount.create=false --set serviceAccount.name=my-sa
+```
+
+- **الصورة:** يوجّه `image.registry` كل الصور إلى مرآة. سر السحب في `image.pullSecrets` أو `imagePullSecrets`. استخدم `--set-string` للوسوم: `--set image.tag=1.20` يصل كالرقم 1.2.
+- **المستخدم والمجموعة:** تُدمج مفاتيح `podSecurityContext` فوق الإعدادات المحصّنة (uid وgid بقيمة 1001، غير جذري، seccomp `RuntimeDefault`)، فاضبط ما تغيّره فقط. ويعمل `containerSecurityContext` بالطريقة نفسها للحاوية.
+- **الصلاحيات:** `serviceAccount.create` و`serviceAccount.name` و`serviceAccount.annotations` (لهوية أحمال العمل السحابية)، وفي المخططات التي تتحدث مع واجهة Kubernetes، `rbac.create=false` لتستخدم Role وRoleBinding خاصين بك.
+
+يجب أن تتصرف صورتك مثل صورنا: مستخدم غير جذري، ولا كتابة خارج المجلدات المركّبة (نظام الملفات الجذري للقراءة فقط)، والمنافذ ووسائط نقطة الدخول نفسها. الوسم لا يُتحقَّق منه كما تُتحقَّق البصمة، لذا ثبّت صور الإنتاج بالبصمة. بعض المخططات ذات الصور المتعددة (المشغّلات والحزم) تأخذ الوسم للصورة الرئيسية `image` فقط.
 
 ## الكائنات المشتركة وIngress اختياري
 

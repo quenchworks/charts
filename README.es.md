@@ -13,10 +13,10 @@
   <a href="https://github.com/quenchworks"><img src="https://img.shields.io/endpoint?url=https://quench-works.com/api/v1/badge/license.json" alt="license"></a>
 </p>
 
-Charts de Helm clean-room para el catalogo de [QuenchWorks](https://github.com/quenchworks). Cada chart despliega una imagen endurecida 0-CVE de la fabrica de [images](https://quench-works.com/images), la fija estrictamente por digest `sha256`, se publica como un artefacto OCI firmado con cosign en GHCR y aparece en ArtifactHub como **verified publisher** con un esquema de Values.
+Charts de Helm clean-room para el catalogo de [QuenchWorks](https://github.com/quenchworks). Cada chart despliega una imagen endurecida con control de CVE en la compilacion de la fabrica de [images](https://quench-works.com/images), la fija estrictamente por digest `sha256`, se publica como un artefacto OCI firmado con cosign en GHCR y aparece en ArtifactHub como **verified publisher** con un esquema de Values.
 
 <p align="center">
-  <a href="https://quench-works.com"><img src="https://raw.githubusercontent.com/quenchworks/.github/main/profile/assets/demo.gif" alt="QuenchWorks en una terminal: ejecuta una imagen 0-CVE, verificala con cosign, despliega el chart de Helm y observa como el pod alcanza el estado Running." width="760"></a>
+  <a href="https://quench-works.com"><img src="https://raw.githubusercontent.com/quenchworks/.github/main/profile/assets/demo.gif" alt="QuenchWorks en una terminal: ejecuta una imagen con control de CVE, verificala con cosign, despliega el chart de Helm y observa como el pod alcanza el estado Running." width="760"></a>
 </p>
 
 **230+ charts.** Sin muro de pago, sin cuenta, sin lock-in de proveedor. Exploralos todos en [quench-works.com/charts](https://quench-works.com/charts).
@@ -31,9 +31,36 @@ Esa es toda la instalacion. La imagen que despliega ya esta firmada y fijada a u
 
 Tres garantias, integradas en cada chart:
 
-- **Fijado por digest, siempre.** Los charts resuelven las imagenes por `repository@sha256:...`, nunca por tag. Una referencia solo por tag se rechaza a proposito, de modo que un chart fisicamente no puede publicar una imagen no fijada.
+- **Fijado por digest por defecto.** Los charts resuelven sus imagenes por `repository@sha256:...`. Un tag solo se usa cuando vacias el digest para ejecutar tu propia imagen (abajo), asi que ningun chart publica una imagen no fijada.
 - **Una sola linea base endurecida.** Cada chart hereda el mismo contexto de seguridad de pod y contenedor del library chart [`quench-common`](https://github.com/quenchworks/common): nonroot, sistema de archivos raiz de solo lectura, sin escalada de privilegios, todas las capacidades eliminadas, seccomp `RuntimeDefault`. Arreglalo una vez, arreglalo en todas partes.
 - **Procedencia verificable.** Los charts estan firmados con cosign keyless, y las imagenes a las que apuntan estan firmadas y llevan SBOM. Puedes comprobarlo todo tu mismo.
+
+## Tu propia imagen, usuario y permisos
+
+Cada chart despliega su imagen de QuenchWorks por defecto, y cada chart puede ejecutar otra:
+
+```sh
+# tu propia imagen, fijada por digest (el registro es opcional)
+helm install app oci://ghcr.io/quenchworks/charts/opa \
+  --set image.registry=registry.example.com --set image.repository=team/opa \
+  --set image.digest=sha256:<digest>
+
+# tu propia imagen por tag: vacia el digest, o el digest del chart sigue mandando
+helm install app oci://ghcr.io/quenchworks/charts/opa \
+  --set image.repository=team/opa --set-string image.tag=1.2.3 --set image.digest=
+
+# el usuario y el grupo con los que corre el pod, y una ServiceAccount que gestionas tu
+helm install app oci://ghcr.io/quenchworks/charts/opa \
+  --set podSecurityContext.runAsUser=2000 --set podSecurityContext.runAsGroup=3000 \
+  --set podSecurityContext.fsGroup=3000 \
+  --set serviceAccount.create=false --set serviceAccount.name=my-sa
+```
+
+- **Imagen:** `image.registry` apunta todas las imagenes a un mirror. El secreto de pull va en `image.pullSecrets` o `imagePullSecrets`. Usa `--set-string` para los tags: `--set image.tag=1.20` llega como el numero 1.2.
+- **Usuario y grupo:** las claves de `podSecurityContext` se combinan sobre los valores endurecidos (uid y gid 1001, sin root, seccomp `RuntimeDefault`), asi que pon solo lo que cambias. `containerSecurityContext` funciona igual para el contenedor.
+- **Permisos:** `serviceAccount.create`, `serviceAccount.name` y `serviceAccount.annotations` (para identidad de cargas en la nube), y en los charts que hablan con la API de Kubernetes, `rbac.create=false` para usar tu propio Role y RoleBinding.
+
+Tu imagen tiene que comportarse como la nuestra: un usuario sin root, nada escrito fuera de los volumenes montados (el sistema de archivos raiz es de solo lectura), y los mismos puertos y argumentos de entrada. Un tag no se verifica como un digest, asi que fija tus imagenes de produccion por digest. Algunos charts con varias imagenes (operadores, stacks) aceptan el tag solo para la `image` principal.
 
 ## Objetos compartidos e Ingress opcional
 
