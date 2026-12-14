@@ -1,0 +1,40 @@
+# thanos-stack: Prometheus + Thanos (receive, query) + Grafana.
+#
+#   Prometheus  scrapes, then remote-writes every sample to thanos-receive:19291
+#   Thanos      receive stores the samples (local TSDB, 15d by default); query serves PromQL over
+#               them on thanos-query:10902 and fans out to any other Store API you add
+#   Grafana     has Thanos Query as its default datasource (uid thanos)
+#
+# For storage beyond the receive volume, set thanos.objstoreConfig and enable thanos.store and
+# thanos.compact (see the thanos chart). Each Prometheus you add should remote-write to the same
+# receive URL with its own external_labels.
+
+thanos:
+  # Fixed names: Prometheus writes to thanos-receive and Grafana reads thanos-query.
+  fullnameOverride: thanos
+
+prometheus:
+  config:
+    prometheusYaml: |
+      global:
+        scrape_interval: 15s
+        evaluation_interval: 15s
+        # Thanos keeps series from different Prometheus servers apart by these labels.
+        external_labels:
+          prometheus: thanos-stack
+      remote_write:
+        - url: http://thanos-receive:19291/api/v1/receive
+      scrape_configs:
+        - job_name: prometheus
+          static_configs:
+            - targets:
+                - localhost:9090
+
+grafana:
+  datasources:
+    - name: Thanos
+      uid: thanos
+      type: prometheus
+      access: proxy
+      url: http://thanos-query:10902
+      isDefault: true
