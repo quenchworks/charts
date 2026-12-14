@@ -29,6 +29,23 @@ put an ingress in front of it.
 One replica: the data volume is ReadWriteOnce and the Deployment uses Recreate. Back up the
 encryption key Secret; without it the stored signing keys are unreadable.
 
+## Upgrading from chart 1.x (Pocket ID 2.x)
+
+Chart 2.x runs Pocket ID 3.x. Read the
+[upstream upgrade guide](https://pocket-id.org/docs/setup/upgrade-to-v3) first.
+
+- Back up the data volume, and dump the database if you use PostgreSQL. Going back to
+  2.x means restoring that backup.
+- Keep `ENCRYPTION_KEY` unchanged. The upgrade uses it to encrypt the stored SMTP and
+  LDAP passwords.
+- On its first start against a 2.x database, Pocket ID downloads its upgrade tool from
+  GitHub, checks it against a built-in checksum and runs it once. The pod needs internet
+  access for that start. Until the upgrade finishes, every page answers 503.
+- The image already runs as uid 1001 and keeps regenerable files in `/app/data/cache`
+  on the data volume, so the volume needs no ownership change.
+- The admin API moved under `/api/admin` (`/api/admin/users`, `/api/admin/clients`).
+  Update any script or proxy rule that calls it.
+
 ## Verify the image
 
 ```bash
