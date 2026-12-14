@@ -10,16 +10,18 @@
 {{/* Quarkus reads its configuration from the environment (QUARKUS_*, COMMAFEED_*). */}}
 {{- define "commafeed.env" -}}
 {{- $tls := eq (include "quench-common.tls.enabled" .) "true" -}}
+{{- /* 8.0 picks the database by which datasource is set (QUARKUS_DATASOURCE_POSTGRESQL_*); 7.x reads QUARKUS_DATASOURCE_* */ -}}
+{{- $ds := ternary "QUARKUS_DATASOURCE_" "QUARKUS_DATASOURCE_POSTGRESQL_" (hasPrefix "7." (toString (.Values.image.tag | default .Chart.AppVersion))) -}}
 {{- if .Values.postgresql.enabled }}
-- { name: QUARKUS_DATASOURCE_JDBC_URL, value: {{ printf "jdbc:postgresql://%s-postgresql:5432/%s" .Release.Name .Values.postgresql.auth.database | quote }} }
-- { name: QUARKUS_DATASOURCE_USERNAME, value: {{ .Values.postgresql.auth.username | quote }} }
-- name: QUARKUS_DATASOURCE_PASSWORD
+- { name: {{ printf "%sJDBC_URL" $ds }}, value: {{ printf "jdbc:postgresql://%s-postgresql:5432/%s" .Release.Name .Values.postgresql.auth.database | quote }} }
+- { name: {{ printf "%sUSERNAME" $ds }}, value: {{ .Values.postgresql.auth.username | quote }} }
+- name: {{ printf "%sPASSWORD" $ds }}
   valueFrom:
     secretKeyRef: { name: {{ printf "%s-postgresql" .Release.Name }}, key: postgres-password }
 {{- else }}
-- { name: QUARKUS_DATASOURCE_JDBC_URL, value: {{ printf "jdbc:postgresql://%s:%d/%s" (required "externalDatabase.host is required when postgresql.enabled=false" .Values.externalDatabase.host) (int .Values.externalDatabase.port) .Values.externalDatabase.database | quote }} }
-- { name: QUARKUS_DATASOURCE_USERNAME, value: {{ .Values.externalDatabase.username | quote }} }
-- name: QUARKUS_DATASOURCE_PASSWORD
+- { name: {{ printf "%sJDBC_URL" $ds }}, value: {{ printf "jdbc:postgresql://%s:%d/%s" (required "externalDatabase.host is required when postgresql.enabled=false" .Values.externalDatabase.host) (int .Values.externalDatabase.port) .Values.externalDatabase.database | quote }} }
+- { name: {{ printf "%sUSERNAME" $ds }}, value: {{ .Values.externalDatabase.username | quote }} }
+- name: {{ printf "%sPASSWORD" $ds }}
   valueFrom:
     secretKeyRef: { name: {{ required "externalDatabase.existingSecret is required when postgresql.enabled=false" .Values.externalDatabase.existingSecret }}, key: {{ .Values.externalDatabase.existingSecretPasswordKey }} }
 {{- end }}
