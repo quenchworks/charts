@@ -187,7 +187,7 @@ nothing extra and works today.
 ## CRDs
 
 `crds/envoy-gateway.crds.yaml` holds Envoy Gateway's own eight CRDs, vendored
-byte for byte from the upstream `gateway-crds-helm` chart at v1.9.0: Backend,
+byte for byte from the upstream `gateway-crds-helm` chart (spec identical to v1.10.1, checked 2026-12-14): Backend,
 BackendTrafficPolicy, ClientTrafficPolicy, EnvoyExtensionPolicy,
 EnvoyPatchPolicy, EnvoyProxy, HTTPRouteFilter, SecurityPolicy.
 
