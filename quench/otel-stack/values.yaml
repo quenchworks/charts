@@ -1,0 +1,35 @@
+# otel-stack: OpenTelemetry Operator + one Collector + Jaeger.
+#
+# One release per cluster (the operator's CRDs and webhooks are cluster-scoped). Applications send
+# OTLP to the collector (otel-collector.<namespace>:4317 gRPC, :4318 HTTP); the collector forwards
+# traces to Jaeger (jaeger:4317) and logs metrics and logs with its debug exporter until you add
+# backends. Jaeger keeps traces in memory by default: set jaeger.config.yaml for real storage.
+#
+# This chart creates no Instrumentation or OpenTelemetryCollector: Helm cannot create a resource
+# whose CRD it installs in the same release. Create an Instrumentation after install (README).
+
+opentelemetry-operator: {}
+
+otel-collector:
+  # Fixed name: Instrumentation resources and the README point at otel-collector.<namespace>.
+  fullnameOverride: otel-collector
+  # The collector has no authentication; its NetworkPolicy is the trust boundary. The component
+  # chart admits only pods in its own namespace. The stack admits the whole cluster, because
+  # instrumented applications run in other namespaces. Set false to keep it namespace-local.
+  networkPolicy:
+    allowExternal: true
+  config:
+    exporters:
+      otlp_grpc/jaeger:
+        endpoint: jaeger:4317
+        tls:
+          # Jaeger's OTLP receivers are plain (its TLS covers only the query port)
+          insecure: true
+    service:
+      pipelines:
+        traces:
+          exporters: [otlp_grpc/jaeger]
+
+jaeger:
+  # Fixed name: the collector exports to jaeger:4317.
+  fullnameOverride: jaeger
