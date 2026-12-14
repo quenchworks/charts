@@ -43,6 +43,7 @@ Everything durable lives in PostgreSQL; the API server's `/data` is an emptyDir 
 | `service.port` | `8080` | the UI Service |
 | `ingress.*` | off | an Ingress to the UI Service |
 | `postgresql.enabled` | `true` | bundled PostgreSQL (`auth.database: dtrack`) |
+| `postgresql.fullnameOverride` | `""` | renames the bundled PostgreSQL (default `<release>-postgresql`); the API server follows it |
 | `externalDatabase.*` | | `url` (jdbc), `username`, `existingSecret` when bundled is off |
 
 The release gate installs the chart on kind, then drives the API through the UI's proxy:
