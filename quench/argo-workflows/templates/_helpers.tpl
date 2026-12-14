@@ -41,19 +41,12 @@ This is the whole point of the chart's image wiring: without it the controller
 falls back to quay.io/argoproj/argoexec:<version>, which QuenchWorks does not
 build, and every workflow pod dies on ImagePullBackOff. Defaults to the chart's
 own image (one image ships controller + server + argoexec); executor.image.*
-overrides it only for the unusual case of a separately shipped executor. Digest
-only, never a tag -- same contract as quench-common.image.
+overrides it only for the unusual case of a separately shipped executor. Same
+contract as quench-common.image: the digest wins, image.tag only when it is empty.
 */}}
 {{- define "argo-workflows.executorImage" -}}
-{{- $repo := .Values.executor.image.repository | default .Values.image.repository -}}
-{{- $digest := .Values.executor.image.digest | default .Values.image.digest -}}
-{{- $repo = required "executor.image.repository or image.repository is required" $repo -}}
-{{- $digest = required "executor.image.digest or image.digest is required (QuenchWorks pins by digest, never a tag)" $digest -}}
-{{- with .Values.image.registry -}}
-{{- printf "%s/%s@%s" (trimSuffix "/" .) $repo $digest -}}
-{{- else -}}
-{{- printf "%s@%s" $repo $digest -}}
-{{- end -}}
+{{- $img := dict "registry" .Values.image.registry "repository" (.Values.executor.image.repository | default .Values.image.repository) "digest" (.Values.executor.image.digest | default .Values.image.digest) "tag" .Values.image.tag -}}
+{{- include "quench-common.image" (dict "Values" (dict "image" $img)) -}}
 {{- end -}}
 
 {{/*
