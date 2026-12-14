@@ -45,11 +45,13 @@ cosign verify ghcr.io/quenchworks/images/unthrottle:<version> \
 | `operator.minPeriods` | `300` | Runnable periods (100 ms each) needed before judging or acting |
 | `operator.remediate` | `true` | Patch rights for opt-in removal; `false` is report only |
 | `operator.namespaces` / `operator.excludeNamespaces` | `[]` | Namespace filter |
+| `operator.namespaceSelector` | `""` | Only watch namespaces whose labels match |
 | `operator.alertmanagerURL` | `""` | Post `CPULimitThrottling` alerts to this Alertmanager |
 | `otlpEndpoint` | `""` | Push metrics over OTLP/HTTP to a collector |
 | `scrapeAnnotations` | `true` | `prometheus.io/scrape` on both pods |
 | `serviceMonitor.enabled` | `false` | ServiceMonitor (Prometheus Operator CRDs) |
 | `prometheusRule.enabled` | `false` | `CPULimitThrottling` and `UnthrottleAgentMissing` rules |
+| `grafanaDashboard.enabled` | `false` | Dashboard ConfigMap for the Grafana sidecar (`grafana_dashboard: "1"`) |
 | `agent.cgroupRoot` | `/sys/fs/cgroup` | cgroup v2 mount on the node |
 | `agent.interval` / `operator.interval` | `10s` / `30s` | Sampling and reconcile periods |
 
@@ -97,3 +99,7 @@ kubectl delete crd throttlereports.unthrottle.quench-works.com   # also removes 
 - Nodes must run cgroup v2 (Ubuntu 21.10+, Debian 11+, RHEL 9+, Amazon Linux 2023, Bottlerocket, Talos, GKE COS,
   AKS). Both components default to `kubernetes.io/os: linux`.
 - Removing a limit changes the pod template, so the workload rolls once.
+- Without the opt-in annotation nothing changes; the ThrottleReport carries the patch it would apply in
+  `status.proposedPatch`. `unthrottle.quench-works.com/restore=true` puts a removed limit back.
+- Workloads under a VerticalPodAutoscaler (any mode but `Off` or `Initial`) and Guaranteed pods with whole-core
+  CPU limits are left alone even when annotated.
