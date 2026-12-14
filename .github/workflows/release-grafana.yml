@@ -67,6 +67,16 @@ jobs:
           test -n "$USER"; test -n "$PASS"
           curl -fsS -u "$USER:$PASS" http://127.0.0.1:3000/api/org | tee /tmp/org.json
           grep -q '"name"' /tmp/org.json
+          # the bundled datasource backends are rebuilt from source in the image: a plugin Grafana refused to
+          # load answers 404 plugin.notRegistered, a running backend answers a health check (ERROR: nothing
+          # listens on 127.0.0.1:9)
+          for ds in prometheus loki; do
+            curl -fsS -u "$USER:$PASS" -H 'Content-Type: application/json' \
+              -d "{\"name\":\"gate-$ds\",\"uid\":\"gate-$ds\",\"type\":\"$ds\",\"access\":\"proxy\",\"url\":\"http://127.0.0.1:9\"}" \
+              http://127.0.0.1:3000/api/datasources >/dev/null
+            h="$(curl -sS -u "$USER:$PASS" http://127.0.0.1:3000/api/datasources/uid/gate-$ds/health)"
+            grep -q '"status": *"ERROR"' <<<"$h" || { echo "::error::$ds backend did not answer its health check: $h"; exit 1; }
+          done
 
           # native TLS: the same release with tls.enabled serves HTTPS on the Service's
           # 443 with a self-signed certificate that verifies against its own ca.crt
