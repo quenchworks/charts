@@ -44,6 +44,7 @@ cosign verify ghcr.io/quenchworks/images/unthrottle:<version> \
 | `operator.threshold` | `0.05` | Share of runnable CFS periods throttled that counts as hurting |
 | `operator.minPeriods` | `300` | Runnable periods (100 ms each) needed before judging or acting |
 | `operator.remediate` | `true` | Patch rights for opt-in removal; `false` is report only |
+| `operator.raiseFactor` | `1.5` | Multiplier for `limits.cpu` on workloads annotated `raise-cpu-limit: "true"` |
 | `operator.namespaces` / `operator.excludeNamespaces` | `[]` | Namespace filter |
 | `operator.namespaceSelector` | `""` | Only watch namespaces whose labels match |
 | `operator.alertmanagerURL` | `""` | Post `CPULimitThrottling` alerts to this Alertmanager |
@@ -52,12 +53,12 @@ cosign verify ghcr.io/quenchworks/images/unthrottle:<version> \
 | `serviceMonitor.enabled` | `false` | ServiceMonitor (Prometheus Operator CRDs) |
 | `prometheusRule.enabled` | `false` | `CPULimitThrottling` and `UnthrottleAgentMissing` rules |
 | `grafanaDashboard.enabled` | `false` | Dashboard ConfigMap for the Grafana sidecar (`grafana_dashboard: "1"`) |
-| `agent.cgroupRoot` | `/sys/fs/cgroup` | cgroup v2 mount on the node |
+| `agent.cgroupRoot` | `/sys/fs/cgroup` | cgroup mount on the node (v2, or the v1 hierarchy root) |
 | `agent.interval` / `operator.interval` | `10s` / `30s` | Sampling and reconcile periods |
 
 ## Architecture
 
-- **agent**, a DaemonSet on every Linux node. It mounts the node's cgroup v2 tree read-only, keeps a watch cache
+- **agent**, a DaemonSet on every Linux node. It mounts the node's cgroup tree (v2, or v1's `cpu,cpuacct` controller) read-only, keeps a watch cache
   of the node's pods, and serves `/metrics` and `/report` on 9810. No privilege, no host network.
 - **operator**, a one-replica Deployment. It collects every agent's report in parallel, keeps a sliding window
   per workload, writes `ThrottleReport` objects, records `CPUThrottled` and `CPULimitRemoved` Events, and
@@ -96,8 +97,9 @@ kubectl delete crd throttlereports.unthrottle.quench-works.com   # also removes 
 
 ## Notes
 
-- Nodes must run cgroup v2 (Ubuntu 21.10+, Debian 11+, RHEL 9+, Amazon Linux 2023, Bottlerocket, Talos, GKE COS,
-  AKS). Both components default to `kubernetes.io/os: linux`.
+- cgroup v2 nodes (Ubuntu 21.10+, Debian 11+, RHEL 9+, Amazon Linux 2023, Bottlerocket, Talos, GKE COS, AKS)
+  and cgroup v1 nodes (Amazon Linux 2, unconverted RHEL 8) both work; PSI is v2 only. Both components default
+  to `kubernetes.io/os: linux`.
 - Removing a limit changes the pod template, so the workload rolls once.
 - Without the opt-in annotation nothing changes; the ThrottleReport carries the patch it would apply in
   `status.proposedPatch`. `unthrottle.quench-works.com/restore=true` puts a removed limit back.
