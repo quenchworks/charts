@@ -112,6 +112,23 @@ CREATE INDEX ON items USING hnsw (embedding vector_l2_ops);
 SELECT id FROM items ORDER BY embedding <-> '[1,2,3]' LIMIT 5;
 ```
 
+## PostGIS
+
+`ghcr.io/quenchworks/images/postgis` is this image with PostGIS 3.7 built in (`postgis` and
+`postgis_topology`; raster is not included), published for the same PostgreSQL versions. Point the
+chart at it with the digest of the tag that matches the chart's appVersion:
+
+```bash
+digest=$(docker buildx imagetools inspect ghcr.io/quenchworks/images/postgis:<appVersion> --format '{{.Manifest.Digest}}')
+helm install db oci://ghcr.io/quenchworks/charts/postgresql \
+  --set image.repository=ghcr.io/quenchworks/images/postgis --set image.digest="$digest"
+```
+
+```sql
+CREATE EXTENSION postgis;
+SELECT ST_Distance('SRID=4326;POINT(35.93 31.95)'::geography, 'SRID=4326;POINT(2.35 48.86)'::geography) / 1000 AS km;
+```
+
 ## Values
 
 | Key | Default | Notes |
