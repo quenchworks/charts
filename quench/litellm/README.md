@@ -7,7 +7,7 @@ routing, fallbacks, virtual keys, budgets and spend logging.
 This chart runs the QuenchWorks LiteLLM image: an **MIT-only build**. LiteLLM's PyPI
 `proxy` extra pins `litellm-enterprise`, which is proprietary; the image installs every
 other proxy dependency and leaves that package out, so enterprise features (SSO, audit
-logs and other paid features) are off. The image is nonroot, 0 fixable CVEs,
+logs and other paid features) are off. The image is nonroot, CVE-gated at build,
 cosign-signed and pinned by digest.
 
 ## Install

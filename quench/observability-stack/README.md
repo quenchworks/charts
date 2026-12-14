@@ -10,7 +10,7 @@ Operator and its CRDs**. Scrape configuration is plain `kubernetes_sd_configs`
 (annotation-based pod discovery plus the kubelet, cAdvisor and the apiserver), so
 there are no `ServiceMonitor`/`PrometheusRule` CRDs to install, no admission
 webhooks, and no operator pod to keep healthy. Every component image is
-QuenchWorks-hardened: built from source on Wolfi, nonroot, 0 fixable CVEs,
+QuenchWorks-hardened: built from source on Wolfi, nonroot, CVE-gated at build,
 cosign-signed with an SBOM and SLSA provenance, and pinned by digest.
 
 | Component | Role | Component chart |
@@ -258,7 +258,7 @@ with `gh attestation verify oci://ghcr.io/quenchworks/images/<component> --owner
 ## Security posture
 
 - Operator-free: nothing cluster-scoped beyond the read-only RBAC the scrape jobs need.
-- All images built from source on Wolfi, nonroot (uid 1001), 0 fixable CVEs.
+- All images built from source on Wolfi, nonroot (uid 1001), CVE-gated at build.
 - Images cosign-signed with SPDX SBOM + SLSA provenance, pinned by digest.
 - node-exporter (and optional cAdvisor) are the only host-privileged pieces, both toggleable.
 

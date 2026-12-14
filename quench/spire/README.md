@@ -4,7 +4,7 @@
 short-lived X.509 and JWT identities (SVIDs); an agent on each node attests the node to
 the server and attests each workload that calls it, then serves that workload its SVID
 over the Workload API socket. This chart runs both from the QuenchWorks spire image,
-0 fixable CVEs, cosign-signed and pinned by digest.
+CVE-gated at build, cosign-signed and pinned by digest.
 
 ## Install
 

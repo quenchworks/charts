@@ -3,7 +3,7 @@
 [RethinkDB](https://rethinkdb.com) is a document database that pushes query
 results to clients as the data changes (changefeeds). This chart runs the
 QuenchWorks rethinkdb image as a StatefulSet with a PVC. The image is nonroot,
-0 fixable CVEs, pinned by digest and cosign-signed.
+CVE-gated at build, pinned by digest and cosign-signed.
 
 ## Install
 

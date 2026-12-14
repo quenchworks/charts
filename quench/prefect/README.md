@@ -4,7 +4,7 @@
 runs the Prefect **server** (API and UI on 4200, plus the background services that
 schedule and track runs) on the QuenchWorks prefect image, with its state in
 PostgreSQL, and optionally a **process worker** that polls a work pool and runs flows.
-The image is nonroot, 0 fixable CVEs, cosign-signed and pinned by digest.
+The image is nonroot, CVE-gated at build, cosign-signed and pinned by digest.
 
 ## Install
 

@@ -3,7 +3,7 @@
 [Ory Hydra](https://www.ory.sh/hydra) is an OAuth 2.0 and OpenID Connect provider. It
 issues tokens and runs the authorization flows; users log in through your own login and
 consent app, which Hydra redirects to. This chart runs Hydra on the QuenchWorks
-ory-hydra image with its state in PostgreSQL. The image is nonroot, 0 fixable CVEs,
+ory-hydra image with its state in PostgreSQL. The image is nonroot, CVE-gated at build,
 cosign-signed and pinned by digest.
 
 ## Install

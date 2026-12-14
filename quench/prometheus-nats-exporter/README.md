@@ -4,7 +4,7 @@
 Deployment: it reads one NATS server's HTTP monitoring endpoint (`/varz`, `/connz`, `/routez`,
 `/subz`, `/healthz`, optionally JetStream `/jsz`) and serves it as Prometheus metrics on port 7777.
 Runs on the QuenchWorks prometheus-nats-exporter image (built from source on Wolfi, nonroot,
-0 fixable CVEs, cosign-signed, pinned by digest).
+CVE-gated at build, cosign-signed, pinned by digest).
 
 ## Install
 

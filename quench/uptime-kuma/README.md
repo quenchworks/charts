@@ -4,7 +4,7 @@
 server: HTTP, TCP, ping, DNS, database and push checks, with notifications to email,
 chat and many other channels. This chart runs it on the QuenchWorks uptime-kuma image
 as a single-replica StatefulSet with its SQLite database on a PVC. The image is
-nonroot, 0 fixable CVEs, cosign-signed and pinned by digest.
+nonroot, CVE-gated at build, cosign-signed and pinned by digest.
 
 ## Install
 

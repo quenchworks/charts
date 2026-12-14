@@ -4,7 +4,7 @@ The [Linkerd CNI plugin](https://linkerd.io/2/features/cni/): a DaemonSet that c
 `linkerd-cni` plugin into each node's CNI configuration, so every pod Linkerd injects gets its
 traffic redirected to its proxy when it starts, without the privileged `linkerd-init` container.
 It runs on the QuenchWorks linkerd-cni image (built from linkerd/linkerd2-proxy-init on Wolfi,
-0 fixable CVEs, cosign-signed, pinned by digest).
+CVE-gated at build, cosign-signed, pinned by digest).
 
 ## Install
 

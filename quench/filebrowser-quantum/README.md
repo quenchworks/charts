@@ -5,7 +5,7 @@ successor to File Browser (whose upstream is archived): a self-hosted web file m
 users, sharing, search and media previews. One Deployment serves the UI and API on port 8080.
 
 The image is built from the upstream release tag with the web UI embedded in a single static
-binary, runs as nonroot uid 1001, ships with 0 fixable CVEs, and is cosign-signed and pinned by
+binary, runs as nonroot uid 1001, ships CVE-gated at build, and is cosign-signed and pinned by
 digest. It is built without MuPDF (AGPL; PDF previews only) and without the upstream analytics
 reporter, so the pod makes no outbound calls of its own. Video previews use ffmpeg.
 

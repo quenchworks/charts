@@ -3,7 +3,7 @@
 [Dapr](https://dapr.io) gives applications building-block APIs (state, pub/sub,
 bindings, service invocation, actors, workflows) through a sidecar. This chart installs
 Dapr's control plane and configures its sidecar injector, all on the QuenchWorks dapr
-image: daprd and the control-plane binaries built from source, nonroot, 0 fixable CVEs,
+image: daprd and the control-plane binaries built from source, nonroot, CVE-gated at build,
 cosign-signed and pinned by digest.
 
 It wraps **upstream's Dapr chart** (a dependency at the same version as the image)

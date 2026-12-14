@@ -5,7 +5,7 @@ for scriptable proxies, API gateways and web apps. This chart runs it on the
 QuenchWorks openresty image:
 - built from source on Wolfi, linked against the system OpenSSL, PCRE2 and zlib
 - shell-free and nonroot (uid 1001), with a read-only root filesystem
-- 0 fixable CVEs, cosign-signed and pinned by digest
+- CVE-gated at build, cosign-signed and pinned by digest
 
 ## Install
 

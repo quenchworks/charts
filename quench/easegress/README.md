@@ -5,7 +5,7 @@ gateway written in Go: HTTPServer objects accept traffic (HTTP/1.1, HTTP/2, HTTP
 route it to Pipelines, chains of filters such as Proxy, RateLimiter, Validator or
 ResponseBuilder. Objects are stored in the embedded etcd. This chart runs one member on
 the QuenchWorks easegress image as a StatefulSet with a PVC for that etcd. The image is
-nonroot, 0 fixable CVEs, cosign-signed and pinned by digest.
+nonroot, CVE-gated at build, cosign-signed and pinned by digest.
 
 ## Install
 

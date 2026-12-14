@@ -3,7 +3,7 @@
 [ActiveMQ Classic](https://activemq.apache.org/components/classic/) is the Java message
 broker: JMS over OpenWire, plus AMQP, STOMP and MQTT connectors, with KahaDB
 persistence. This chart runs one broker on the QuenchWorks activemq image: the official
-distribution on a Wolfi JRE, nonroot, read-only root filesystem, 0 fixable CVEs,
+distribution on a Wolfi JRE, nonroot, read-only root filesystem, CVE-gated at build,
 cosign-signed and pinned by digest.
 
 ## Install

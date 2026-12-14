@@ -5,7 +5,7 @@ transparency log, rebuilt on Trillian Tessera tiles. It needs no Trillian or
 MySQL: the log is a directory of tiles and signed checkpoints. This chart runs
 the QuenchWorks rekor-tiles image (POSIX backend) as a StatefulSet with the log
 on a PVC, and Caddy serving that directory as the read API. The images are
-nonroot, 0 fixable CVEs, pinned by digest and cosign-signed.
+nonroot, CVE-gated at build, pinned by digest and cosign-signed.
 
 ## Install
 

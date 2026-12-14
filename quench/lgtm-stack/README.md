@@ -12,7 +12,7 @@ plus the glue that wires it together: an **OpenTelemetry Collector** (OTLP
 trace ingest), **Vector** (log shipper), **Alertmanager** (alert routing),
 **kube-state-metrics** and **node-exporter** (so the metrics dashboards populate). No
 operator, no CRDs. Every component image is QuenchWorks-hardened: built from source on
-Wolfi, nonroot (uid 1001), 0 fixable CVEs, cosign-signed with an SBOM and SLSA
+Wolfi, nonroot (uid 1001), CVE-gated at build, cosign-signed with an SBOM and SLSA
 provenance, and pinned by digest.
 
 | Component | Role | Source |
@@ -214,7 +214,7 @@ Each subchart's full value tree passes straight through under its key
 ## Security posture
 
 - **Hardened, no operator, no CRDs.** Every image is nonroot (uid 1001: node-exporter
-  runs as 65534), read-only rootfs, all Linux capabilities dropped, 0 fixable CVEs,
+  runs as 65534), read-only rootfs, all Linux capabilities dropped, CVE-gated at build,
   cosign-signed and digest-pinned.
 - **Clean components (no host access):** VictoriaMetrics, Loki, Grafana, Tempo,
   Alertmanager, the OTel Collector, kube-state-metrics.

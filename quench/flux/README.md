@@ -2,7 +2,7 @@
 
 [Flux](https://fluxcd.io) keeps a cluster in step with Git, OCI and Helm repositories.
 This chart installs its four core controllers, and three optional ones, with their CRDs on QuenchWorks images,
-each built from source: nonroot, read-only root filesystem, 0 fixable CVEs,
+each built from source: nonroot, read-only root filesystem, CVE-gated at build,
 cosign-signed and pinned by digest.
 
 | Controller | Version | Reconciles |

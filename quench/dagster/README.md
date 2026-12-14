@@ -4,7 +4,7 @@
 pipelines. This chart runs the Dagster **webserver** (UI and GraphQL on 3000) and the
 **daemon** (schedules, sensors, the run queue) on the QuenchWorks dagster image, with the
 instance's run, event-log and schedule storage in PostgreSQL, so every process shares it.
-The image is nonroot, 0 fixable CVEs, cosign-signed and pinned by digest.
+The image is nonroot, CVE-gated at build, cosign-signed and pinned by digest.
 
 ## Install
 

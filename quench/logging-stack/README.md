@@ -10,7 +10,7 @@ store and browse cluster logs, **without a logging operator and without CRDs**. 
 collection is a plain Vector DaemonSet with the built-in `kubernetes_logs` source
 (cluster-wide, annotation-free), so there are no custom resources to install, no
 admission webhooks, and no operator pod to keep healthy. Every component image is
-QuenchWorks-hardened: built from source on Wolfi, nonroot, 0 fixable CVEs,
+QuenchWorks-hardened: built from source on Wolfi, nonroot, CVE-gated at build,
 cosign-signed with an SBOM and SLSA provenance, and pinned by digest.
 
 | Component | Role | Source |
@@ -216,7 +216,7 @@ chart's `values.yaml` for the full surface.
 
 - Operator-free: nothing cluster-scoped beyond the read-only RBAC Vector's log
   discovery needs (`pods`/`namespaces`/`nodes` get/list/watch).
-- All images built from source on Wolfi, nonroot (uid 1001), 0 fixable CVEs.
+- All images built from source on Wolfi, nonroot (uid 1001), CVE-gated at build.
 - Images cosign-signed with SPDX SBOM + SLSA provenance, pinned by digest.
 - Vector is the only host-touching piece: it mounts the node's `/var/log` and
   `/var/lib/docker/containers` **read-only**, runs nonroot with a read-only rootfs and

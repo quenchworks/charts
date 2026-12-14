@@ -2,7 +2,7 @@
 
 [MediaWiki](https://www.mediawiki.org) is the wiki engine behind Wikipedia. This chart
 runs it on the QuenchWorks mediawiki image: the official release on a Wolfi
-PHP-FPM + nginx runtime, nonroot, read-only rootfs, 0 fixable CVEs, cosign-signed and
+PHP-FPM + nginx runtime, nonroot, read-only rootfs, CVE-gated at build, cosign-signed and
 pinned by digest.
 
 ## Install

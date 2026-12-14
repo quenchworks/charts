@@ -3,7 +3,7 @@
 [Unleash](https://www.getunleash.io) is a feature-flag and gradual-rollout server:
 flags, activation strategies, segments and environments, managed in an admin UI and
 served to applications through the client and frontend APIs. This chart runs it on the
-QuenchWorks unleash image. The image is nonroot, 0 fixable CVEs, cosign-signed and
+QuenchWorks unleash image. The image is nonroot, CVE-gated at build, cosign-signed and
 pinned by digest. Unleash is AGPL-3.0-or-later since 8.0.
 
 ## Install

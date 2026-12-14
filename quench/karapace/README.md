@@ -3,7 +3,7 @@
 [Karapace](https://karapace.io) is Aiven's schema registry (Avro, JSON Schema,
 Protobuf) and REST proxy for Apache Kafka, both compatible with the Confluent APIs.
 This chart runs the registry, and optionally the REST proxy, on the QuenchWorks
-karapace image. The image is nonroot, 0 fixable CVEs, cosign-signed and pinned by
+karapace image. The image is nonroot, CVE-gated at build, cosign-signed and pinned by
 digest.
 
 ## Install

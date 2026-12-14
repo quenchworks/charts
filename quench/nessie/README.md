@@ -3,7 +3,7 @@
 [Project Nessie](https://projectnessie.org) is a transactional catalog for data lakehouse
 tables. It adds Git-like branches, tags and commits over Iceberg table metadata, and
 serves the Iceberg REST catalog API. This chart runs it on the QuenchWorks nessie image.
-The image is nonroot, 0 fixable CVEs, cosign-signed and pinned by digest.
+The image is nonroot, CVE-gated at build, cosign-signed and pinned by digest.
 
 ## Install
 

@@ -4,7 +4,7 @@
 resources: `Kafka`, `KafkaNodePool`, `KafkaTopic`, `KafkaUser`,
 `KafkaConnect`, `KafkaConnector` and `KafkaMirrorMaker2`. This chart installs
 the Strimzi 1.2.0 cluster operator and its CRDs (in `crds/`). The operator
-image is nonroot, 0 fixable CVEs, pinned by digest and cosign-signed. The
+image is nonroot, CVE-gated at build, pinned by digest and cosign-signed. The
 brokers, controllers, Connect, MirrorMaker 2 and Kafka Exporter it creates run
 on the QuenchWorks `strimzi-kafka` image (Kafka 4.3.1); the topic operator,
 user operator and kafka-init run on the operator image.

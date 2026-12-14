@@ -1,7 +1,7 @@
 # Quenchworks backup-stack
 
 Kubernetes backup and restore in one install, from QuenchWorks images (nonroot,
-0 fixable CVEs, pinned by digest, cosign-signed):
+CVE-gated at build, pinned by digest, cosign-signed):
 
 | Component | Chart / image | Role |
 |---|---|---|

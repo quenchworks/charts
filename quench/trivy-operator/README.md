@@ -5,7 +5,7 @@ cluster continuously with Trivy and stores the results as custom resources:
 VulnerabilityReport, ConfigAuditReport, RbacAssessmentReport, ExposedSecretReport and
 SbomReport. This chart runs it on the QuenchWorks trivy-operator image, and its scan
 Jobs run the QuenchWorks trivy-scanner image (the trivy build plus a busybox shell, which
-the scan Job command line needs). Both are nonroot, 0 fixable CVEs, cosign-signed.
+the scan Job command line needs). Both are nonroot, CVE-gated at build, cosign-signed.
 
 ## Install
 

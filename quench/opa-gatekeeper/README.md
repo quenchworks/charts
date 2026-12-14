@@ -5,7 +5,7 @@ admission controller for policies written in Rego. ConstraintTemplates define a 
 and the Constraint kind it creates; Constraints apply it to resources. Gatekeeper
 enforces them in validating and mutating webhooks and audits what already exists. This
 chart runs the webhook and audit Deployments on the QuenchWorks opa-gatekeeper image. The
-image is nonroot, 0 fixable CVEs, cosign-signed and pinned by digest.
+image is nonroot, CVE-gated at build, cosign-signed and pinned by digest.
 
 ## Install
 

@@ -4,7 +4,7 @@ The [Cilium Operator](https://docs.cilium.io/en/stable/internals/cilium_operator
 the cluster-wide half of Cilium: it registers Cilium's CRDs, hands each CiliumNode its
 pod CIDR (cluster-pool IPAM), garbage-collects stale identities and endpoints, and
 removes the not-ready taint once a node's agent is up. This chart runs the generic
-variant on the QuenchWorks cilium-operator image. The image is nonroot, 0 fixable CVEs,
+variant on the QuenchWorks cilium-operator image. The image is nonroot, CVE-gated at build,
 cosign-signed and pinned by digest. The cloud IPAM variants (AWS, Azure, Alibaba Cloud)
 are not built.
 

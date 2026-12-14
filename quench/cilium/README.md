@@ -3,7 +3,7 @@
 [Cilium](https://cilium.io) is an eBPF-based CNI: it gives pods their addresses, connects
 them across nodes and enforces Kubernetes and Cilium network policy. This chart runs the
 Cilium agent as a DaemonSet on the QuenchWorks cilium image (built from the cilium/cilium
-source on Wolfi, 0 fixable CVEs, cosign-signed, pinned by digest) and installs the
+source on Wolfi, CVE-gated at build, cosign-signed, pinned by digest) and installs the
 [QuenchWorks Cilium Operator](https://github.com/quenchworks/charts/tree/main/quench/cilium-operator)
 chart with it, so one release is a complete Cilium.
 

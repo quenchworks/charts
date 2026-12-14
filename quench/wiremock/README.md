@@ -4,7 +4,7 @@
 handlebars response templating, proxying and recording, fault injection, a request
 journal and an admin API. This chart runs it on the QuenchWorks wiremock image, which is
 built on Jetty 12 from WireMock's unshaded artifacts so every bundled library is scanned.
-The image is nonroot, 0 fixable CVEs, cosign-signed and pinned by digest.
+The image is nonroot, CVE-gated at build, cosign-signed and pinned by digest.
 
 ## Install
 

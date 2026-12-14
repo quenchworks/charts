@@ -4,7 +4,7 @@
 integrations on Kubernetes from custom resources: `Integration`, `Pipe`,
 `Kamelet`, `IntegrationKit`, `Build` and `IntegrationPlatform`. This chart
 installs the Camel K 2.11.0 operator and its CRDs (in `crds/`). The operator
-image is nonroot, 0 fixable CVEs, pinned by digest and cosign-signed. It is
+image is nonroot, CVE-gated at build, pinned by digest and cosign-signed. It is
 `kamel` built from source on Wolfi OpenJDK 17 and Maven 3.9: integration builds
 run inside the operator pod (Maven, then Jib), so the toolchain that compiles
 your routes is the scanned one, and nothing downloads a Maven distribution at

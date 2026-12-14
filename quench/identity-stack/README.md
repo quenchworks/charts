@@ -11,7 +11,7 @@ login of their own, **without any operator or CRDs**. The cross-wiring
 (Keycloak's JDBC connection to PostgreSQL, and oauth2-proxy's OIDC issuer
 pointing at Keycloak) is handled by the umbrella; you mostly create a realm and a
 client and point the proxy at your app. Every component image is
-QuenchWorks-hardened: built from source on Wolfi, nonroot, 0 fixable CVEs,
+QuenchWorks-hardened: built from source on Wolfi, nonroot, CVE-gated at build,
 cosign-signed with an SBOM and SLSA provenance, and pinned by digest.
 
 | Component | Role | Component chart |

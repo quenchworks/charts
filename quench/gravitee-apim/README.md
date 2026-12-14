@@ -3,7 +3,7 @@
 [Gravitee API Management](https://www.gravitee.io) (community edition) designs, secures and
 publishes APIs. This chart runs its three parts on QuenchWorks images: the gateway, the
 management API and the console UI, with a bundled MongoDB. All images are nonroot, run on a
-read-only root filesystem, have 0 fixable CVEs, are cosign-signed and are pinned by digest.
+read-only root filesystem, are CVE-gated at build, are cosign-signed and are pinned by digest.
 
 Only the Apache-2.0 community plugins are in the images. The Enterprise plugins (Kafka,
 MQTT, RabbitMQ and other message endpoints, SSE/WebSocket/webhook entrypoints, AI and MCP

@@ -3,7 +3,7 @@
 [AKHQ](https://akhq.io) is a web UI for Apache Kafka: browse and produce messages, and
 manage topics, consumer groups, the schema registry, Kafka Connect and ACLs, across
 one or more clusters. This chart runs it on the QuenchWorks akhq image. The image is
-nonroot, 0 fixable CVEs, cosign-signed and pinned by digest.
+nonroot, CVE-gated at build, cosign-signed and pinned by digest.
 
 ## Install
 

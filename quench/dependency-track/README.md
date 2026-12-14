@@ -3,7 +3,7 @@
 [Dependency-Track](https://dependencytrack.org) ingests CycloneDX SBOMs, tracks every
 component across your projects and flags known vulnerabilities, policy violations and
 outdated or license-risky dependencies. This chart runs the API server, the web UI and a
-bundled PostgreSQL, all on QuenchWorks images: 0 fixable CVEs, nonroot, cosign-signed and
+bundled PostgreSQL, all on QuenchWorks images: CVE-gated at build, nonroot, cosign-signed and
 pinned by digest.
 
 ## Install

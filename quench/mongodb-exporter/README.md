@@ -2,7 +2,7 @@
 
 [mongodb_exporter](https://github.com/percona/mongodb_exporter) as a standalone Deployment: it connects to one MongoDB server
 and serves its statistics as Prometheus metrics on port 9216. Runs on the QuenchWorks
-mongodb-exporter image (built from source on Wolfi, nonroot, 0 fixable CVEs, cosign-signed, pinned by
+mongodb-exporter image (built from source on Wolfi, nonroot, CVE-gated at build, cosign-signed, pinned by
 digest).
 
 The QuenchWorks mongodb chart can run this exporter as a sidecar (metrics.enabled); use this chart for a server that chart does not manage, such as a managed database.

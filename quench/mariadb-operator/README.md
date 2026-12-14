@@ -3,7 +3,7 @@
 [MariaDB Operator](https://github.com/mariadb-operator/mariadb-operator) runs
 MariaDB and Galera clusters on Kubernetes from custom resources: `MariaDB`,
 `Database`, `User`, `Grant`, `Backup`, `Restore` and more. The CRDs ship in
-this chart's `crds/`. The operator image is nonroot, 0 fixable CVEs, pinned by
+this chart's `crds/`. The operator image is nonroot, CVE-gated at build, pinned by
 digest and cosign-signed, and the MariaDB pods it creates default to the
 QuenchWorks mariadb image.
 

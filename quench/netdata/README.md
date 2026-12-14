@@ -3,7 +3,7 @@
 The [Netdata](https://github.com/netdata/netdata) agent as a DaemonSet: one pod per node collects
 that node's CPU, memory, disk, network, cgroup (per-pod) and process metrics every second and
 serves them over the Netdata REST API and a Prometheus endpoint on port 19999. Runs on the
-QuenchWorks netdata image (built from source on Wolfi, nonroot, 0 fixable CVEs, cosign-signed,
+QuenchWorks netdata image (built from source on Wolfi, nonroot, CVE-gated at build, cosign-signed,
 pinned by digest).
 
 ## Install

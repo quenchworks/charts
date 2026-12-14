@@ -3,7 +3,7 @@
 [pgAdmin 4](https://www.pgadmin.org) is the web administration and development UI for
 PostgreSQL: the query tool, ERD, schema diff, and backup and restore through `pg_dump`
 and `pg_restore`. This chart runs it in server mode on the QuenchWorks pgadmin image.
-The image is nonroot, 0 fixable CVEs, cosign-signed and pinned by digest, and takes its
+The image is nonroot, CVE-gated at build, cosign-signed and pinned by digest, and takes its
 native libraries (libpq, OpenSSL, the image libraries) from Wolfi rather than from the
 self-bundling Python wheels, so every one of them is scanned.
 

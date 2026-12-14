@@ -3,7 +3,7 @@
 [Hubble UI](https://github.com/cilium/hubble-ui) is Cilium's web UI for the service map
 and live network flows. This chart runs the frontend (nginx serving the React bundle)
 and the backend (a Go service that reads Hubble Relay) in one pod, on the QuenchWorks
-hubble-ui and hubble-ui-backend images. Both are nonroot, 0 fixable CVEs,
+hubble-ui and hubble-ui-backend images. Both are nonroot, CVE-gated at build,
 cosign-signed and pinned by digest.
 
 It needs Hubble Relay, for example the QuenchWorks hubble-relay chart next to a Cilium

@@ -2,7 +2,7 @@
 
 [redis_exporter](https://github.com/oliver006/redis_exporter) as a standalone Deployment: it connects to one Redis / Valkey server
 and serves its statistics as Prometheus metrics on port 9121. Runs on the QuenchWorks
-redis-exporter image (built from source on Wolfi, nonroot, 0 fixable CVEs, cosign-signed, pinned by
+redis-exporter image (built from source on Wolfi, nonroot, CVE-gated at build, cosign-signed, pinned by
 digest).
 
 The QuenchWorks redis and valkey charts can run this exporter as a sidecar (metrics.enabled); use this chart for a server those charts do not manage, or to scrape several from one place.

@@ -5,7 +5,7 @@
 assigns each Service an address from your `IPAddressPool`s, and the speaker DaemonSet
 announces it over L2 (ARP/NDP) or BGP.
 
-This chart runs MetalLB 0.16.0 on QuenchWorks images built from source: 0 fixable CVEs,
+This chart runs MetalLB 0.16.0 on QuenchWorks images built from source: CVE-gated at build,
 cosign-signed, pinned by digest. It uses MetalLB's native L2/BGP implementation; FRR
 mode (which needs the separate FRR daemon) is not included.
 

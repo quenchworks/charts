@@ -3,7 +3,7 @@
 [OpenCost](https://www.opencost.io) is the CNCF cost monitoring model for Kubernetes. It
 allocates cluster cost by namespace, workload, label and more, and serves the result
 over an HTTP API. This chart runs the cost model on the QuenchWorks image: built from
-source, nonroot (uid 1001), 0 fixable CVEs, cosign-signed and pinned by digest.
+source, nonroot (uid 1001), CVE-gated at build, cosign-signed and pinned by digest.
 
 ## Install
 

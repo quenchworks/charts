@@ -3,7 +3,7 @@
 The [Percona Operator for MySQL based on Percona XtraDB Cluster](https://github.com/percona/percona-xtradb-cluster-operator)
 runs synchronous multi-primary MySQL (Galera) clusters on Kubernetes, with
 HAProxy or ProxySQL in front, backups and point-in-time recovery. This chart
-installs the operator built from source by QuenchWorks (nonroot, 0 fixable CVEs,
+installs the operator built from source by QuenchWorks (nonroot, CVE-gated at build,
 pinned by digest, cosign-signed) and its CRDs. The database, proxy and backup
 pods it creates run Percona's own images, named in each cluster resource.
 

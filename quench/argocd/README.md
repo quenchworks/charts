@@ -296,7 +296,7 @@ kubectl -n argocd delete secret argocd-secret
 
 * Clean-room chart: written from Argo CD's own upstream manifests and source, on the
   `quench-common` library chart. Not derived from any vendor's chart.
-* Image built from source on Wolfi, multi-arch (amd64 + arm64), 0 fixable CVEs,
+* Image built from source on Wolfi, multi-arch (amd64 + arm64), CVE-gated at build,
   cosign-signed with an SPDX SBOM and SLSA provenance attached.
 * Upstream `hack/tool-versions.sh` asks for Helm 3.18/3.19; this image ships 3.21.3,
   the newest 3.x and the only patched option. Same CLI surface Argo CD drives

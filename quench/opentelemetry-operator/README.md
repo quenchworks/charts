@@ -5,7 +5,7 @@ runs OpenTelemetry Collectors from `OpenTelemetryCollector` resources (as deploy
 daemonsets, statefulsets or sidecars), scales Prometheus scraping with the target
 allocator, and injects auto-instrumentation into pods through `Instrumentation`
 resources. This chart runs the operator on the QuenchWorks opentelemetry-operator image.
-The image is nonroot, 0 fixable CVEs, cosign-signed and pinned by digest.
+The image is nonroot, CVE-gated at build, cosign-signed and pinned by digest.
 
 ## Install
 

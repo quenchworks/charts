@@ -3,7 +3,7 @@
 [Terralist](https://www.terralist.io) is a private Terraform and OpenTofu registry for
 modules and providers. It speaks the registry protocol, has a web UI, logs people in
 through GitHub, GitLab, Bitbucket or OIDC, and issues API keys for CI. This chart runs it
-on the QuenchWorks terralist image. The image is nonroot, 0 fixable CVEs, cosign-signed
+on the QuenchWorks terralist image. The image is nonroot, CVE-gated at build, cosign-signed
 and pinned by digest.
 
 ## Install

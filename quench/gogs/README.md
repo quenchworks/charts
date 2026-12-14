@@ -2,7 +2,7 @@
 
 [Gogs](https://gogs.io) is a painless self-hosted Git service: repositories, issues, pull
 requests, wikis and webhooks, over HTTP and its own built-in SSH server. This chart runs
-it on the QuenchWorks gogs image. The image is nonroot, 0 fixable CVEs, cosign-signed and
+it on the QuenchWorks gogs image. The image is nonroot, CVE-gated at build, cosign-signed and
 pinned by digest.
 
 ## Install

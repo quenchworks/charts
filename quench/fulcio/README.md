@@ -3,7 +3,7 @@
 [Fulcio](https://github.com/sigstore/fulcio) is the Sigstore certificate
 authority: it exchanges an OIDC identity token for a short-lived code-signing
 certificate, which makes keyless signing with cosign possible. The image is
-nonroot, 0 fixable CVEs, pinned by digest and cosign-signed.
+nonroot, CVE-gated at build, pinned by digest and cosign-signed.
 
 ## Install
 

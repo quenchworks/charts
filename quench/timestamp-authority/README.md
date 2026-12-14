@@ -3,7 +3,7 @@
 The [Sigstore Timestamp Authority](https://github.com/sigstore/timestamp-authority)
 issues RFC 3161 timestamps: it countersigns an artifact hash with the current
 time, so a signature can be shown to predate a key's expiry or revocation. The
-image is nonroot, 0 fixable CVEs, pinned by digest and cosign-signed.
+image is nonroot, CVE-gated at build, pinned by digest and cosign-signed.
 
 ## Install
 

@@ -4,7 +4,7 @@
 runs it as an aggregator: log shippers (Fluent Bit, Vector, fluent-logger libraries) send
 to it over the forward protocol or HTTP, and your pipeline routes the events on. It runs
 on the QuenchWorks fluentd image: Fluentd 1.19 on Wolfi Ruby 4.0, nonroot, read-only root
-filesystem, 0 fixable CVEs, cosign-signed and pinned by digest.
+filesystem, CVE-gated at build, cosign-signed and pinned by digest.
 
 ## Install
 

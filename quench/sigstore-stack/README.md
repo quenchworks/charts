@@ -10,7 +10,7 @@ authority instead of the public-good instance. One install runs:
 | Rekor v2, the transparency log | `rekor-tiles` | write `http://sigstore-rekor:3000`, read `:8080` |
 | Timestamp Authority (RFC 3161) | `timestamp-authority` | `http://sigstore-tsa:3000/api/v1/timestamp` |
 
-Every image is nonroot, 0 fixable CVEs, pinned by digest and cosign-signed.
+Every image is nonroot, CVE-gated at build, pinned by digest and cosign-signed.
 
 ## Install
 

@@ -3,7 +3,7 @@
 The Prometheus [node_exporter](https://github.com/prometheus/node_exporter) as a DaemonSet: one
 pod per node exposes that node's CPU, memory, disk, filesystem, network and kernel metrics on
 port 9100. Runs on the QuenchWorks node-exporter image (built from source on Wolfi, nonroot,
-0 fixable CVEs, cosign-signed, pinned by digest).
+CVE-gated at build, cosign-signed, pinned by digest).
 
 ## Install
 

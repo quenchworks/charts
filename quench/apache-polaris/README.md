@@ -4,7 +4,7 @@
 serves the Iceberg REST API to Spark, Trino, Flink and other engines, manages catalogs,
 principals and role-based grants through its management API, and vends short-lived storage
 credentials for S3, GCS and Azure. This chart runs it on the QuenchWorks apache-polaris image.
-The image is nonroot, 0 fixable CVEs, cosign-signed and pinned by digest.
+The image is nonroot, CVE-gated at build, cosign-signed and pinned by digest.
 
 ## Install
 

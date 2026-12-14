@@ -9,7 +9,7 @@ This chart installs the control plane only. Everything nginx is created by the
 controller, per `Gateway`, from the `NginxProxy` resource the chart ships.
 
 Two hardened images, both built from source on Wolfi, nonroot, read-only rootfs,
-0 fixable CVEs, cosign-signed with SBOM + SLSA provenance, pinned here by digest:
+CVE-gated at build, cosign-signed with SBOM + SLSA provenance, pinned here by digest:
 
 | image | what it is |
 | --- | --- |

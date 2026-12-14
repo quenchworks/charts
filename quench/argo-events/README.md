@@ -5,7 +5,7 @@ Kubernetes. EventSources receive or poll events (webhooks, queues, schedules, cl
 events), Sensors wait on them and run triggers (Argo Workflows, any Kubernetes resource,
 HTTP calls), and an EventBus carries events between them. This chart runs the controller
 on the QuenchWorks argo-events image, which also carries the `argo` CLI for the
-argoWorkflow trigger. The image is nonroot, 0 fixable CVEs, cosign-signed and pinned by
+argoWorkflow trigger. The image is nonroot, CVE-gated at build, cosign-signed and pinned by
 digest.
 
 ## Install

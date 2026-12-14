@@ -2,7 +2,7 @@
 
 [Unbound](https://nlnetlabs.nl/projects/unbound/) is a validating, recursive, caching
 DNS resolver from NLnet Labs. This chart runs it on the QuenchWorks unbound image and
-serves DNS on port 53 over UDP and TCP. The image is nonroot, 0 fixable CVEs,
+serves DNS on port 53 over UDP and TCP. The image is nonroot, CVE-gated at build,
 cosign-signed and pinned by digest.
 
 ## Install

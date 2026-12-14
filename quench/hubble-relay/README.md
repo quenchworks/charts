@@ -3,7 +3,7 @@
 [Hubble Relay](https://docs.cilium.io/en/stable/observability/hubble/) aggregates the
 Hubble servers that run inside every Cilium agent into one Observer API, so the `hubble`
 CLI and Hubble UI see network flows across the whole cluster. This chart runs it on the
-QuenchWorks hubble-relay image. The image is nonroot, 0 fixable CVEs, cosign-signed and
+QuenchWorks hubble-relay image. The image is nonroot, CVE-gated at build, cosign-signed and
 pinned by digest.
 
 It needs an existing Cilium install with Hubble enabled. Turn off Cilium's own relay

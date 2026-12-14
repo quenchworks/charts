@@ -4,7 +4,7 @@
 Kubernetes: the `Rollout` resource replaces a Deployment with canary and blue-green
 strategies, gated by `AnalysisTemplate`s and run side by side with `Experiment`s, with
 traffic shaped through ingresses and service meshes. This chart runs the controller on the
-QuenchWorks argo-rollouts image. The image is nonroot, 0 fixable CVEs, cosign-signed and
+QuenchWorks argo-rollouts image. The image is nonroot, CVE-gated at build, cosign-signed and
 pinned by digest.
 
 ## Install

@@ -3,7 +3,7 @@
 [Kubo](https://github.com/ipfs/kubo) is the reference IPFS node: it stores and serves
 content by its hash (CID) and exchanges blocks with other peers over libp2p. This chart
 runs it on the QuenchWorks kubo image as a StatefulSet with a PVC that holds the repo and
-the node's identity key. The image is nonroot, 0 fixable CVEs, cosign-signed and pinned
+the node's identity key. The image is nonroot, CVE-gated at build, cosign-signed and pinned
 by digest.
 
 ## Install

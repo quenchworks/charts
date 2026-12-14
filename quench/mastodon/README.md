@@ -2,7 +2,7 @@
 
 [Mastodon](https://joinmastodon.org) is a federated social network server. This chart runs
 its three processes on QuenchWorks images: web (puma), sidekiq and the streaming server.
-All three are nonroot, run on a read-only root filesystem, have 0 fixable CVEs, are
+All three are nonroot, run on a read-only root filesystem, are CVE-gated at build, are
 cosign-signed and are pinned by digest.
 
 ## Install

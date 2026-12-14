@@ -4,7 +4,7 @@
 issue tracker: issues, wikis, time tracking, Gantt charts, repositories and a REST API.
 This chart runs it on the QuenchWorks redmine image: the release tarball on Wolfi Ruby
 4.0 with every gem compiled against Wolfi's libxml2, libxslt and libpq, nonroot,
-read-only root filesystem, 0 fixable CVEs, cosign-signed and pinned by digest.
+read-only root filesystem, CVE-gated at build, cosign-signed and pinned by digest.
 
 ## Install
 

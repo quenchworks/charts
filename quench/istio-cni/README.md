@@ -3,7 +3,7 @@
 The Istio CNI node agent for [ambient mode](https://istio.io/latest/docs/ambient/): a DaemonSet
 that chains the `istio-cni` plugin into each node's existing CNI configuration and, for every pod
 in the mesh, programs its network namespace to send traffic through the node's ztunnel. It runs on
-the QuenchWorks istio-cni image (built from the istio/istio source on Wolfi, 0 fixable CVEs,
+the QuenchWorks istio-cni image (built from the istio/istio source on Wolfi, CVE-gated at build,
 cosign-signed, pinned by digest).
 
 ## Install

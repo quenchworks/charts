@@ -3,7 +3,7 @@
 [Apache Kvrocks](https://kvrocks.apache.org) is a distributed key-value database built
 on RocksDB that speaks the Redis protocol: Redis clients and most Redis commands work,
 while the data lives on disk instead of in RAM. This chart runs it on the QuenchWorks
-kvrocks image as a StatefulSet with a PVC. The image is nonroot, 0 fixable CVEs,
+kvrocks image as a StatefulSet with a PVC. The image is nonroot, CVE-gated at build,
 cosign-signed and pinned by digest.
 
 ## Install

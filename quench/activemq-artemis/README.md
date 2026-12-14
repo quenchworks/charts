@@ -4,7 +4,7 @@
 multi-protocol Java message broker: CORE, AMQP, STOMP, MQTT and OpenWire, with an
 append-only journal and paging to disk. This chart runs one broker on the QuenchWorks
 activemq-artemis image: the official distribution on a Wolfi JRE, nonroot, read-only root
-filesystem, 0 fixable CVEs, cosign-signed and pinned by digest.
+filesystem, CVE-gated at build, cosign-signed and pinned by digest.
 
 ## Install
 

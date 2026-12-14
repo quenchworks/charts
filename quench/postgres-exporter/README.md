@@ -2,7 +2,7 @@
 
 [postgres_exporter](https://github.com/prometheus-community/postgres_exporter) as a standalone Deployment: it connects to one PostgreSQL server
 and serves its statistics as Prometheus metrics on port 9187. Runs on the QuenchWorks
-postgres-exporter image (built from source on Wolfi, nonroot, 0 fixable CVEs, cosign-signed, pinned by
+postgres-exporter image (built from source on Wolfi, nonroot, CVE-gated at build, cosign-signed, pinned by
 digest).
 
 The QuenchWorks postgresql chart (and postgres-documentdb, timescaledb, postgres-ha-stack) can run this exporter as a sidecar (metrics.enabled); use this chart for a server those charts do not manage, such as a managed database.

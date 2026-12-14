@@ -3,7 +3,7 @@
 [ztunnel](https://github.com/istio/ztunnel) is Istio's per-node proxy for ambient mode. Every pod
 in the mesh gets a SPIFFE identity, and ztunnel carries its TCP traffic to the destination node's
 ztunnel over HBONE (HTTP CONNECT inside mutual TLS), with no sidecar in the pod. This chart runs it
-on the QuenchWorks ztunnel image (built from the istio/ztunnel source, 0 fixable CVEs,
+on the QuenchWorks ztunnel image (built from the istio/ztunnel source, CVE-gated at build,
 cosign-signed, pinned by digest).
 
 ## Install

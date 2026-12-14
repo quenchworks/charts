@@ -2,7 +2,7 @@
 
 [Zipkin](https://zipkin.io) is a distributed tracing server: it collects spans from
 instrumented services, stores them, and serves the query API and the Lens UI. This chart
-runs it on the QuenchWorks zipkin image. The image is nonroot, 0 fixable CVEs,
+runs it on the QuenchWorks zipkin image. The image is nonroot, CVE-gated at build,
 cosign-signed and pinned by digest.
 
 ## Install

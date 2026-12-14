@@ -4,7 +4,7 @@
 series, logs, geospatial and full-text search. Clients talk to it over the PostgreSQL wire
 protocol or an HTTP SQL endpoint. This chart runs it on the QuenchWorks cratedb image: the
 official distribution on a Wolfi Java 25 runtime, nonroot, read-only root filesystem,
-0 fixable CVEs, cosign-signed and pinned by digest.
+CVE-gated at build, cosign-signed and pinned by digest.
 
 ## Install
 

@@ -2,7 +2,7 @@
 
 [WildFly](https://www.wildfly.org) is the Jakarta EE application server. This chart
 runs it on the QuenchWorks wildfly image: the official distribution on a Wolfi
-openjdk-21 JRE, nonroot (uid 1001), read-only root filesystem, 0 fixable CVEs,
+openjdk-21 JRE, nonroot (uid 1001), read-only root filesystem, CVE-gated at build,
 cosign-signed and pinned by digest.
 
 ## Install
