@@ -22,6 +22,15 @@ rules:
   - apiGroups: ['']
     resources: [pods, nodes, namespaces, services]
     verbs: [list, get, watch]
+  {{- if .Values.repairController.enabled }}
+  # the repair controller deletes pods whose network validator failed
+  - apiGroups: ['']
+    resources: [pods]
+    verbs: [delete]
+  - apiGroups: [events.k8s.io]
+    resources: [events]
+    verbs: [create]
+  {{- end }}
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding
@@ -123,6 +132,46 @@ spec:
             - { name: cni-bin-dir, mountPath: /host/opt/cni/bin }
             - { name: cni-net-dir, mountPath: /host/etc/cni/net.d }
             - { name: tmp, mountPath: /tmp }
+        {{- if .Values.repairController.enabled }}
+        # A pod whose sandbox was created before this node's plugin joined the CNI chain never
+        # gets its redirect (restarting a container keeps the sandbox), so its
+        # linkerd-network-validator fails forever. This controller deletes such pods on its node
+        # so they start again under the plugin. It only talks to the API server: non-root.
+        - name: repair-controller
+          image: {{ include "quench-common.image" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: [/usr/lib/linkerd/linkerd-cni-repair-controller]
+          args:
+            - --admin-addr
+            - "{{ if .Values.disableIPv6 }}0.0.0.0{{ else }}[::]{{ end }}:9990"
+            - --log-format
+            - {{ .Values.repairController.logFormat }}
+            - --log-level
+            - {{ .Values.repairController.logLevel | quote }}
+          env:
+            - name: LINKERD_CNI_REPAIR_CONTROLLER_NODE_NAME
+              valueFrom: { fieldRef: { fieldPath: spec.nodeName } }
+            - name: LINKERD_CNI_REPAIR_CONTROLLER_POD_NAME
+              valueFrom: { fieldRef: { fieldPath: metadata.name } }
+          ports:
+            - { name: repair-admin, containerPort: 9990 }
+          livenessProbe:
+            httpGet: { path: /live, port: repair-admin }
+          readinessProbe:
+            httpGet: { path: /ready, port: repair-admin }
+            initialDelaySeconds: 10
+            failureThreshold: 7
+          resources:
+            {{- toYaml .Values.repairController.resources | nindent 12 }}
+          securityContext:
+            runAsUser: 1001
+            runAsGroup: 1001
+            runAsNonRoot: true
+            privileged: false
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities: { drop: [ALL] }
+        {{- end }}
       {{- with .Values.nodeSelector }}
       nodeSelector:
         {{- toYaml . | nindent 8 }}

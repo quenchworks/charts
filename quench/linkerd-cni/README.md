@@ -33,7 +33,7 @@ Per-pod overrides use Linkerd's usual annotations (`config.linkerd.io/skip-outbo
 
 The installer runs as root (the image user) because it writes the node's CNI bin and config
 directories; it is not privileged and its root filesystem is read-only. Object names are fixed,
-so install once per cluster. The CNI repair controller is not deployed.
+so install once per cluster. The CNI repair controller is off by default (`repairController.enabled`); turn it on when meshed pods can start before this chart (linkerd-stack does).
 
 ## Release gate
 
