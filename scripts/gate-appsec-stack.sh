@@ -19,6 +19,12 @@ echo "$imgs"
 if grep -v '^ghcr.io/quenchworks/images/[a-z0-9-]*\(:[0-9.]*\)\?@sha256:' <<<"$imgs"; then echo "image not from QuenchWorks"; exit 1; fi
 kubectl -n "$ns" rollout status statefulset/"$rel"-postgresql --timeout=300s
 kubectl -n "$ns" rollout status statefulset/dependency-track-postgresql --timeout=300s
+# Both databases are the same chart in one release: each Service must reach only its own pod,
+# or DefectDojo's connections land on Dependency-Track's database half the time.
+for svc in "$rel"-postgresql dependency-track-postgresql; do
+  n="$(kubectl -n "$ns" get endpointslices -l kubernetes.io/service-name="$svc" -o jsonpath='{range .items[*].endpoints[*]}{.addresses[0]}{"\n"}{end}' | grep -c . || true)"
+  [ "$n" = 1 ] || { echo "Service $svc has $n endpoints, want 1"; exit 1; }
+done
 
 pids=()
 trap 'kill "${pids[@]}" 2>/dev/null || true' EXIT
