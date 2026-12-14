@@ -33,6 +33,7 @@ var netpolAllow = map[string][]string{
 	"headscale":                  {"metrics"},
 	"nats":                       {"monitor"},
 	"postgres-documentdb":        {"metrics"},
+	"recyclarr":                  {"mgmt"}, // /livez and /readyz for the kubelet probes only
 }
 
 // renderNetpol renders with policies on, with TLS when the chart has a tls block and
