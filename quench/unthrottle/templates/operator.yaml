@@ -1,6 +1,7 @@
 {{- $name := include "quench-common.fullname" . }}
 {{- with .Values.operator }}
-# One replica: the window lives in memory and there is no leader election.
+# More than one replica turns on leader election: only the Lease holder reconciles, the others take over within
+# about 15 s if it goes away. The window lives in memory, so a new leader starts it empty.
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -9,8 +10,10 @@ metadata:
   labels: {{- include "quench-common.labels" $ | nindent 4 }}
     app.kubernetes.io/component: operator
 spec:
-  replicas: 1
+  replicas: {{ .replicas }}
+  {{- if eq (int .replicas) 1 }}
   strategy: { type: Recreate }
+  {{- end }}
   selector:
     matchLabels: {{- include "quench-common.selectorLabels" $ | nindent 6 }}
       app.kubernetes.io/component: operator
@@ -46,6 +49,11 @@ spec:
             - --window={{ .window }}
             - --threshold={{ .threshold }}
             - --min-periods={{ .minPeriods | int64 }}
+            {{- if gt (int .replicas) 1 }}
+            - --leader-elect
+            - --lease-namespace={{ $.Release.Namespace }}
+            - --lease-name={{ $name }}-operator
+            {{- end }}
             {{- with .namespaces }}
             - --namespaces={{ join "," . }}
             {{- end }}
@@ -57,6 +65,8 @@ spec:
             {{- end }}
           env:
             {{- include "unthrottle.env" $ | nindent 12 }}
+            - name: POD_NAME
+              valueFrom: { fieldRef: { fieldPath: metadata.name } }
             {{- with .alertmanagerURL }}
             - name: ALERTMANAGER_URL
               value: {{ tpl . $ | quote }}

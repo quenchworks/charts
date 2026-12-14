@@ -39,6 +39,7 @@ cosign verify ghcr.io/quenchworks/images/unthrottle:<version> \
 
 | Value | Default | Meaning |
 |---|---|---|
+| `operator.replicas` | `1` | Above 1, replicas elect a leader through a Lease |
 | `operator.window` | `10m` | History a judgement uses |
 | `operator.threshold` | `0.05` | Share of runnable CFS periods throttled that counts as hurting |
 | `operator.minPeriods` | `300` | Runnable periods (100 ms each) needed before judging or acting |
