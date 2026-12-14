@@ -1,0 +1,47 @@
+{{- if .Values.serviceMonitor.enabled }}
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: {{ include "quench-common.fullname" . }}
+  namespace: {{ .Release.Namespace }}
+  labels: {{- include "quench-common.labels" . | nindent 4 }}
+    {{- with .Values.serviceMonitor.labels }}{{ toYaml . | nindent 4 }}{{ end }}
+spec:
+  selector:
+    matchLabels: {{- include "quench-common.selectorLabels" . | nindent 6 }}
+  endpoints:
+    - port: http
+      interval: {{ .Values.serviceMonitor.interval }}
+{{- end }}
+{{- with .Values.prometheusRule }}{{ if .enabled }}
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: {{ include "quench-common.fullname" $ }}
+  namespace: {{ $.Release.Namespace }}
+  labels: {{- include "quench-common.labels" $ | nindent 4 }}
+    {{- with .labels }}{{ toYaml . | nindent 4 }}{{ end }}
+spec:
+  groups:
+    - name: unthrottle
+      rules:
+        - alert: CPULimitThrottling
+          expr: |
+            sum by (namespace, pod, container) (rate(unthrottle_cpu_throttled_periods_total[10m]))
+              / sum by (namespace, pod, container) (rate(unthrottle_cpu_periods_total[10m])) > {{ .threshold }}
+            and sum by (namespace, pod, container) (rate(unthrottle_cpu_periods_total[10m])) > 0.5
+          for: {{ .for }}
+          labels:
+            severity: {{ .severity }}
+          annotations:
+            summary: {{ `"{{ $labels.namespace }}/{{ $labels.pod }} container {{ $labels.container }} is throttled by its CPU limit"` }}
+            description: {{ `"Throttled in {{ $value | humanizePercentage }} of runnable CFS periods over 10m. Remove limits.cpu and keep requests.cpu."` }}
+        - alert: UnthrottleAgentMissing
+          expr: count(up{job="{{ include "quench-common.fullname" $ }}-agent"} == 1) < count(kube_node_info)
+          for: 15m
+          labels:
+            severity: {{ .severity }}
+          annotations:
+            summary: unthrottle agent is not up on every node
+{{- end }}{{ end }}

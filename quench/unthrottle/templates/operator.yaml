@@ -1,0 +1,86 @@
+{{- $name := include "quench-common.fullname" . }}
+{{- with .Values.operator }}
+# One replica: the window lives in memory and there is no leader election.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}-operator
+  namespace: {{ $.Release.Namespace }}
+  labels: {{- include "quench-common.labels" $ | nindent 4 }}
+    app.kubernetes.io/component: operator
+spec:
+  replicas: 1
+  strategy: { type: Recreate }
+  selector:
+    matchLabels: {{- include "quench-common.selectorLabels" $ | nindent 6 }}
+      app.kubernetes.io/component: operator
+  template:
+    metadata:
+      {{- include "unthrottle.podAnnotations" (dict "ctx" $ "port" .port "extra" .podAnnotations) | nindent 6 }}
+      labels: {{- include "quench-common.labels" $ | nindent 8 }}
+        app.kubernetes.io/component: operator
+    spec:
+      serviceAccountName: {{ $name }}-operator
+      {{- include "quench-common.imagePullSecrets" $ | nindent 6 }}
+      securityContext: {{- include "quench-common.podSecurityContext" $ | nindent 8 }}
+      {{- with .nodeSelector }}
+      nodeSelector: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .tolerations }}
+      tolerations: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .affinity }}
+      affinity: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: operator
+          image: {{ include "quench-common.image" $ }}
+          imagePullPolicy: {{ $.Values.image.pullPolicy }}
+          args:
+            - operator
+            - --agent-namespace={{ $.Release.Namespace }}
+            - --agent-selector=app.kubernetes.io/instance={{ $.Release.Name }},app.kubernetes.io/component=agent
+            - --agent-port={{ $.Values.agent.port }}
+            - --listen=:{{ .port }}
+            - --interval={{ .interval }}
+            - --window={{ .window }}
+            - --threshold={{ .threshold }}
+            - --min-periods={{ .minPeriods | int64 }}
+            {{- with .namespaces }}
+            - --namespaces={{ join "," . }}
+            {{- end }}
+            {{- with .excludeNamespaces }}
+            - --exclude-namespaces={{ join "," . }}
+            {{- end }}
+            {{- range .extraArgs }}
+            - {{ . }}
+            {{- end }}
+          env:
+            {{- include "unthrottle.env" $ | nindent 12 }}
+            {{- with .alertmanagerURL }}
+            - name: ALERTMANAGER_URL
+              value: {{ tpl . $ | quote }}
+            {{- end }}
+          ports:
+            - { name: http, containerPort: {{ .port }} }
+          readinessProbe:
+            httpGet: { path: /healthz, port: http }
+          livenessProbe:
+            httpGet: { path: /healthz, port: http }
+            periodSeconds: 30
+          resources: {{- toYaml .resources | nindent 12 }}
+          securityContext: {{- include "quench-common.containerSecurityContext" $ | nindent 12 }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}-operator
+  namespace: {{ $.Release.Namespace }}
+  labels: {{- include "quench-common.labels" $ | nindent 4 }}
+    app.kubernetes.io/component: operator
+spec:
+  selector: {{- include "quench-common.selectorLabels" $ | nindent 4 }}
+    app.kubernetes.io/component: operator
+  ports:
+    - { name: http, port: {{ .port }}, targetPort: http }
+{{- end }}

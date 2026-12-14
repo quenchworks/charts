@@ -1,0 +1,75 @@
+image:
+  repository: ghcr.io/quenchworks/images/unthrottle
+  tag: ""
+  digest: "sha256:58c120ee88ae37564616e6a75950b6c2d24c339f118876aaec98401ec9aca190"   # pinned by the catalog release
+  pullPolicy: IfNotPresent
+imagePullSecrets: []
+
+# Merged over quench-common's hardened defaults (nonroot 1001, read-only root, no capabilities).
+podSecurityContext: {}
+containerSecurityContext: {}
+commonLabels: {}
+
+# Points both components at an OpenTelemetry collector (OTLP/HTTP), e.g. http://otel-collector.observability:4318.
+otlpEndpoint: ""
+logLevel: info
+
+agent:
+  # cgroup v2 mount on the node, mounted read-only.
+  cgroupRoot: /sys/fs/cgroup
+  interval: 10s
+  port: 9810
+  resources:
+    requests: { cpu: 10m, memory: 32Mi }
+    limits: { memory: 128Mi }
+  tolerations:
+    - operator: Exists
+  # cgroup v2 is Linux only; keeps the agent off Windows nodes in mixed clusters.
+  nodeSelector:
+    kubernetes.io/os: linux
+  priorityClassName: ""
+  podAnnotations: {}
+  extraArgs: []
+
+operator:
+  interval: 30s
+  window: 10m
+  # Share of runnable CFS periods throttled (0..1) at which a CPU limit counts as hurting.
+  threshold: 0.05
+  # Runnable periods (100 ms each) needed in the window before judging or acting.
+  minPeriods: 300
+  # Give the operator patch rights on Deployments, StatefulSets and DaemonSets. It still only touches workloads
+  # annotated unthrottle.quench-works.com/remove-cpu-limit: "true". false = report only.
+  remediate: true
+  # Only watch these namespaces (empty = all); excludeNamespaces wins.
+  namespaces: []
+  excludeNamespaces: []
+  # Alertmanager base URL; the operator posts a CPULimitThrottling alert per hurting container.
+  alertmanagerURL: ""
+  port: 9811
+  resources:
+    requests: { cpu: 10m, memory: 64Mi }
+    limits: { memory: 256Mi }
+  nodeSelector:
+    kubernetes.io/os: linux
+  tolerations: []
+  affinity: {}
+  podAnnotations: {}
+  extraArgs: []
+
+# prometheus.io/scrape, port and path on both pod templates, for annotation-based Prometheus discovery (no
+# Prometheus Operator needed). Use serviceMonitor instead when the operator CRDs are installed.
+scrapeAnnotations: true
+
+# Needs the Prometheus Operator CRDs.
+serviceMonitor:
+  enabled: false
+  interval: 30s
+  labels: {}
+prometheusRule:
+  enabled: false
+  labels: {}
+  # Same judgement the operator makes, from the agent counters.
+  threshold: 0.05
+  for: 15m
+  severity: warning

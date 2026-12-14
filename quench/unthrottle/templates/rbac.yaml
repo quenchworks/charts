@@ -1,0 +1,64 @@
+{{- $name := include "quench-common.fullname" . }}
+{{- range $c := list "agent" "operator" }}
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ $name }}-{{ $c }}
+  namespace: {{ $.Release.Namespace }}
+  labels: {{- include "quench-common.labels" $ | nindent 4 }}
+---
+{{- end }}
+# The agent only lists the pods on its node, to name the cgroups it reads.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: {{ $name }}-agent
+  labels: {{- include "quench-common.labels" . | nindent 4 }}
+rules:
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [list, watch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: {{ $name }}-operator
+  labels: {{- include "quench-common.labels" . | nindent 4 }}
+rules:
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [get, list]
+  - apiGroups: [apps]
+    resources: [replicasets]
+    verbs: [get]
+  - apiGroups: [apps]
+    resources: [deployments, statefulsets, daemonsets]
+    verbs: [get{{ if .Values.operator.remediate }}, patch{{ end }}]
+  - apiGroups: [batch]
+    resources: [jobs]
+    verbs: [get]
+  - apiGroups: [""]
+    resources: [events]
+    verbs: [create]
+  - apiGroups: [unthrottle.quench-works.com]
+    resources: [throttlereports]
+    verbs: [get, create, update]
+  - apiGroups: [unthrottle.quench-works.com]
+    resources: [throttlereports/status]
+    verbs: [update]
+{{- range $c := list "agent" "operator" }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: {{ $name }}-{{ $c }}
+  labels: {{- include "quench-common.labels" $ | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: {{ $name }}-{{ $c }}
+subjects:
+  - kind: ServiceAccount
+    name: {{ $name }}-{{ $c }}
+    namespace: {{ $.Release.Namespace }}
+{{- end }}
