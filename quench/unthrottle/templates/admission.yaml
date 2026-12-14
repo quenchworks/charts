@@ -1,0 +1,52 @@
+{{- if .Values.operator.admissionWarning }}
+{{- $name := include "quench-common.fullname" . }}
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: {{ $name }}-limit-warning
+  labels: {{- include "quench-common.labels" . | nindent 4 }}
+spec:
+  failurePolicy: Ignore
+  paramKind:
+    apiVersion: unthrottle.quench-works.com/v1alpha1
+    kind: ThrottleReport
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [apps]
+        apiVersions: [v1]
+        operations: [CREATE, UPDATE]
+        resources: [deployments, statefulsets, daemonsets]
+  variables:
+    - name: mine
+      expression: params.metadata.name == object.kind.lowerAscii() + '-' + object.metadata.name
+    - name: still
+      # containers that keep a CPU limit no higher than the one their report measured throttled
+      expression: >-
+        !variables.mine || !has(params.status) || !has(params.status.containers) ? [] :
+        object.spec.template.spec.containers.filter(c,
+          has(c.resources) && has(c.resources.limits) && 'cpu' in c.resources.limits &&
+          params.status.containers.exists(s, s.name == c.name && has(s.limitCores) && has(s.throttledRatio) &&
+            double(s.throttledRatio) >= {{ .Values.operator.threshold }} &&
+            quantity(c.resources.limits.cpu).asApproximateFloat() <= double(s.limitCores) + 0.0005)
+        ).map(c, c.name)
+  validations:
+    - expression: size(variables.still) == 0
+      messageExpression: >-
+        'unthrottle: ' + variables.still.join(', ') + ' keep limits.cpu at or below the limit ThrottleReport ' +
+        params.metadata.name + ' measured throttled above {{ mulf .Values.operator.threshold 100 }}%; raise or remove it (kubectl get throttlereport ' +
+        params.metadata.name + ' -o yaml)'
+---
+# ponytail: the selector matches every report in the request's namespace, so each apply evaluates once per report
+# there; a label per workload would cut that to one.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: {{ $name }}-limit-warning
+  labels: {{- include "quench-common.labels" . | nindent 4 }}
+spec:
+  policyName: {{ $name }}-limit-warning
+  validationActions: [Warn]
+  paramRef:
+    selector: {}
+    parameterNotFoundAction: Allow
+{{- end }}

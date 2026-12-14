@@ -45,6 +45,7 @@ cosign verify ghcr.io/quenchworks/images/unthrottle:<version> \
 | `operator.minPeriods` | `300` | Runnable periods (100 ms each) needed before judging or acting |
 | `operator.remediate` | `true` | Patch rights for opt-in removal; `false` is report only |
 | `operator.raiseFactor` | `1.5` | Multiplier for `limits.cpu` on workloads annotated `raise-cpu-limit: "true"` |
+| `operator.admissionWarning` | `false` | Warn (never deny) on applies that keep a CPU limit the workload's ThrottleReport measured throttled |
 | `operator.namespaces` / `operator.excludeNamespaces` | `[]` | Namespace filter |
 | `operator.namespaceSelector` | `""` | Only watch namespaces whose labels match |
 | `operator.alertmanagerURL` | `""` | Post `CPULimitThrottling` alerts to this Alertmanager |
