@@ -1,0 +1,61 @@
+{{- range $c := list "controller" "dashboard" }}
+{{- $v := index $.Values $c }}
+{{- if $v.enabled }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "quench-common.fullname" $ }}-{{ $c }}
+  labels:
+    {{- include "quench-common.labels" $ | nindent 4 }}
+    app.kubernetes.io/component: {{ $c }}
+spec:
+  # the controller has no leader election, so it runs one replica
+  replicas: {{ eq $c "dashboard" | ternary $v.replicas 1 }}
+  selector:
+    matchLabels:
+      {{- include "quench-common.selectorLabels" $ | nindent 6 }}
+      app.kubernetes.io/component: {{ $c }}
+  template:
+    metadata:
+      labels:
+        {{- include "quench-common.selectorLabels" $ | nindent 8 }}
+        app.kubernetes.io/component: {{ $c }}
+        {{- include "quench-common.podLabels" $ | nindent 8 }}
+    spec:
+      serviceAccountName: {{ include "quench-common.fullname" $ }}-{{ $c }}
+      securityContext:
+        {{- include "quench-common.podSecurityContext" $ | nindent 8 }}
+      {{- include "quench-common.podSpecFields" $ | nindent 6 }}
+      containers:
+        - name: {{ $c }}
+          image: {{ include "quench-common.image" $ }}
+          imagePullPolicy: {{ $.Values.image.pullPolicy }}
+          securityContext:
+            {{- include "quench-common.containerSecurityContext" $ | nindent 12 }}
+          command: [/goldilocks, {{ $c }}]
+          args:
+            {{- if eq $c "controller" }}
+            - --on-by-default={{ $v.onByDefault }}
+            {{- else }}
+            - --exclude-containers={{ $v.excludeContainers }}
+            {{- end }}
+            {{- range $v.extraArgs }}
+            - {{ . | quote }}
+            {{- end }}
+          {{- if eq $c "dashboard" }}
+          ports:
+            - name: http
+              containerPort: 8080
+              protocol: TCP
+          livenessProbe:
+            httpGet: { path: /health, port: http }
+            periodSeconds: 10
+          readinessProbe:
+            httpGet: { path: /health, port: http }
+            periodSeconds: 10
+          {{- end }}
+          resources:
+            {{- toYaml $v.resources | nindent 12 }}
+{{- end }}
+{{- end }}

@@ -1,0 +1,47 @@
+{{/* From upstream's chart, with apps/* narrowed to the workload kinds Goldilocks resolves. */}}
+{{- range $c := list "controller" "dashboard" }}
+{{- if (index $.Values $c).enabled }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: {{ include "quench-common.fullname" $ }}-{{ $c }}
+  labels:
+    {{- include "quench-common.labels" $ | nindent 4 }}
+rules:
+  {{- if eq $c "controller" }}
+  {{- include "goldilocks.workloadRules" "get, list, watch" | nindent 2 }}
+  - apiGroups: [autoscaling.k8s.io]
+    resources: [verticalpodautoscalers]
+    verbs: [get, list, create, delete, update]
+  {{- else }}
+  {{- include "goldilocks.workloadRules" "get, list" | nindent 2 }}
+  - apiGroups: [autoscaling.k8s.io]
+    resources: [verticalpodautoscalers]
+    verbs: [get, list]
+  {{- end }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: {{ include "quench-common.fullname" $ }}-{{ $c }}
+  labels:
+    {{- include "quench-common.labels" $ | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: {{ include "quench-common.fullname" $ }}-{{ $c }}
+subjects:
+  - kind: ServiceAccount
+    name: {{ include "quench-common.fullname" $ }}-{{ $c }}
+    namespace: {{ $.Release.Namespace }}
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ include "quench-common.fullname" $ }}-{{ $c }}
+  labels:
+    {{- include "quench-common.labels" $ | nindent 4 }}
+automountServiceAccountToken: true
+{{- end }}
+{{- end }}
