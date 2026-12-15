@@ -14,6 +14,7 @@ cosign-signed.
 | Vertical Pod Autoscaler 1.8.1 | vertical-pod-autoscaler 1.0.2026121400 | `<release>-vertical-pod-autoscaler-{recommender,updater,admission-controller}` |
 | descheduler 0.37.0 | descheduler 1.1.2026121500 | `<release>-descheduler`, every 5 minutes |
 | unthrottle 1.10 (off by default) | unthrottle 1.10.2026121500 | `<release>-unthrottle-{operator,agent}`; `unthrottle.enabled=true` |
+| unoom 1.1 (off by default) | unoom 1.1.2026121500 | `<release>-unoom-{operator,agent}`; `unoom.enabled=true` |
 | Goldilocks 4.16.6 (off by default) | goldilocks 1.0.2026121500 | `<release>-goldilocks-{controller,dashboard}`; `goldilocks.enabled=true` |
 
 The pieces meet through the Kubernetes metrics APIs rather than settings: KEDA's `cpu` and
