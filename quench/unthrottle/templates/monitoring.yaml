@@ -27,16 +27,14 @@ spec:
     - name: unthrottle
       rules:
         - alert: CPULimitThrottling
-          expr: |
-            sum by (namespace, pod, container) (rate(unthrottle_cpu_throttled_periods_total[10m]))
-              / sum by (namespace, pod, container) (rate(unthrottle_cpu_periods_total[10m])) > {{ .threshold }}
-            and sum by (namespace, pod, container) (rate(unthrottle_cpu_periods_total[10m])) > 0.5
+          # the operator's own verdict, so the alert uses each workload's threshold as reports and remediation do
+          expr: unthrottle_workload_throttling == 1
           for: {{ .for }}
           labels:
             severity: {{ .severity }}
           annotations:
-            summary: {{ `"{{ $labels.namespace }}/{{ $labels.pod }} container {{ $labels.container }} is throttled by its CPU limit"` }}
-            description: {{ `"Throttled in {{ $value | humanizePercentage }} of runnable CFS periods over 10m. Remove limits.cpu and keep requests.cpu."` }}
+            summary: {{ `"{{ $labels.kind }} {{ $labels.namespace }}/{{ $labels.name }} container {{ $labels.container }} is throttled by its CPU limit"` }}
+            description: {{ `"Throttled at or above its threshold over the operator's window; kubectl get throttlereports -n {{ $labels.namespace }} has the numbers. Remove limits.cpu and keep requests.cpu."` }}
         - alert: UnthrottleAgentMissing
           expr: count(up{job="{{ include "quench-common.fullname" $ }}-agent"} == 1) < count(kube_node_info)
           for: 15m
