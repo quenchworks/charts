@@ -55,13 +55,14 @@ jobs:
           kubectl -n shop set resources deployment hog --requests=cpu=10m,memory=8Mi
           # 1. the controller creates a recommendation-only VPA for the workload
           for i in $(seq 1 30); do
-            mode="$(kubectl -n shop get vpa goldilocks-hog -o jsonpath='{.spec.updatePolicy.updateMode}' 2>/dev/null)"
+            # || true: under bash -e a failed lookup (no VPA yet) in an assignment ends the step
+            mode="$(kubectl -n shop get vpa goldilocks-hog -o jsonpath='{.spec.updatePolicy.updateMode}' 2>/dev/null || true)"
             [ -n "$mode" ] && break; sleep 4
           done
           [ "$mode" = Off ] || { echo "::error::no recommendation-only VPA (mode '$mode')"; exit 1; }
           # 2. the recommender fills it in from real metrics
           for i in $(seq 1 60); do
-            r="$(kubectl -n shop get vpa goldilocks-hog -o jsonpath='{.status.recommendation.containerRecommendations[0].target}')"
+            r="$(kubectl -n shop get vpa goldilocks-hog -o jsonpath='{.status.recommendation.containerRecommendations[0].target}' || true)"
             [ -n "$r" ] && break; sleep 6
           done
           [ -n "$r" ] || { echo "::error::no recommendation"; exit 1; }
