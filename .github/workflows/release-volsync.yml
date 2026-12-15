@@ -1,0 +1,229 @@
+name: release-volsync
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "quench/volsync/**"
+      - ".github/workflows/release-volsync.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write        # push the OCI chart to GHCR
+  id-token: write
+
+env:
+  CHART_DIR: quench/volsync
+  OCI_REPO: oci://ghcr.io/quenchworks/charts
+
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: azure/setup-helm@9bc31f4ebc9c6b171d7bfbaa5d006ae7abdb4310 # v5.0.1
+      - uses: helm/kind-action@1544676c07bb3570fcb70166beaa07c4528fd4aa # v1.15.1
+      - uses: sigstore/cosign-installer@7e8b541eb2e61bf99390e1afd4be13a184e9ebc5 # v3.10.1
+
+      # cosign signs by pushing to GHCR and reads ~/.docker/config.json for creds.
+      # docker/login-action writes there (helm/oras logins do not).
+      - name: Log in to GHCR (for cosign)
+        uses: docker/login-action@81c6f93d4bc991e510b342a00b419b3bb4efc5c6 # v4.7.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Lint and template
+        run: |
+          helm dependency build "${CHART_DIR}"
+          helm lint "${CHART_DIR}" -f "${CHART_DIR}/ci/default-values.yaml"
+          helm template "${CHART_DIR}" -f "${CHART_DIR}/ci/default-values.yaml" >/dev/null
+
+      - name: Install gate (kind)
+        run: |
+          set -euo pipefail
+          BB=ghcr.io/quenchworks/images/busybox@sha256:5c357f5a8445ac363c19e994059a1bc2b5a3c060ca3a37eda53a95ffd9eb295b
+          kubectl create namespace nfs-gate
+          # Kubernetes' own e2e NFS server: exports /exports as the NFSv4 root, world-writable (-G 777).
+          kubectl -n nfs-gate apply -f - <<'YAML'
+          apiVersion: v1
+          kind: Pod
+          metadata: { name: nfs-server, labels: { app: nfs-server } }
+          spec:
+            containers:
+              - name: nfs
+                image: registry.k8s.io/e2e-test-images/volume/nfs:1.5
+                args: ["-G", "777", "/exports"]
+                securityContext: { privileged: true }
+                ports: [{ containerPort: 2049, name: nfs }]
+                volumeMounts: [{ name: exports, mountPath: /exports }]
+            volumes: [{ name: exports, emptyDir: {} }]
+          ---
+          apiVersion: v1
+          kind: Service
+          metadata: { name: nfs-server }
+          spec:
+            selector: { app: nfs-server }
+            ports: [{ name: nfs, port: 2049 }]
+          YAML
+          kubectl -n nfs-gate wait --for=condition=Ready pod/nfs-server --timeout=180s
+          # The image's start script asks nfsd for NFSv2, which current kernels lack; nfsd then starts no threads
+          # though the script says "NFS started". Start them with the versions the kernel has.
+          for i in $(seq 30); do kubectl -n nfs-gate exec nfs-server -- cat /proc/fs/nfsd/versions >/dev/null 2>&1 && break; sleep 2; done
+          [ "$(kubectl -n nfs-gate exec nfs-server -- cat /proc/fs/nfsd/threads)" != 0 ] || kubectl -n nfs-gate exec nfs-server -- rpc.nfsd 8
+          test "$(kubectl -n nfs-gate exec nfs-server -- cat /proc/fs/nfsd/threads)" -gt 0
+          # Snapshots underneath: the published snapshot-controller chart and csi-driver-nfs with its snapshotter.
+          helm install snap oci://ghcr.io/quenchworks/charts/snapshot-controller -n kube-system --wait --timeout 5m
+          helm install nfs oci://ghcr.io/quenchworks/charts/csi-driver-nfs -n csi-nfs --create-namespace --wait --timeout 5m \
+            --set snapshotter.enabled=true --set mountPermissions=0777 --set storageClass.create=true --set storageClass.name=qw-nfs \
+            --set storageClass.server=nfs-server.nfs-gate.svc.cluster.local --set storageClass.share=/
+          helm install volsync "$CHART_DIR" -n volsync-system --create-namespace -f "$CHART_DIR/ci/default-values.yaml" --wait --timeout 5m
+          kubectl -n volsync-system rollout status deploy/volsync-volsync --timeout=120s
+          kubectl get crd replicationsources.volsync.backube replicationdestinations.volsync.backube >/dev/null
+          kubectl apply -f - <<YAML
+          apiVersion: snapshot.storage.k8s.io/v1
+          kind: VolumeSnapshotClass
+          metadata: { name: qw-nfs, annotations: { snapshot.storage.kubernetes.io/is-default-class: "true" } }
+          driver: nfs.csi.k8s.io
+          deletionPolicy: Delete
+          ---
+          apiVersion: v1
+          kind: PersistentVolumeClaim
+          metadata: { name: data }
+          spec:
+            storageClassName: qw-nfs
+            accessModes: [ReadWriteOnce]
+            resources: { requests: { storage: 1Gi } }
+          ---
+          apiVersion: v1
+          kind: PersistentVolumeClaim
+          metadata: { name: copy }
+          spec:
+            storageClassName: qw-nfs
+            accessModes: [ReadWriteOnce]
+            resources: { requests: { storage: 1Gi } }
+          YAML
+          kubectl wait --for=jsonpath='{.status.phase}'=Bound pvc/data pvc/copy --timeout=120s
+          pod() {
+          kubectl apply -f - <<YAML
+          apiVersion: v1
+          kind: Pod
+          metadata: { name: $1 }
+          spec:
+            restartPolicy: Never
+            securityContext: { runAsUser: 1001, runAsGroup: 1001, runAsNonRoot: true, seccompProfile: { type: RuntimeDefault } }
+            containers:
+              - name: c
+                image: $BB
+                command: ["sh", "-c", "$3"]
+                securityContext: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
+                volumeMounts: [{ name: d, mountPath: /data }]
+            volumes: [{ name: d, persistentVolumeClaim: { claimName: $2 } }]
+          YAML
+          kubectl wait --for=jsonpath='{.status.phase}'=Succeeded pod/$1 --timeout=180s
+          }
+          pod writer data 'echo qw-volsync-proof > /data/proof && mkdir -p /data/nested && echo n > /data/nested/f'
+          kubectl delete pod writer
+          # rsync-tls: the destination serves a TLS endpoint, the source snapshots data and pushes it there.
+          MSC='{ runAsUser: 1001, runAsGroup: 1001, fsGroup: 1001, runAsNonRoot: true }'
+          kubectl apply -f - <<YAML
+          apiVersion: volsync.backube/v1alpha1
+          kind: ReplicationDestination
+          metadata: { name: copy }
+          spec:
+            trigger: { manual: once }
+            rsyncTLS:
+              copyMethod: Direct
+              destinationPVC: copy
+              serviceType: ClusterIP
+              moverSecurityContext: $MSC
+          YAML
+          kubectl wait --for=jsonpath='{.status.rsyncTLS.keySecret}' replicationdestination/copy --timeout=180s
+          addr=$(kubectl get replicationdestination copy -o jsonpath='{.status.rsyncTLS.address}')
+          key=$(kubectl get replicationdestination copy -o jsonpath='{.status.rsyncTLS.keySecret}')
+          test -n "$addr"
+          kubectl apply -f - <<YAML
+          apiVersion: volsync.backube/v1alpha1
+          kind: ReplicationSource
+          metadata: { name: data }
+          spec:
+            sourcePVC: data
+            trigger: { manual: once }
+            rsyncTLS:
+              keySecret: $key
+              address: $addr
+              copyMethod: Snapshot
+              volumeSnapshotClassName: qw-nfs
+              moverSecurityContext: $MSC
+          YAML
+          kubectl wait --for=jsonpath='{.status.lastManualSync}'=once replicationsource/data --timeout=600s
+          kubectl wait --for=jsonpath='{.status.lastManualSync}'=once replicationdestination/copy --timeout=300s
+          echo "  rsync-tls sync completed: source snapshotted data and pushed it, destination received it"
+          pod reader copy 'cat /data/proof /data/nested/f'
+          test "$(kubectl logs reader)" = "qw-volsync-proof
+          n"
+          echo "install gate OK: VolSync replicated claim data into claim copy through a CSI snapshot with the rsync-tls mover, read back from a nonroot pod"
+
+      - name: Why the install gate failed
+        if: failure()
+        run: |
+          kubectl get pods,pvc,volumesnapshot -A -o wide || true
+          kubectl get replicationsource,replicationdestination -o yaml | grep -A20 '^  status:' || true
+          kubectl -n volsync-system logs deploy/volsync-volsync --tail=200 || true
+          for p in $(kubectl get pods -o name | grep volsync); do echo "== $p"; kubectl logs "$p" --tail=40 || true; done
+          kubectl get events -A --sort-by=.lastTimestamp | tail -40 || true
+
+      # A push that edits this workflow re-runs the whole release, including for a
+      # chart whose version is already published (one bulk edit once fired 161
+      # releases). The gate above still runs, which is what a workflow edit needs;
+      # an existing version is never re-pushed, re-signed or overwritten. Manual
+      # dispatch always publishes: that is an explicit operator decision.
+      - name: Skip a version that is already published
+        id: published
+        run: |
+          name="$(awk '/^name:/{print $2; exit}' "${CHART_DIR}/Chart.yaml")"
+          ver="$(awk '/^version:/{print $2; exit}' "${CHART_DIR}/Chart.yaml")"
+          if [ "${{ github.event_name }}" = push ] && helm show chart "${OCI_REPO}/${name}" --version "${ver}" >/dev/null 2>&1; then
+            echo "::notice::${name} ${ver} is already on GHCR; gate ran, nothing re-published. Bump the chart version to release."
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Package and push (OCI)
+        if: steps.published.outputs.skip != 'true'
+        id: push
+        run: |
+          set -o pipefail
+          echo "${{ secrets.GITHUB_TOKEN }}" | helm registry login ghcr.io -u "${{ github.actor }}" --password-stdin
+          helm package "${CHART_DIR}" -d ./dist
+          helm push ./dist/volsync-*.tgz "${OCI_REPO}" 2>&1 | tee push.txt
+          digest="$(awk '/Digest:/ {print $2}' push.txt)"
+          test -n "$digest"
+          echo "digest=${digest}" >> "$GITHUB_OUTPUT"
+
+      - name: Sign chart (cosign keyless)
+        if: steps.published.outputs.skip != 'true'
+        env:
+          COSIGN_YES: "true"
+        run: |
+          cosign sign "ghcr.io/quenchworks/charts/volsync@${{ steps.push.outputs.digest }}"
+
+      - name: Set up oras
+        if: steps.published.outputs.skip != 'true'
+        uses: oras-project/setup-oras@5e2f2482b30b0cb3e14e67f89a80c88c659a7c63 # v2.0.3
+
+      - name: Publish ArtifactHub metadata (verified publisher)
+        if: steps.published.outputs.skip != 'true'
+        run: |
+          if grep -qE '^repositoryID:[[:space:]]*REPLACE_WITH' "${CHART_DIR}/artifacthub-repo.yml"; then
+            echo "::warning::artifacthub-repo.yml has a placeholder repositoryID; skipping metadata push."
+            exit 0
+          fi
+          echo "${{ secrets.GITHUB_TOKEN }}" | oras login ghcr.io -u "${{ github.actor }}" --password-stdin
+          cd "${CHART_DIR}"
+          oras push ghcr.io/quenchworks/charts/volsync:artifacthub.io \
+            --config /dev/null:application/vnd.cncf.artifacthub.config.v1+yaml \
+            "artifacthub-repo.yml:application/vnd.cncf.artifacthub.repository-metadata.layer.v1.yaml"
