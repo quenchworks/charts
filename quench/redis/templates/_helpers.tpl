@@ -145,6 +145,11 @@ keeps its role and a restarted old primary rejoins as a replica.
     {{- if $.Values.auth.enabled }}
     - "--requirepass"
     - "$(REDIS_PASSWORD)"
+    {{- else }}
+    # with no password the server refuses every non-loopback client unless protected mode is off;
+    # the NetworkPolicy is the access control then
+    - "--protected-mode"
+    - "no"
     {{- end }}
     {{- if and .replicaof (not $ha) }}
     - "--replicaof"
