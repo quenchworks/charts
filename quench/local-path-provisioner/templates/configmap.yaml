@@ -1,0 +1,40 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "quench-common.fullname" . }}-config
+  labels:
+    {{- include "quench-common.labels" . | nindent 4 }}
+data:
+  config.json: |-
+    {{- dict "nodePathMap" .Values.nodePathMap | toPrettyJson | nindent 4 }}
+  # The helper pod runs these on the node with the volume's directory in VOL_DIR.
+  setup: |-
+    #!/bin/sh
+    set -eu
+    mkdir -m 0777 -p "$VOL_DIR"
+  teardown: |-
+    #!/bin/sh
+    set -eu
+    rm -rf "$VOL_DIR"
+  # Root at the container level only: the directory sits under a root-owned host path, and the
+  # provisioner refuses a template with a pod-level runAsUser of 0.
+  helperPod.yaml: |-
+    apiVersion: v1
+    kind: Pod
+    metadata:
+      name: helper-pod
+    spec:
+      priorityClassName: system-node-critical
+      tolerations:
+        - key: node.kubernetes.io/disk-pressure
+          operator: Exists
+          effect: NoSchedule
+      containers:
+        - name: helper-pod
+          image: "{{ .Values.helperImage.repository }}@{{ .Values.helperImage.digest }}"
+          imagePullPolicy: {{ .Values.helperImage.pullPolicy }}
+          securityContext:
+            runAsUser: 0
+            runAsNonRoot: false
+            allowPrivilegeEscalation: false
+            seccompProfile: { type: RuntimeDefault }

@@ -1,0 +1,56 @@
+# The digest below is the contract with the image factory. CI rewrites it from the image-published
+# dispatch after every green image build. Never a tag.
+image:
+  repository: ghcr.io/quenchworks/images/local-path-provisioner
+  digest: "sha256:7878170b889c6ae152f49b2bd0ea869b44dc878bd785756d85cd483e1eb9e902"
+  pullPolicy: IfNotPresent
+
+# Runs the setup and teardown scripts on the node, as root at the container level, to create and
+# remove each volume's directory.
+helperImage:
+  repository: ghcr.io/quenchworks/images/busybox
+  digest: "sha256:5c357f5a8445ac363c19e994059a1bc2b5a3c060ca3a37eda53a95ffd9eb295b"
+  pullPolicy: IfNotPresent
+
+nameOverride: ""
+
+# The name PVs record as their provisioner. Keep upstream's so volumes made by an upstream install
+# stay managed after a switch; change it to run next to another local-path install, such as kind's.
+provisionerName: rancher.io/local-path
+
+# Where volumes live on each node. DEFAULT_PATH_FOR_NON_LISTED_NODES covers every node not named;
+# a node listed with an empty paths list gets no volumes.
+nodePathMap:
+  - node: DEFAULT_PATH_FOR_NON_LISTED_NODES
+    paths: ["/opt/local-path-provisioner"]
+
+storageClass:
+  create: true
+  name: local-path
+  defaultClass: false
+  reclaimPolicy: Delete
+  # The PV is made only once a pod using the claim is scheduled, so it lands on that pod's node.
+  volumeBindingMode: WaitForFirstConsumer
+  # Directory under the node path, e.g. "{{ .PVC.Namespace }}/{{ .PVC.Name }}/". The provisioner refuses a
+  # pattern whose rendered path does not start with <namespace>/<pvc>/. Empty keeps upstream's
+  # <pv>_<namespace>_<pvc>.
+  pathPattern: ""
+
+extraArgs: []
+extraEnvVars: []
+
+resources:
+  requests: { cpu: 10m, memory: 32Mi }
+  limits: { cpu: 200m, memory: 128Mi }
+
+# --- Common production knobs, wired through quench-common (all optional) ---
+podLabels: {}
+nodeSelector: {}
+affinity: {}
+tolerations: []
+topologySpreadConstraints: []
+priorityClassName: ""
+schedulerName: ""
+terminationGracePeriodSeconds: 10
+podSecurityContext: {}
+containerSecurityContext: {}
