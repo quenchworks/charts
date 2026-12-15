@@ -41,3 +41,6 @@ patch the ConfigMap and restart `kueue-controller-manager`.
   that fails with a webhook error.
 - Helm installs the CRDs on first install and never upgrades or deletes them.
   Apply the new `crds/crds.yaml` yourself before upgrading across Kueue releases.
+- Kueue 0.21 serves only `v1beta2`; `v1beta1` is gone. Move every object to
+  `v1beta2` and drop `v1beta1` from each CRD's `status.storedVersions` before
+  applying the 0.21 CRDs, or the API server rejects them.
