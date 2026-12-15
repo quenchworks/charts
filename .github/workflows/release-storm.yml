@@ -51,11 +51,12 @@ jobs:
           # Nimbus elects itself leader and the supervisor registers through ZooKeeper;
           # the UI reads both from Nimbus, so its REST API proves the whole cluster.
           ok=""
+          want="$(awk '/^appVersion:/ {gsub(/"/, "", $2); print $2}' "${CHART_DIR}/Chart.yaml")"
           for _ in $(seq 1 60); do
             sum="$(curl -s --max-time 5 http://127.0.0.1:8080/api/v1/cluster/summary || true)"
             nim="$(curl -s --max-time 5 http://127.0.0.1:8080/api/v1/nimbus/summary || true)"
             sup="$(curl -s --max-time 5 http://127.0.0.1:8080/api/v1/supervisor/summary || true)"
-            if grep -q '"stormVersion":"3.1.0"' <<<"$sum" && grep -q '"Leader"' <<<"$nim" \
+            if grep -q '"stormVersion":"'"$want"'"' <<<"$sum" && grep -q '"Leader"' <<<"$nim" \
                && grep -q '"slotsTotal"' <<<"$sup"; then ok=1; break; fi
             sleep 5
           done
@@ -74,9 +75,9 @@ jobs:
           pf=$!; sleep 5
           for _ in $(seq 1 40); do
             sum="$(curl -s --max-time 5 --cacert /tmp/ca.crt https://localhost:8443/api/v1/cluster/summary || true)"
-            grep -q '"stormVersion":"3.1.0"' <<<"$sum" && break; sleep 3
+            grep -q '"stormVersion":"'"$want"'"' <<<"$sum" && break; sleep 3
           done
-          grep -q '"stormVersion":"3.1.0"' <<<"$sum"
+          grep -q '"stormVersion":"'"$want"'"' <<<"$sum"
           test "$(curl -s -m 10 -o /dev/null -w '%{http_code}' http://127.0.0.1:8443/api/v1/cluster/summary || true)" != 200
 
       # A failed install gate otherwise reports only "Progress deadline exceeded",
