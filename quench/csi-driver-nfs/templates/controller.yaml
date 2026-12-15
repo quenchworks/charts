@@ -1,0 +1,123 @@
+{{- $c := .Values.controller -}}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "quench-common.fullname" . }}-controller
+  labels:
+    {{- include "quench-common.labels" . | nindent 4 }}
+    app.kubernetes.io/component: controller
+spec:
+  replicas: {{ $c.replicas }}
+  strategy:
+    type: RollingUpdate
+    rollingUpdate: { maxSurge: 0, maxUnavailable: 1 }
+  selector:
+    matchLabels:
+      {{- include "quench-common.selectorLabels" . | nindent 6 }}
+      app.kubernetes.io/component: controller
+  template:
+    metadata:
+      annotations:
+        kubectl.kubernetes.io/default-container: nfs
+        {{- with .Values.podAnnotations }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      labels:
+        {{- include "quench-common.selectorLabels" . | nindent 8 }}
+        {{- include "quench-common.podLabels" . | nindent 8 }}
+        app.kubernetes.io/component: controller
+    spec:
+      serviceAccountName: {{ include "quench-common.fullname" . }}-controller
+      automountServiceAccountToken: true
+      hostNetwork: {{ $c.hostNetwork }}
+      dnsPolicy: {{ ternary "ClusterFirstWithHostNet" "ClusterFirst" $c.hostNetwork }}
+      securityContext:
+        seccompProfile: { type: RuntimeDefault }
+      {{- with $c.priorityClassName }}
+      priorityClassName: {{ . }}
+      {{- end }}
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: csi-provisioner
+          image: "{{ .Values.provisioner.repository }}@{{ .Values.provisioner.digest }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          args:
+            - -v=2
+            - --csi-address=/csi/csi.sock
+            - --leader-election
+            - --leader-election-namespace=$(POD_NAMESPACE)
+            - --extra-create-metadata=true
+            - --timeout=1200s
+            - --retry-interval-max=30m
+          env:
+            - name: POD_NAMESPACE
+              valueFrom: { fieldRef: { fieldPath: metadata.namespace } }
+          volumeMounts:
+            - { name: socket-dir, mountPath: /csi }
+          securityContext: &sidecar
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+          resources:
+            {{- toYaml .Values.sidecarResources | nindent 12 }}
+        - name: csi-resizer
+          image: "{{ .Values.resizer.repository }}@{{ .Values.resizer.digest }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          args:
+            - -v=2
+            - --csi-address=/csi/csi.sock
+            - --leader-election
+            - --leader-election-namespace=$(POD_NAMESPACE)
+            - --handle-volume-inuse-error=false
+          env:
+            - name: POD_NAMESPACE
+              valueFrom: { fieldRef: { fieldPath: metadata.namespace } }
+          volumeMounts:
+            - { name: socket-dir, mountPath: /csi }
+          securityContext: *sidecar
+          resources:
+            {{- toYaml .Values.sidecarResources | nindent 12 }}
+        {{- if .Values.snapshotter.enabled }}
+        - name: csi-snapshotter
+          image: "{{ .Values.snapshotter.repository }}@{{ .Values.snapshotter.digest }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          args:
+            - --v=2
+            - --csi-address=/csi/csi.sock
+            - --leader-election
+            - --leader-election-namespace=$(POD_NAMESPACE)
+            - --timeout=1200s
+            - --retry-interval-max=30m
+          env:
+            - name: POD_NAMESPACE
+              valueFrom: { fieldRef: { fieldPath: metadata.namespace } }
+          volumeMounts:
+            - { name: socket-dir, mountPath: /csi }
+          securityContext: *sidecar
+          resources:
+            {{- toYaml .Values.sidecarResources | nindent 12 }}
+        {{- end }}
+        {{- include "csi-driver-nfs.plugin" (dict "Values" .Values "port" $c.livenessPort "resources" $c.resources) | nindent 8 }}
+      volumes:
+        - name: socket-dir
+          emptyDir: {}
+        - name: pods-mount-dir
+          hostPath: { path: {{ trimSuffix "/" .Values.kubeletDir }}/pods, type: Directory }
+        # --working-mount-dir: the controller mounts the export here to create and delete subdirectories.
+        - name: tmp
+          emptyDir: {}
+      {{- with $c.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with $c.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with $c.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}

@@ -1,0 +1,196 @@
+name: release-csi-driver-nfs
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "quench/csi-driver-nfs/**"
+      - ".github/workflows/release-csi-driver-nfs.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write        # push the OCI chart to GHCR
+  id-token: write
+
+env:
+  CHART_DIR: quench/csi-driver-nfs
+  OCI_REPO: oci://ghcr.io/quenchworks/charts
+
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: azure/setup-helm@9bc31f4ebc9c6b171d7bfbaa5d006ae7abdb4310 # v5.0.1
+      - uses: helm/kind-action@1544676c07bb3570fcb70166beaa07c4528fd4aa # v1.15.1
+      - uses: sigstore/cosign-installer@7e8b541eb2e61bf99390e1afd4be13a184e9ebc5 # v3.10.1
+
+      # cosign signs by pushing to GHCR and reads ~/.docker/config.json for creds.
+      # docker/login-action writes there (helm/oras logins do not).
+      - name: Log in to GHCR (for cosign)
+        uses: docker/login-action@81c6f93d4bc991e510b342a00b419b3bb4efc5c6 # v4.7.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Lint and template
+        run: |
+          helm dependency build "${CHART_DIR}"
+          helm lint "${CHART_DIR}" -f "${CHART_DIR}/ci/default-values.yaml"
+          helm template "${CHART_DIR}" -f "${CHART_DIR}/ci/default-values.yaml" >/dev/null
+
+      - name: Install gate (kind)
+        run: |
+          set -euo pipefail
+          BB=ghcr.io/quenchworks/images/busybox@sha256:5c357f5a8445ac363c19e994059a1bc2b5a3c060ca3a37eda53a95ffd9eb295b
+          kubectl create namespace nfs-gate
+          # Kubernetes' own e2e NFS server: exports /exports as the NFSv4 root, world-writable (-G 777).
+          kubectl -n nfs-gate apply -f - <<'YAML'
+          apiVersion: v1
+          kind: Pod
+          metadata: { name: nfs-server, labels: { app: nfs-server } }
+          spec:
+            containers:
+              - name: nfs
+                image: registry.k8s.io/e2e-test-images/volume/nfs:1.5
+                args: ["-G", "777", "/exports"]
+                securityContext: { privileged: true }
+                ports: [{ containerPort: 2049, name: nfs }]
+                volumeMounts: [{ name: exports, mountPath: /exports }]
+            volumes: [{ name: exports, emptyDir: {} }]
+          ---
+          apiVersion: v1
+          kind: Service
+          metadata: { name: nfs-server }
+          spec:
+            selector: { app: nfs-server }
+            ports: [{ name: nfs, port: 2049 }]
+          YAML
+          kubectl -n nfs-gate wait --for=condition=Ready pod/nfs-server --timeout=180s
+          # The image's start script asks nfsd for NFSv2, which current kernels lack; nfsd then starts no threads
+          # though the script says "NFS started". Start them with the versions the kernel has.
+          for i in $(seq 30); do kubectl -n nfs-gate exec nfs-server -- cat /proc/fs/nfsd/versions >/dev/null 2>&1 && break; sleep 2; done
+          [ "$(kubectl -n nfs-gate exec nfs-server -- cat /proc/fs/nfsd/threads)" != 0 ] || kubectl -n nfs-gate exec nfs-server -- rpc.nfsd 8
+          test "$(kubectl -n nfs-gate exec nfs-server -- cat /proc/fs/nfsd/threads)" -gt 0
+          helm install nfs "$CHART_DIR" -n csi-nfs --create-namespace -f "$CHART_DIR/ci/default-values.yaml" --wait --timeout 5m
+          kubectl -n csi-nfs rollout status deploy/nfs-csi-driver-nfs-controller --timeout=120s
+          kubectl -n csi-nfs rollout status ds/nfs-csi-driver-nfs-node --timeout=120s
+          kubectl get csidriver nfs.gate.quench-works.com
+          kubectl apply -f - <<YAML
+          apiVersion: v1
+          kind: PersistentVolumeClaim
+          metadata: { name: data }
+          spec:
+            storageClassName: qw-nfs
+            accessModes: [ReadWriteMany]
+            resources: { requests: { storage: 1Gi } }
+          YAML
+          kubectl wait --for=jsonpath='{.status.phase}'=Bound pvc/data --timeout=120s
+          pod() {
+          kubectl apply -f - <<YAML
+          apiVersion: v1
+          kind: Pod
+          metadata: { name: $1 }
+          spec:
+            restartPolicy: Never
+            securityContext: { runAsUser: 1001, runAsGroup: 1001, runAsNonRoot: true, seccompProfile: { type: RuntimeDefault } }
+            containers:
+              - name: c
+                image: $BB
+                command: ["sh", "-c", "$2"]
+                securityContext: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
+                volumeMounts: [{ name: d, mountPath: /data }]
+            volumes: [{ name: d, persistentVolumeClaim: { claimName: data } }]
+          YAML
+          kubectl wait --for=jsonpath='{.status.phase}'=Succeeded pod/$1 --timeout=180s
+          }
+          pod writer 'echo qw-nfs-proof > /data/proof && mkdir -p /data/nested && echo n > /data/nested/f'
+          # A second pod reads what the first wrote: the claim is shared storage, not a node-local copy.
+          pod reader 'cat /data/proof'
+          test "$(kubectl logs reader)" = qw-nfs-proof
+          got=$(kubectl -n nfs-gate exec nfs-server -- cat /exports/default/data/proof)
+          test "$got" = qw-nfs-proof
+          echo "  pvc default/data is /exports/default/data on the server; written by one pod, read by another"
+          kubectl patch pvc data --type merge -p '{"spec":{"resources":{"requests":{"storage":"2Gi"}}}}'
+          kubectl wait --for=jsonpath='{.status.capacity.storage}'=2Gi pvc/data --timeout=120s
+          echo "  claim expanded to 2Gi"
+          pv=$(kubectl get pvc data -o jsonpath='{.spec.volumeName}')
+          kubectl delete pod writer reader
+          kubectl delete pvc data
+          kubectl wait --for=delete pv/$pv --timeout=120s
+          for i in $(seq 30); do kubectl -n nfs-gate exec nfs-server -- test -e /exports/default/data || break; sleep 2; done
+          ! kubectl -n nfs-gate exec nfs-server -- test -e /exports/default/data
+          echo "install gate OK: NFS claim bound, RWX write and read from two nonroot pods, expansion, delete removed the subdirectory and the PV"
+
+      # A failed install gate otherwise reports only "Progress deadline exceeded",
+      # which says a pod never became ready and nothing about why: helm --wait
+      # aborts before the smoke checks, so no logs are kept. Per container, not
+      # --all-containers, because a chatty sidecar spends the whole tail; and a
+      # large tail, because a crash floods the log with every open request failing
+      # at once and buries the error that triggered it.
+      - name: Why the install gate failed
+        if: failure()
+        run: |
+          kubectl get pods -A -o wide || true
+          kubectl get pvc,pv -A || true
+          kubectl -n nfs-gate logs nfs-server --tail=100 || true
+          kubectl -n nfs-gate exec nfs-server -- cat /proc/fs/nfsd/threads || true
+          kubectl -n csi-nfs logs deploy/nfs-csi-driver-nfs-controller -c nfs --tail=200 || true
+          kubectl -n csi-nfs logs deploy/nfs-csi-driver-nfs-controller -c csi-provisioner --tail=100 || true
+          kubectl -n csi-nfs logs ds/nfs-csi-driver-nfs-node -c nfs --tail=200 || true
+          kubectl get events -A --sort-by=.lastTimestamp | tail -40 || true
+
+      # A push that edits this workflow re-runs the whole release, including for a
+      # chart whose version is already published (one bulk edit once fired 161
+      # releases). The gate above still runs, which is what a workflow edit needs;
+      # an existing version is never re-pushed, re-signed or overwritten. Manual
+      # dispatch always publishes: that is an explicit operator decision.
+      - name: Skip a version that is already published
+        id: published
+        run: |
+          name="$(awk '/^name:/{print $2; exit}' "${CHART_DIR}/Chart.yaml")"
+          ver="$(awk '/^version:/{print $2; exit}' "${CHART_DIR}/Chart.yaml")"
+          if [ "${{ github.event_name }}" = push ] && helm show chart "${OCI_REPO}/${name}" --version "${ver}" >/dev/null 2>&1; then
+            echo "::notice::${name} ${ver} is already on GHCR; gate ran, nothing re-published. Bump the chart version to release."
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Package and push (OCI)
+        if: steps.published.outputs.skip != 'true'
+        id: push
+        run: |
+          set -o pipefail
+          echo "${{ secrets.GITHUB_TOKEN }}" | helm registry login ghcr.io -u "${{ github.actor }}" --password-stdin
+          helm package "${CHART_DIR}" -d ./dist
+          helm push ./dist/csi-driver-nfs-*.tgz "${OCI_REPO}" 2>&1 | tee push.txt
+          digest="$(awk '/Digest:/ {print $2}' push.txt)"
+          test -n "$digest"
+          echo "digest=${digest}" >> "$GITHUB_OUTPUT"
+
+      - name: Sign chart (cosign keyless)
+        if: steps.published.outputs.skip != 'true'
+        env:
+          COSIGN_YES: "true"
+        run: |
+          cosign sign "ghcr.io/quenchworks/charts/csi-driver-nfs@${{ steps.push.outputs.digest }}"
+
+      - name: Set up oras
+        if: steps.published.outputs.skip != 'true'
+        uses: oras-project/setup-oras@5e2f2482b30b0cb3e14e67f89a80c88c659a7c63 # v2.0.3
+
+      - name: Publish ArtifactHub metadata (verified publisher)
+        if: steps.published.outputs.skip != 'true'
+        run: |
+          if grep -qE '^repositoryID:[[:space:]]*REPLACE_WITH' "${CHART_DIR}/artifacthub-repo.yml"; then
+            echo "::warning::artifacthub-repo.yml has a placeholder repositoryID; skipping metadata push."
+            exit 0
+          fi
+          echo "${{ secrets.GITHUB_TOKEN }}" | oras login ghcr.io -u "${{ github.actor }}" --password-stdin
+          cd "${CHART_DIR}"
+          oras push ghcr.io/quenchworks/charts/csi-driver-nfs:artifacthub.io \
+            --config /dev/null:application/vnd.cncf.artifacthub.config.v1+yaml \
+            "artifacthub-repo.yml:application/vnd.cncf.artifacthub.repository-metadata.layer.v1.yaml"

@@ -1,0 +1,96 @@
+# csi-driver-nfs, pinned by digest. One image runs the controller (it mounts the export to create and
+# delete each volume's subdirectory) and the node plugin (it mounts volumes into pods). Both run
+# privileged as root, like upstream's manifests: NFS mounts and Bidirectional mount propagation need it.
+image:
+  repository: ghcr.io/quenchworks/images/csi-driver-nfs
+  digest: "sha256:9e6a5c0ab02b77f822ff536dfa0162e292ef7266c309f1d8cb87569236fa800c"
+  pullPolicy: IfNotPresent
+
+# CSI sidecars from the catalog.
+provisioner:
+  repository: ghcr.io/quenchworks/images/csi-provisioner
+  digest: "sha256:75ac9265478025c11a4124d96e6af4528384c3f7320cfbb08c9328cf6b21d709"
+resizer:
+  repository: ghcr.io/quenchworks/images/csi-resizer
+  digest: "sha256:6a636c85b1e81f5ba70151ba65c239dfa56ebaff1b96cd97f104b788fcea5c3d"
+snapshotter:
+  # Needs the VolumeSnapshot CRDs and a snapshot controller in the cluster; this chart installs neither.
+  enabled: false
+  repository: ghcr.io/quenchworks/images/csi-snapshotter
+  digest: "sha256:e1f6906ee72110c324a0fbb1922dd32f628ef5cbe2e43f9778fee6ac8ad4f2fb"
+registrar:
+  repository: ghcr.io/quenchworks/images/csi-node-driver-registrar
+  digest: "sha256:8c82b77b5823648744e63c4b35a5a017e1a311c926b8d706ede57b759b21b4d9"
+livenessProbe:
+  repository: ghcr.io/quenchworks/images/csi-livenessprobe
+  digest: "sha256:5c27415f35c6ca64653ed670c096a322ab25a4ce5d5d87dcdbc7d4615316915b"
+
+nameOverride: ""
+fullnameOverride: ""
+imagePullSecrets: []
+
+# The CSIDriver name StorageClasses point at. Two installs in one cluster need different names.
+driverName: nfs.csi.k8s.io
+# The kubelet's root directory; change it for distributions that move it (k0s, microk8s).
+kubeletDir: /var/lib/kubelet
+# Mode of each new volume directory, octal ("0777" lets any uid write); "0" leaves it to the umask, root-owned
+# 0755, which a nonroot pod cannot write.
+mountPermissions: "0"
+# What DeleteVolume does with the subdirectory when the StorageClass does not say: delete, retain or archive.
+defaultOnDeletePolicy: ""
+logLevel: 2
+extraArgs: []
+
+controller:
+  replicas: 1
+  # The controller mounts the export itself; on the host network it reaches servers the nodes reach.
+  hostNetwork: true
+  livenessPort: 29652
+  resources:
+    requests: { cpu: 10m, memory: 20Mi }
+    limits: { memory: 200Mi }
+  nodeSelector:
+    kubernetes.io/os: linux
+  tolerations:
+    - { key: node-role.kubernetes.io/control-plane, operator: Exists, effect: NoSchedule }
+    - { key: CriticalAddonsOnly, operator: Exists, effect: NoSchedule }
+  affinity: {}
+  priorityClassName: system-cluster-critical
+
+node:
+  # Mounts made on the host network survive a node plugin restart.
+  hostNetwork: true
+  livenessPort: 29653
+  resources:
+    requests: { cpu: 10m, memory: 20Mi }
+    limits: { memory: 300Mi }
+  nodeSelector:
+    kubernetes.io/os: linux
+  # A node plugin belongs on every node, tainted or not.
+  tolerations:
+    - operator: Exists
+  affinity: {}
+  priorityClassName: system-node-critical
+
+sidecarResources:
+  requests: { cpu: 10m, memory: 20Mi }
+  limits: { memory: 100Mi }
+
+podAnnotations: {}
+podLabels: {}
+
+# A StorageClass for one export. Each claim gets a subdirectory of share on server.
+storageClass:
+  create: false
+  name: nfs-csi
+  defaultClass: false
+  server: ""
+  share: ""
+  # Subdirectory template under share, e.g. "${pvc.metadata.namespace}/${pvc.metadata.name}". Empty: the PV name.
+  subDir: ""
+  onDelete: ""
+  reclaimPolicy: Delete
+  volumeBindingMode: Immediate
+  allowVolumeExpansion: true
+  mountOptions:
+    - nfsvers=4.1
