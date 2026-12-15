@@ -1,8 +1,9 @@
 {{- if .Values.verifyImages.enabled }}
 {{- $v := .Values.verifyImages }}
-{{- $allowed := join " | " $v.allowedImages }}
+{{- $prefixes := list }}
+{{- range $v.allowedImages }}{{ $prefixes = append $prefixes (trimSuffix "*" .) }}{{ end }}
 # Kyverno's webhook rejects policy writes until it serves, which is after Helm
-# applies the release, so a post-install Job applies the policy once it answers.
+# applies the release, so a post-install Job applies the policies once it answers.
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -11,56 +12,80 @@ metadata:
     {{- include "quench-common.labels" . | nindent 4 }}
 data:
   policy.yaml: |
-    apiVersion: kyverno.io/v1
-    kind: ClusterPolicy
+    apiVersion: policies.kyverno.io/v1
+    kind: ValidatingPolicy
+    metadata:
+      name: quench-allowed-registries
+      annotations:
+        policies.kyverno.io/title: Allowed registries only
+        policies.kyverno.io/description: >-
+          In namespaces labelled {{ $v.namespaceLabel }}=true, Pods may only run
+          images from the allowed registries.
+    spec:
+      validationActions: [Deny]
+      evaluation:
+        background: { enabled: false }
+      matchConstraints:
+        namespaceSelector:
+          matchLabels: { {{ $v.namespaceLabel | quote }}: "true" }
+        resourceRules:
+          - apiGroups: [""]
+            apiVersions: [v1]
+            operations: [CREATE, UPDATE]
+            resources: [pods]
+      variables:
+        - name: allowed
+          expression: {{ toJson $prefixes | quote }}
+        - name: images
+          expression: >-
+            object.spec.containers.map(c, c.image) +
+            (has(object.spec.initContainers) ? object.spec.initContainers.map(c, c.image) : [])
+      validations:
+        - expression: "variables.images.all(i, variables.allowed.exists(p, i.startsWith(p)))"
+          message: "Only images from {{ join ", " $v.allowedImages }} may run in this namespace."
+    ---
+    apiVersion: policies.kyverno.io/v1
+    kind: ImageValidatingPolicy
     metadata:
       name: quench-signed-images
       annotations:
         policies.kyverno.io/title: Signed QuenchWorks images only
         policies.kyverno.io/description: >-
-          In namespaces labelled {{ $v.namespaceLabel }}=true, Pods may only run
-          images from the allowed registries, and QuenchWorks images must carry a
-          cosign signature from a QuenchWorks build workflow.
+          In namespaces labelled {{ $v.namespaceLabel }}=true, QuenchWorks images
+          must carry a cosign signature from a QuenchWorks build workflow; they
+          are pinned to the digest that was verified.
     spec:
-      background: false
-      webhookTimeoutSeconds: {{ $v.webhookTimeoutSeconds }}
-      rules:
-        - name: allowed-registries
-          match:
-            any:
-              - resources:
-                  kinds: [Pod]
-                  namespaceSelector:
-                    matchLabels: { {{ $v.namespaceLabel | quote }}: "true" }
-          validate:
-            failureAction: Enforce
-            message: "Only images from {{ join ", " $v.allowedImages }} may run in this namespace."
-            pattern:
-              spec:
-                =(initContainers):
-                  - image: {{ $allowed | quote }}
-                containers:
-                  - image: {{ $allowed | quote }}
-        - name: signed-by-quenchworks
-          match:
-            any:
-              - resources:
-                  kinds: [Pod]
-                  namespaceSelector:
-                    matchLabels: { {{ $v.namespaceLabel | quote }}: "true" }
-          verifyImages:
-            - imageReferences: ["ghcr.io/quenchworks/images/*"]
-              failureAction: Enforce
-              mutateDigest: true
-              verifyDigest: true
-              required: true
-              attestors:
-                - entries:
-                    - keyless:
-                        subjectRegExp: {{ $v.subjectRegExp | quote }}
-                        issuer: {{ $v.issuer | quote }}
-                        rekor:
-                          url: {{ $v.rekorUrl | quote }}
+      validationActions: [Deny]
+      webhookConfiguration:
+        timeoutSeconds: {{ $v.webhookTimeoutSeconds }}
+      evaluation:
+        background: { enabled: false }
+      matchConstraints:
+        namespaceSelector:
+          matchLabels: { {{ $v.namespaceLabel | quote }}: "true" }
+        resourceRules:
+          - apiGroups: [""]
+            apiVersions: [v1]
+            operations: [CREATE, UPDATE]
+            resources: [pods]
+      matchImageReferences:
+        - glob: "ghcr.io/quenchworks/images/*"
+      validationConfigurations:
+        mutateDigest: true
+        verifyDigest: true
+        required: true
+      attestors:
+        - name: quenchworks
+          cosign:
+            keyless:
+              identities:
+                - issuer: {{ $v.issuer | quote }}
+                  subjectRegExp: {{ $v.subjectRegExp | quote }}
+            ctlog:
+              url: {{ $v.rekorUrl | quote }}
+      validations:
+        - expression: "images.containers.map(i, verifyImageSignatures(i, [attestors.quenchworks])).all(n, n > 0)"
+          message: "QuenchWorks images must carry a cosign signature from a QuenchWorks build workflow."
 ---
 apiVersion: v1
 kind: ServiceAccount
@@ -76,8 +101,8 @@ metadata:
   labels:
     {{- include "quench-common.labels" . | nindent 4 }}
 rules:
-  - apiGroups: ["kyverno.io"]
-    resources: ["clusterpolicies"]
+  - apiGroups: ["policies.kyverno.io"]
+    resources: ["validatingpolicies", "imagevalidatingpolicies"]
     verbs: ["get", "list", "watch", "create", "patch"]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
@@ -125,7 +150,7 @@ spec:
               set -e
               # Kyverno's webhook refuses policy writes until it is serving
               until kubectl apply -f /policy/policy.yaml; do sleep 5; done
-              kubectl wait --for=condition=Ready clusterpolicy/quench-signed-images --timeout=300s
+              kubectl wait --for=jsonpath='{.status.conditionStatus.ready}'=true validatingpolicy/quench-allowed-registries imagevalidatingpolicy/quench-signed-images --timeout=300s
           env:
             - { name: HOME, value: /tmp }
           securityContext:

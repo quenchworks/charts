@@ -46,8 +46,9 @@ jobs:
           # the failure-diagnostics step below reads the current namespace
           kubectl config set-context --current --namespace=supply-chain
           helm install sc "${CHART_DIR}" -n supply-chain -f "${CHART_DIR}/ci/default-values.yaml" --wait --timeout 12m
-          kubectl wait --for=condition=Ready clusterpolicy/quench-signed-images --timeout=120s
-          echo "clusterpolicy quench-signed-images: Ready"
+          kubectl wait --for=jsonpath='{.status.conditionStatus.ready}'=true \
+            validatingpolicy/quench-allowed-registries imagevalidatingpolicy/quench-signed-images --timeout=120s
+          echo "policies quench-allowed-registries and quench-signed-images: ready"
           kubectl create namespace demo
           kubectl label namespace demo quench-works.com/verify-images=true
           # a signed QuenchWorks image, by tag: admitted and pinned to its digest
@@ -69,15 +70,16 @@ jobs:
             # items[0] of an empty list is an error; under set -e that ended the step
             r="$(kubectl -n demo get vulnerabilityreports -o jsonpath='{.items[0].report.summary}' 2>/dev/null || true)"
             [ -n "$r" ] && break
-            # every minute: where the scan stands, and why any scan container exited
+            # every minute: where the scan stands, and why any scan container exited; these lines only
+            # report, and kubectl logs fails while the scan pod is still initializing
             if [ $((i % 12)) = 0 ]; then
               echo "--- t=$((i*5))s"
-              kubectl get jobs,pods -l app.kubernetes.io/managed-by=trivy-operator -o wide 2>/dev/null | tail -n +1
+              kubectl get jobs,pods -l app.kubernetes.io/managed-by=trivy-operator -o wide 2>/dev/null | tail -n +1 || true
               for p in $(kubectl get pods -l app.kubernetes.io/managed-by=trivy-operator -o name 2>/dev/null); do
                 kubectl get "$p" -o jsonpath='{range .status.initContainerStatuses[*]}{"init "}{.name}{" "}{.state}{"\n"}{end}{range .status.containerStatuses[*]}{.name}{" "}{.state}{"\n"}{end}' 2>/dev/null
-                kubectl logs "$p" --all-containers --tail=15 2>/dev/null | sed 's/^/    /'
+                kubectl logs "$p" --all-containers --tail=15 2>/dev/null | sed 's/^/    /' || true
               done
-              kubectl get events --sort-by=.lastTimestamp 2>/dev/null | grep -iE "scan|trivy" | tail -5
+              kubectl get events --sort-by=.lastTimestamp 2>/dev/null | grep -iE "scan|trivy" | tail -5 || true
             fi
             sleep 5
           done
@@ -97,6 +99,7 @@ jobs:
         if: failure()
         run: |
           kubectl get pods -o wide || true
+          kubectl get validatingpolicies,imagevalidatingpolicies -o yaml 2>/dev/null | grep -A12 "^  status:" || true
           kubectl describe pods || true
           kubectl get events --sort-by=.lastTimestamp | tail -40 || true
           for p in $(kubectl get pods -o name); do
