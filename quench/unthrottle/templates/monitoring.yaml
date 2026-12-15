@@ -36,10 +36,22 @@ spec:
             summary: {{ `"{{ $labels.kind }} {{ $labels.namespace }}/{{ $labels.name }} container {{ $labels.container }} is throttled by its CPU limit"` }}
             description: {{ `"Throttled at or above its threshold over the operator's window; kubectl get throttlereports -n {{ $labels.namespace }} has the numbers. Remove limits.cpu and keep requests.cpu."` }}
         - alert: UnthrottleAgentMissing
-          expr: count(up{job="{{ include "quench-common.fullname" $ }}-agent"} == 1) < count(kube_node_info)
+          # against the nodes the DaemonSet should run on (kube-state-metrics), not every node; "or vector(0)" so no agent
+          # up at all still fires
+          expr: |
+            (count(up{job="{{ include "quench-common.fullname" $ }}-agent"} == 1) or vector(0))
+              < sum(kube_daemonset_status_desired_number_scheduled{namespace="{{ $.Release.Namespace }}", daemonset="{{ include "quench-common.fullname" $ }}-agent"})
           for: 15m
           labels:
             severity: {{ .severity }}
           annotations:
             summary: unthrottle agent is not up on every node
+        - alert: UnthrottleOperatorDown
+          # build_info is exported even with nothing to report, so its absence means the operator is not being scraped
+          expr: absent(unthrottle_build_info{component="operator"})
+          for: 15m
+          labels:
+            severity: {{ .severity }}
+          annotations:
+            summary: unthrottle operator is not reporting, so no ThrottleReports, alerts or remediation
 {{- end }}{{ end }}
