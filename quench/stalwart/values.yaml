@@ -1,0 +1,105 @@
+# The digest below is the contract with the image factory. CI rewrites it from
+# the image-published dispatch after every green image build. It is never a tag.
+image:
+  repository: ghcr.io/quenchworks/images/stalwart
+  digest: "sha256:3b20f10122378beacfddd578cc5c5fe03d440e135efa4173929d92c2f72f698e"
+  pullPolicy: IfNotPresent
+
+nameOverride: ""
+
+persistence:
+  # /var/lib/stalwart: the RocksDB datastore (settings, accounts, mail, search index, queues)
+  enabled: true
+  existingClaim: ""
+  accessModes: [ReadWriteOnce]
+  size: 10Gi
+  storageClass: ""
+  annotations: {}
+
+# Written to /etc/stalwart/config.json. Only the datastore is configured here; every other setting lives in
+# the datastore and is edited in the web UI. PostgreSQL, MySQL and the other stores are documented upstream.
+datastore:
+  "@type": RocksDb
+  path: /var/lib/stalwart
+
+# The server's hostname (STALWART_HOSTNAME): used in the SMTP greeting and the generated URLs. Empty keeps the
+# pod hostname; set the mail host (mail.example.com) for real mail.
+hostname: ""
+
+# Stalwart's recovery administrator, user "admin": full access and no two-factor authentication. Use it to log
+# in the first time, create your own administrator, then set enabled=false. Left empty, a random password is
+# generated into the Secret and kept across upgrades:
+#   kubectl get secret <release>-stalwart -o jsonpath='{.data.password}' | base64 -d
+auth:
+  enabled: true
+  password: ""
+  existingSecret: ""
+  existingSecretPasswordKey: password
+
+resources:
+  requests: { cpu: 100m, memory: 256Mi }
+  limits: { cpu: "2", memory: 2Gi }
+
+service:
+  # LoadBalancer to take mail from the internet; the listeners are the ones Stalwart creates on first start
+  type: ClusterIP
+  ports:
+    smtp: 25
+    submissions: 465
+    imaps: 993
+    pop3s: 995
+    sieve: 4190
+    https: 443
+    http: 8080
+  annotations: {}
+  externalTrafficPolicy: ""
+
+# The web UI (/admin), JMAP and the CalDAV, CardDAV and WebDAV endpoints over plain HTTP; terminate TLS here.
+ingress:
+  enabled: false
+  className: ""
+  annotations: {}
+  servicePort: null
+  # e.g. [{host: mail.example.com, paths: [{path: /, pathType: Prefix}]}]
+  hosts: []
+  # e.g. [{hosts: [mail.example.com], secretName: stalwart-tls}]
+  tls: []
+
+# --- Common production knobs, wired through quench-common (all optional) ---
+podLabels: {}
+podAnnotations: {}
+nodeSelector: {}
+affinity: {}
+tolerations: []
+topologySpreadConstraints: []
+priorityClassName: ""
+schedulerName: ""
+terminationGracePeriodSeconds: 30
+extraEnvVars: []
+extraEnvVarsCM: ""
+extraEnvVarsSecret: ""
+extraVolumes: []
+extraVolumeMounts: []
+initContainers: []
+sidecars: []
+lifecycleHooks: {}
+podSecurityContext: {}
+containerSecurityContext: {}
+livenessProbe: {}
+readinessProbe: {}
+customLivenessProbe: {}
+customReadinessProbe: {}
+customStartupProbe: {}
+
+serviceAccount:
+  create: true
+  name: ""
+  annotations: {}
+
+networkPolicy:
+  enabled: true
+  allowExternal: true
+
+podDisruptionBudget:
+  enabled: false
+  minAvailable: 1
