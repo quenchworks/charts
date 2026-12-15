@@ -84,27 +84,39 @@ The 22 CRDs install from `crds/`, before the templates. Two notes:
     | kubectl apply --server-side -f -
   ```
 
+## Kyverno 1.20: legacy policies stop running
+
+Kyverno 1.20 no longer runs `kyverno.io` policies (ClusterPolicy, Policy, CleanupPolicy and the
+rest) and refuses to create or update them; it still lets you read and export them. Rewrite them as
+`policies.kyverno.io` ValidatingPolicy, MutatingPolicy, GeneratingPolicy, ImageValidatingPolicy and
+DeletingPolicy before upgrading from chart 1.x, or every legacy policy you rely on stops being
+enforced. Apply the 1.20 CRDs first:
+
+```sh
+helm show crds oci://ghcr.io/quenchworks/charts/kyverno --version <2.x> | kubectl apply --server-side -f -
+```
+
 ## Smoke test (prove both directions)
 
 Ready pods are not proof. This is:
 
 ```sh
 kubectl apply -f - <<'EOF'
-apiVersion: kyverno.io/v1
-kind: ClusterPolicy
+apiVersion: policies.kyverno.io/v1
+kind: ValidatingPolicy
 metadata: { name: require-team-label }
 spec:
-  validationFailureAction: Enforce
-  background: false
-  rules:
-    - name: check-team-label
-      match: { any: [ { resources: { kinds: [Pod] } } ] }
-      validate:
-        message: "every Pod must carry the label `team`"
-        pattern: { metadata: { labels: { team: "?*" } } }
+  validationActions: [Deny]
+  matchConstraints:
+    resourceRules:
+      - { apiGroups: [""], apiVersions: [v1], operations: [CREATE, UPDATE], resources: [pods] }
+  validations:
+    - expression: "has(object.metadata.labels) && 'team' in object.metadata.labels && object.metadata.labels['team'] != ''"
+      message: "every Pod must carry the label team"
 EOF
 
-kubectl wait --for=condition=Ready clusterpolicy/require-team-label --timeout=120s
+# prints True once Kyverno has added the policy to its webhook
+kubectl get validatingpolicy require-team-label -o jsonpath='{.status.conditionStatus.conditions[?(@.type=="WebhookConfigured")].status}'
 
 # (a) REJECTED -- fails with the message above
 kubectl run bad-pod  --image=ghcr.io/quenchworks/images/kubectl -n default --command -- sleep 3600

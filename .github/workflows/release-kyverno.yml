@@ -72,39 +72,51 @@ jobs:
           done
 
           # The real gate. Ready is not proof the webhook is wired: install a
-          # policy in Enforce mode and prove BOTH directions of the round trip.
-          # Retry the apply: the endpoint being ready still leaves a short window
-          # where the webhook's own cert reconciler has not filled the Secret.
+          # policy that denies and prove BOTH directions of the round trip.
+          # Kyverno 1.20 no longer runs legacy kyverno.io ClusterPolicies, so this
+          # is a policies.kyverno.io ValidatingPolicy (CEL). Retry the apply: the
+          # endpoint being ready still leaves a short window where the webhook's
+          # own cert reconciler has not filled the Secret.
           for attempt in $(seq 1 30); do
             if kubectl apply -f - <<'EOF'
-          apiVersion: kyverno.io/v1
-          kind: ClusterPolicy
+          apiVersion: policies.kyverno.io/v1
+          kind: ValidatingPolicy
           metadata: { name: require-team-label }
           spec:
-            validationFailureAction: Enforce
-            background: false
-            rules:
-              - name: check-team-label
-                match: { any: [ { resources: { kinds: [Pod] } } ] }
-                validate:
-                  message: "every Pod must carry the label `team`"
-                  pattern: { metadata: { labels: { team: "?*" } } }
+            validationActions: [Deny]
+            matchConstraints:
+              resourceRules:
+                - { apiGroups: [""], apiVersions: [v1], operations: [CREATE, UPDATE], resources: [pods] }
+            validations:
+              - expression: "has(object.metadata.labels) && 'team' in object.metadata.labels && object.metadata.labels['team'] != ''"
+                message: "every Pod must carry the label team"
           EOF
           then break; fi
           echo "policy apply attempt $attempt failed (webhook not serving yet); retrying"
           sleep 5
           test "$attempt" -lt 30
           done
-          kubectl wait --for=condition=Ready clusterpolicy/require-team-label --timeout=180s
+          for _ in $(seq 1 60); do
+            wc="$(kubectl get validatingpolicy require-team-label -o jsonpath='{.status.conditionStatus.conditions[?(@.type=="WebhookConfigured")].status}' 2>/dev/null)"
+            [ "$wc" = True ] && break
+            sleep 3
+          done
+          echo "policy WebhookConfigured: ${wc:-none}"; test "$wc" = True
 
-          # (a) a violating Pod MUST be rejected, by Kyverno, with Kyverno's message
-          if kubectl run bad-pod --image=registry.k8s.io/pause:3.10 -n default \
-               --command -- sleep 3600 2>err.txt; then
-            echo "::error::a Pod violating an Enforce policy was ADMITTED"; exit 1
-          fi
+          # (a) a violating Pod MUST be rejected, by Kyverno, with the policy's
+          # message. WebhookConfigured can turn true a moment before the API server
+          # calls the webhook, so an admitted Pod is deleted and the check retried.
+          denied=0
+          for _ in $(seq 1 20); do
+            if kubectl run bad-pod --image=registry.k8s.io/pause:3.10 -n default --command -- sleep 3600 2>err.txt; then
+              kubectl delete pod bad-pod -n default --wait=true >/dev/null; sleep 3; continue
+            fi
+            denied=1; break
+          done
           cat err.txt
+          test "$denied" = 1 || { echo "::error::a Pod violating a Deny policy was ADMITTED"; exit 1; }
           grep -q 'denied the request' err.txt
-          grep -q 'require-team-label' err.txt
+          grep -q 'every Pod must carry the label team' err.txt
 
           # (b) a compliant Pod MUST be admitted
           kubectl run good-pod --image=registry.k8s.io/pause:3.10 -n default \

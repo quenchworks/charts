@@ -25,24 +25,17 @@ and registers its own webhook configurations with that CA bundle.
 Prove it works -- both directions, not just one:
 
   kubectl apply -f - <<'EOF'
-  apiVersion: kyverno.io/v1
-  kind: ClusterPolicy
-  metadata:
-    name: require-team-label
+  apiVersion: policies.kyverno.io/v1
+  kind: ValidatingPolicy
+  metadata: { name: require-team-label }
   spec:
-    validationFailureAction: Enforce
-    rules:
-      - name: check-team-label
-        match:
-          any:
-            - resources:
-                kinds: [Pod]
-        validate:
-          message: "every Pod must carry the label `team`"
-          pattern:
-            metadata:
-              labels:
-                team: "?*"
+    validationActions: [Deny]
+    matchConstraints:
+      resourceRules:
+        - { apiGroups: [""], apiVersions: [v1], operations: [CREATE, UPDATE], resources: [pods] }
+    validations:
+      - expression: "has(object.metadata.labels) && 'team' in object.metadata.labels && object.metadata.labels['team'] != ''"
+        message: "every Pod must carry the label team"
   EOF
 
   # rejected -- the apply must FAIL with the message above
@@ -56,7 +49,7 @@ A newly created policy takes a few seconds to show up: Kyverno has to add the
 rule to its webhook configuration before the API server starts calling it. Watch
 for it with
 
-  kubectl get clusterpolicy require-team-label -o jsonpath='{.status.ready}'
+  kubectl get validatingpolicy require-team-label -o jsonpath='{.status.conditionStatus.conditions[?(@.type=="WebhookConfigured")].status}'
 
 Uninstalling: `helm uninstall` runs a post-delete Job that removes the webhook
 configurations Kyverno registered for itself, because Helm does not own them and
