@@ -9,10 +9,12 @@ cosign-signed.
 
 | Component | Chart | Name in the cluster |
 |---|---|---|
-| metrics-server 0.9.1 | metrics-server 1.0.2026121001 | `<release>-metrics-server`, APIService `v1beta1.metrics.k8s.io` |
-| KEDA 2.21.1 | keda 1.0.2026121000 | `<release>-keda-operator`, `<release>-keda-metrics-apiserver`, APIService `v1beta1.external.metrics.k8s.io` |
-| Vertical Pod Autoscaler 1.8.1 | vertical-pod-autoscaler 1.0.2026120900 | `<release>-vertical-pod-autoscaler-{recommender,updater,admission-controller}` |
-| descheduler 0.36.0 | descheduler 1.0.2026121001 | `<release>-descheduler`, every 5 minutes |
+| metrics-server 0.9.1 | metrics-server 1.0.2026121400 | `<release>-metrics-server`, APIService `v1beta1.metrics.k8s.io` |
+| KEDA 2.21.1 | keda 1.0.2026121400 | `<release>-keda-operator`, `<release>-keda-metrics-apiserver`, APIService `v1beta1.external.metrics.k8s.io` |
+| Vertical Pod Autoscaler 1.8.1 | vertical-pod-autoscaler 1.0.2026121400 | `<release>-vertical-pod-autoscaler-{recommender,updater,admission-controller}` |
+| descheduler 0.37.0 | descheduler 1.1.2026121500 | `<release>-descheduler`, every 5 minutes |
+| unthrottle 1.9 (off by default) | unthrottle 1.9.2026121501 | `<release>-unthrottle-{operator,agent}`; `unthrottle.enabled=true` |
+| Goldilocks 4.16.6 (off by default) | goldilocks 1.0.2026121500 | `<release>-goldilocks-{controller,dashboard}`; `goldilocks.enabled=true` |
 
 The pieces meet through the Kubernetes metrics APIs rather than settings: KEDA's `cpu` and
 `memory` scalers and the VPA recommender read `metrics.k8s.io`, which metrics-server serves.
