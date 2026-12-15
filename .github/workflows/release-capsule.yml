@@ -1,0 +1,175 @@
+name: release-capsule
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "quench/capsule/**"
+      - ".github/workflows/release-capsule.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write        # push the OCI chart to GHCR
+  id-token: write
+
+env:
+  CHART_DIR: quench/capsule
+  OCI_REPO: oci://ghcr.io/quenchworks/charts
+
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: azure/setup-helm@9bc31f4ebc9c6b171d7bfbaa5d006ae7abdb4310 # v5.0.1
+      - uses: helm/kind-action@1544676c07bb3570fcb70166beaa07c4528fd4aa # v1.15.1
+      - uses: sigstore/cosign-installer@7e8b541eb2e61bf99390e1afd4be13a184e9ebc5 # v3.10.1
+
+      # cosign signs by pushing to GHCR and reads ~/.docker/config.json for creds.
+      # docker/login-action writes there (helm/oras logins do not).
+      - name: Log in to GHCR (for cosign)
+        uses: docker/login-action@81c6f93d4bc991e510b342a00b419b3bb4efc5c6 # v4.7.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Lint and template
+        run: |
+          helm dependency build "${CHART_DIR}"
+          helm lint "${CHART_DIR}" -f "${CHART_DIR}/ci/default-values.yaml"
+          helm template "${CHART_DIR}" -f "${CHART_DIR}/ci/default-values.yaml" >/dev/null
+
+      - name: Install gate (kind)
+        run: |
+          set -o pipefail
+          helm install ctest "${CHART_DIR}" -n capsule-system --create-namespace -f "${CHART_DIR}/ci/default-values.yaml" --wait --timeout 10m
+          for crd in tenants capsuleconfigurations tenantresources resourcepools globalresourcequotas; do
+            kubectl wait --for=condition=Established "crd/${crd}.capsule.clastix.io" --timeout=120s
+          done
+          # the controller registers its webhooks and provisioner binding itself, once its CA exists
+          for i in $(seq 60); do
+            ca="$(kubectl get validatingwebhookconfiguration ctest-capsule-webhook -o jsonpath='{.webhooks[0].clientConfig.caBundle}' 2>/dev/null || true)"
+            [ -n "$ca" ] && kubectl get clusterrolebinding capsule-namespace-provisioner >/dev/null 2>&1 && break
+            sleep 5
+          done
+          test -n "$ca"
+          conv="$(kubectl get crd tenants.capsule.clastix.io -o jsonpath='{.spec.conversion.webhook.clientConfig.caBundle}')"
+          test -n "$conv"
+          echo "  webhooks registered, CA injected into the webhooks and the Tenant conversion webhook"
+
+          kubectl apply -f - <<'YAML'
+          apiVersion: capsule.clastix.io/v1beta2
+          kind: Tenant
+          metadata: { name: oil }
+          spec:
+            owners:
+              - { kind: User, name: alice }
+          YAML
+          kubectl wait --for=jsonpath='{.status.state}'=Active tenant/oil --timeout=120s
+
+          # alice owns oil: her namespace joins it
+          for i in $(seq 20); do
+            kubectl --as alice --as-group projectcapsule.dev create namespace oil-dev && break
+            sleep 3
+          done
+          test "$(kubectl get namespace oil-dev -o jsonpath='{.metadata.labels.capsule\.clastix\.io/tenant}')" = oil
+          for i in $(seq 20); do
+            [ "$(kubectl get tenant oil -o jsonpath='{.status.size}')" = 1 ] && break
+            sleep 3
+          done
+          test "$(kubectl get tenant oil -o jsonpath='{.status.size}')" = 1
+          echo "  alice created oil-dev; it joined tenant oil"
+
+          # bob is a Capsule user who owns no tenant: refused
+          if out="$(kubectl --as bob --as-group projectcapsule.dev create namespace bob-dev 2>&1)"; then
+            echo "bob created a namespace without a tenant: $out"; exit 1
+          fi
+          echo "  bob refused: $out"
+
+          # alice cannot claim a namespace that is not hers
+          kubectl create namespace plain
+          if kubectl --as alice --as-group projectcapsule.dev label namespace plain capsule.clastix.io/tenant=oil 2>/dev/null; then
+            echo "alice relabelled a namespace outside her tenant"; exit 1
+          fi
+
+          # the legacy API version is served through the conversion webhook
+          test "$(kubectl get tenants.v1beta1.capsule.clastix.io oil -o jsonpath='{.apiVersion}')" = capsule.clastix.io/v1beta1
+          echo "  v1beta1 view of the tenant served through conversion"
+
+          helm uninstall ctest -n capsule-system --wait --timeout 5m
+          if kubectl get validatingwebhookconfiguration ctest-capsule-webhook >/dev/null 2>&1 || \
+             kubectl get mutatingwebhookconfiguration ctest-capsule-webhook >/dev/null 2>&1; then
+            echo "webhook configurations left behind after uninstall"; exit 1
+          fi
+          kubectl create namespace after-uninstall
+          echo "install gate OK: tenant ownership enforced (alice in, bob refused), conversion served, uninstall removed the webhooks"
+
+      # A failed install gate otherwise reports only "Progress deadline exceeded",
+      # which says a pod never became ready and nothing about why: helm --wait
+      # aborts before the smoke checks, so no logs are kept. Per container, not
+      # --all-containers, because a chatty sidecar spends the whole tail; and a
+      # large tail, because a crash floods the log with every open request failing
+      # at once and buries the error that triggered it.
+      - name: Why the install gate failed
+        if: failure()
+        run: |
+          kubectl get pods -A -o wide || true
+          kubectl -n capsule-system logs deploy/ctest-capsule --tail=300 || true
+          kubectl get tenants,validatingwebhookconfigurations,mutatingwebhookconfigurations || true
+          kubectl -n capsule-system describe pods || true
+          kubectl get events -A --sort-by=.lastTimestamp | tail -40 || true
+
+      # A push that edits this workflow re-runs the whole release, including for a
+      # chart whose version is already published (one bulk edit once fired 161
+      # releases). The gate above still runs, which is what a workflow edit needs;
+      # an existing version is never re-pushed, re-signed or overwritten. Manual
+      # dispatch always publishes: that is an explicit operator decision.
+      - name: Skip a version that is already published
+        id: published
+        run: |
+          name="$(awk '/^name:/{print $2; exit}' "${CHART_DIR}/Chart.yaml")"
+          ver="$(awk '/^version:/{print $2; exit}' "${CHART_DIR}/Chart.yaml")"
+          if [ "${{ github.event_name }}" = push ] && helm show chart "${OCI_REPO}/${name}" --version "${ver}" >/dev/null 2>&1; then
+            echo "::notice::${name} ${ver} is already on GHCR; gate ran, nothing re-published. Bump the chart version to release."
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Package and push (OCI)
+        if: steps.published.outputs.skip != 'true'
+        id: push
+        run: |
+          set -o pipefail
+          echo "${{ secrets.GITHUB_TOKEN }}" | helm registry login ghcr.io -u "${{ github.actor }}" --password-stdin
+          helm package "${CHART_DIR}" -d ./dist
+          helm push ./dist/capsule-*.tgz "${OCI_REPO}" 2>&1 | tee push.txt
+          digest="$(awk '/Digest:/ {print $2}' push.txt)"
+          test -n "$digest"
+          echo "digest=${digest}" >> "$GITHUB_OUTPUT"
+
+      - name: Sign chart (cosign keyless)
+        if: steps.published.outputs.skip != 'true'
+        env:
+          COSIGN_YES: "true"
+        run: |
+          cosign sign "ghcr.io/quenchworks/charts/capsule@${{ steps.push.outputs.digest }}"
+
+      - name: Set up oras
+        if: steps.published.outputs.skip != 'true'
+        uses: oras-project/setup-oras@5e2f2482b30b0cb3e14e67f89a80c88c659a7c63 # v2.0.3
+
+      - name: Publish ArtifactHub metadata (verified publisher)
+        if: steps.published.outputs.skip != 'true'
+        run: |
+          if grep -qE '^repositoryID:[[:space:]]*REPLACE_WITH' "${CHART_DIR}/artifacthub-repo.yml"; then
+            echo "::warning::artifacthub-repo.yml has a placeholder repositoryID; skipping metadata push."
+            exit 0
+          fi
+          echo "${{ secrets.GITHUB_TOKEN }}" | oras login ghcr.io -u "${{ github.actor }}" --password-stdin
+          cd "${CHART_DIR}"
+          oras push ghcr.io/quenchworks/charts/capsule:artifacthub.io \
+            --config /dev/null:application/vnd.cncf.artifacthub.config.v1+yaml \
+            "artifacthub-repo.yml:application/vnd.cncf.artifacthub.repository-metadata.layer.v1.yaml"

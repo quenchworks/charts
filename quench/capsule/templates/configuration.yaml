@@ -1,0 +1,939 @@
+apiVersion: capsule.clastix.io/v1beta2
+kind: CapsuleConfiguration
+metadata:
+  name: {{ include "quench-common.fullname" . }}
+  labels:
+    {{- include "quench-common.labels" . | nindent 4 }}
+spec:
+  users:
+    {{- toYaml .Values.capsuleUsers | nindent 4 }}
+  administrators:
+    {{- toYaml .Values.administrators | nindent 4 }}
+  forceTenantPrefix: {{ .Values.forceTenantPrefix }}
+  protectedNamespaceRegex: {{ .Values.protectedNamespaceRegex | quote }}
+  allowServiceAccountPromotion: {{ .Values.allowServiceAccountPromotion }}
+  cacheInvalidation: 0h30m0s
+  rbac:
+    administrationClusterRoles:
+    - capsule-namespace-deleter
+    deleter: capsule-namespace-deleter
+    promotionClusterRoles:
+    - capsule-namespace-provisioner
+    - capsule-namespace-deleter
+    provisioner: capsule-namespace-provisioner
+  impersonation:
+    tenantDefaultServiceAccount: default
+  enableTLSReconciler: true
+  overrides:
+    TLSSecretName: {{ include "quench-common.fullname" . }}-tls
+  ignoreUserWithGroups: []
+  nodeMetadata:
+    forbiddenAnnotations:
+      denied: []
+      deniedRegex: ''
+    forbiddenLabels:
+      denied: []
+      deniedRegex: ''
+  # The controller registers these webhooks itself, with the CA it generates into the TLS Secret.
+  admission:
+    serviceName: {{ include "quench-common.fullname" . }}-webhook
+    validating:
+      name: {{ include "quench-common.fullname" . }}-webhook
+      client:
+        service:
+          name: {{ include "quench-common.fullname" . }}-webhook
+          namespace: {{ .Release.Namespace }}
+          port: 9443
+      webhooks:
+      - name: generic.rules.validating.projectcapsule.dev
+        admissionReviewVersions:
+        - v1
+        - v1beta1
+        path: /rules/generic/validating
+        failurePolicy: Fail
+        matchPolicy: Equivalent
+        namespaceSelector:
+          matchExpressions:
+          - key: capsule.clastix.io/tenant
+            operator: Exists
+        matchConditions:
+        - expression: request.resource.resource != "events"
+          name: ignore-events
+        rules:
+        - apiGroups:
+          - '*'
+          apiVersions:
+          - '*'
+          operations:
+          - CREATE
+          - UPDATE
+          resources:
+          - '*/*'
+          scope: Namespaced
+        sideEffects: NoneOnDryRun
+        timeoutSeconds: 30
+      - name: namespaces.validating.projectcapsule.dev
+        admissionReviewVersions:
+        - v1
+        - v1beta1
+        path: /namespaces/validating
+        failurePolicy: Fail
+        matchPolicy: Equivalent
+        rules:
+        - apiGroups:
+          - ''
+          apiVersions:
+          - v1
+          operations:
+          - CREATE
+          - UPDATE
+          - DELETE
+          resources:
+          - namespaces
+          - namespaces/status
+          - namespaces/finalize
+          scope: '*'
+        sideEffects: None
+        timeoutSeconds: 30
+      - name: rulestatus.validating.projectcapsule.dev
+        admissionReviewVersions:
+        - v1
+        - v1beta1
+        path: /rulestatus/validating
+        failurePolicy: Fail
+        matchPolicy: Equivalent
+        rules:
+        - apiGroups:
+          - capsule.clastix.io
+          apiVersions:
+          - v1beta2
+          operations:
+          - CREATE
+          - UPDATE
+          - DELETE
+          resources:
+          - rulestatuses
+          scope: Namespaced
+        sideEffects: None
+        timeoutSeconds: 30
+      - name: customresources.validating.projectcapsule.dev
+        admissionReviewVersions:
+        - v1
+        - v1beta1
+        path: /generic/customresources
+        failurePolicy: Fail
+        matchPolicy: Equivalent
+        namespaceSelector:
+          matchExpressions:
+          - key: capsule.clastix.io/tenant
+            operator: Exists
+          - key: projectcapsule.dev/custom-resources
+            operator: Exists
+        matchConditions:
+        - expression: '!has(request.subResource) || request.subResource == ""'
+          name: ignore-subresources
+        - expression: request.resource.resource != "events"
+          name: ignore-events
+        rules:
+        - apiGroups:
+          - '*'
+          apiVersions:
+          - '*'
+          operations:
+          - CREATE
+          - UPDATE
+          - DELETE
+          resources:
+          - '*'
+          scope: Namespaced
+        sideEffects: None
+        timeoutSeconds: 30
+      - name: cordoning.validating.projectcapsule.dev
+        admissionReviewVersions:
+        - v1
+        - v1beta1
+        path: /generic/cordoning
+        failurePolicy: Fail
+        matchPolicy: Equivalent
+        namespaceSelector:
+          matchExpressions:
+          - key: capsule.clastix.io/tenant
+            operator: Exists
+          - key: projectcapsule.dev/cordoned
+            operator: In
+            values:
+            - 'true'
+        matchConditions:
+        - expression: '!has(request.subResource) || request.subResource == ""'
+          name: ignore-subresources
+        - expression: request.resource.resource != "events"
+          name: ignore-events
+        rules:
+        - apiGroups:
+          - '*'
+          apiVersions:
+          - '*'
+          operations:
+          - CREATE
+          - UPDATE
+          - DELETE
+          resources:
+          - '*'
+          scope: Namespaced
+        sideEffects: None
+        timeoutSeconds: 30
+      - name: devices.validating.projectcapsule.dev
+        admissionReviewVersions:
+        - v1
+        - v1beta1
+        path: /devices/validating
+        failurePolicy: Fail
+        matchPolicy: Equivalent
+        namespaceSelector:
+          matchExpressions:
+          - key: capsule.clastix.io/tenant
+            operator: Exists
+        rules:
+        - apiGroups:
+          - resource.k8s.io
+          apiVersions:
+          - v1
+          - v1beta2
+          operations:
+          - CREATE
+          - UPDATE
+          resources:
+          - resourceclaimtemplates
+          - resourceclaims
+          scope: Namespaced
+        sideEffects: None
+        timeoutSeconds: 30
+      - name: gateway.validating.projectcapsule.dev
+        admissionReviewVersions:
+        - v1
+        - v1beta1
+        path: /gateways/validating
+        failurePolicy: Fail
+        matchPolicy: Equivalent
+        namespaceSelector:
+          matchExpressions:
+          - key: capsule.clastix.io/tenant
+            operator: Exists
+        rules:
+        - apiGroups:
+          - gateway.networking.k8s.io
+          apiVersions:
+          - v1
+          operations:
+          - CREATE
+          - UPDATE
+          resources:
+          - gateways
+          scope: Namespaced
+        sideEffects: None
+        timeoutSeconds: 30
+      - name: ingress.validating.projectcapsule.dev
+        admissionReviewVersions:
+        - v1
+        - v1beta1
+        path: /ingresses/validating
+        failurePolicy: Fail
+        matchPolicy: Equivalent
+        namespaceSelector:
+          matchExpressions:
+          - key: capsule.clastix.io/tenant
+            operator: Exists
+        rules:
+        - apiGroups:
+          - networking.k8s.io
+          - extensions
+          apiVersions:
+          - v1
+          - v1beta1
+          operations:
+          - CREATE
+          - UPDATE
+          resources:
+          - ingresses
+          scope: Namespaced
+        sideEffects: None
+        timeoutSeconds: 30
+      - name: pods.validating.projectcapsule.dev
+        admissionReviewVersions:
+        - v1
+        - v1beta1
+        path: /pods/validating
+        failurePolicy: Fail
+        matchPolicy: Exact
+        namespaceSelector:
+          matchExpressions:
+          - key: capsule.clastix.io/tenant
+            operator: Exists
+        rules:
+        - apiGroups:
+          - ''
+          apiVersions:
+          - v1
+          operations:
+          - CREATE
+          - UPDATE
+          resources:
+          - pods
+          - pods/ephemeralcontainers
+          scope: Namespaced
+        sideEffects: None
+        timeoutSeconds: 30
+      - name: pvc.validating.projectcapsule.dev
+        admissionReviewVersions:
+        - v1
+        - v1beta1
+        path: /persistentvolumeclaims/validating
+        failurePolicy: Fail
+        matchPolicy: Equivalent
+        namespaceSelector:
+          matchExpressions:
+          - key: capsule.clastix.io/tenant
+            operator: Exists
+        matchConditions:
+        - name: skip-bound-pvc-updates
+          expression: 'request.operation != "UPDATE" || !has(oldObject.status.phase) || oldObject.status.phase != "Bound"
+
+            '
+        - name: requires-pvc-spec-validation
+          expression: 'request.operation != "UPDATE" || !has(object.metadata.deletionTimestamp) || object.spec != oldObject.spec
+
+            '
+        rules:
+        - apiGroups:
+          - ''
+          apiVersions:
+          - v1
+          operations:
+          - CREATE
+          - UPDATE
+          resources:
+          - persistentvolumeclaims
+          scope: Namespaced
+        sideEffects: None
+        timeoutSeconds: 30
+      - name: services.validating.projectcapsule.dev
+        admissionReviewVersions:
+        - v1
+        - v1beta1
+        path: /services/validating
+        failurePolicy: Fail
+        matchPolicy: Exact
+        namespaceSelector:
+          matchExpressions:
+          - key: capsule.clastix.io/tenant
+            operator: Exists
+        rules:
+        - apiGroups:
+          - ''
+          apiVersions:
+          - v1
+          operations:
+          - CREATE
+          - UPDATE
+          resources:
+          - services
+          scope: Namespaced
+        sideEffects: None
+        timeoutSeconds: 30
+      - name: managed.validating.projectcapsule.dev
+        admissionReviewVersions:
+        - v1
+        path: /generic/managed
+        failurePolicy: Fail
+        matchPolicy: Equivalent
+        objectSelector:
+          matchExpressions:
+          - key: projectcapsule.dev/managed-by
+            operator: In
+            values:
+            - controller
+            - resources
+        rules:
+        - apiGroups:
+          - '*'
+          apiVersions:
+          - '*'
+          operations:
+          - CREATE
+          - UPDATE
+          - DELETE
+          resources:
+          - '*'
+          scope: Namespaced
+        - apiGroups:
+          - ''
+          apiVersions:
+          - v1
+          operations:
+          - CREATE
+          - UPDATE
+          - DELETE
+          resources:
+          - namespaces
+          scope: Cluster
+        - apiGroups:
+          - capsule.clastix.io
+          apiVersions:
+          - v1beta2
+          operations:
+          - CREATE
+          - UPDATE
+          - DELETE
+          resources:
+          - globalresourcequotas
+          scope: Cluster
+        sideEffects: None
+        timeoutSeconds: 30
+      - name: replications.validating.projectcapsule.dev
+        admissionReviewVersions:
+        - v1
+        path: /generic/replications
+        failurePolicy: Fail
+        matchPolicy: Equivalent
+        matchConditions:
+        - expression: "[object, oldObject].exists(o, o != null && has(o.metadata.labels) && (\n  ('projectcapsule.dev/created-by' in o.metadata.labels && o.metadata.labels['projectcapsule.dev/created-by'] == 'replications') ||\n  ('projectcapsule.dev/managed-by' in o.metadata.labels && o.metadata.labels['projectcapsule.dev/managed-by'] == 'replications') ||\n  ('projectcapsule.dev/protected-by' in o.metadata.labels && o.metadata.labels['projectcapsule.dev/protected-by'] == 'replications') ||\n  ('protection.projectcapsule.dev/replications' in o.metadata.labels && o.metadata.labels['protection.projectcapsule.dev/replications'] == 'true')\n))"
+          name: replication-markers
+        rules:
+        - apiGroups:
+          - '*'
+          apiVersions:
+          - '*'
+          operations:
+          - CREATE
+          - UPDATE
+          - DELETE
+          resources:
+          - '*'
+          scope: '*'
+        sideEffects: None
+        timeoutSeconds: 30
+      - name: tenants.validating.projectcapsule.dev
+        admissionReviewVersions:
+        - v1
+        - v1beta1
+        path: /tenants/validating
+        failurePolicy: Fail
+        matchPolicy: Exact
+        rules:
+        - apiGroups:
+          - capsule.clastix.io
+          apiVersions:
+          - v1beta2
+          operations:
+          - CREATE
+          - UPDATE
+          - DELETE
+          resources:
+          - tenants
+          scope: Cluster
+        sideEffects: None
+        timeoutSeconds: 30
+      - name: owners.validating.projectcapsule.dev
+        admissionReviewVersions:
+        - v1
+        - v1beta1
+        path: /tenantowners/validating
+        failurePolicy: Fail
+        matchPolicy: Exact
+        rules:
+        - apiGroups:
+          - capsule.clastix.io
+          apiVersions:
+          - v1beta2
+          operations:
+          - CREATE
+          - UPDATE
+          - DELETE
+          resources:
+          - tenantowners
+          scope: Cluster
+        sideEffects: None
+        timeoutSeconds: 30
+      - name: resourcepools.validating.projectcapsule.dev
+        admissionReviewVersions:
+        - v1
+        - v1beta1
+        path: /resourcepools/validating
+        failurePolicy: Fail
+        matchPolicy: Equivalent
+        rules:
+        - apiGroups:
+          - capsule.clastix.io
+          apiVersions:
+          - '*'
+          operations:
+          - CREATE
+          - UPDATE
+          resources:
+          - resourcepools
+          scope: '*'
+        sideEffects: None
+        timeoutSeconds: 30
+      - name: resourcepoolclaims.validating.projectcapsule.dev
+        admissionReviewVersions:
+        - v1
+        - v1beta1
+        path: /resourcepools/claim/validating
+        failurePolicy: Fail
+        matchPolicy: Equivalent
+        rules:
+        - apiGroups:
+          - capsule.clastix.io
+          apiVersions:
+          - '*'
+          operations:
+          - CREATE
+          - UPDATE
+          - DELETE
+          resources:
+          - resourcepoolclaims
+          scope: '*'
+        sideEffects: None
+        timeoutSeconds: 30
+      - name: serviceaccounts.validating.projectcapsule.dev
+        admissionReviewVersions:
+        - v1
+        - v1beta1
+        path: /serviceaccounts/validating
+        failurePolicy: Fail
+        matchPolicy: Exact
+        namespaceSelector:
+          matchExpressions:
+          - key: capsule.clastix.io/tenant
+            operator: Exists
+        matchConditions:
+        - name: requires-promotion-label
+          expression: "has(object.metadata.labels) && (\n  \"projectcapsule.dev/promote\" in object.metadata.labels ||\n  \"owner.projectcapsule.dev/promote\" in object.metadata.labels\n)\n"
+        rules:
+        - apiGroups:
+          - '*'
+          apiVersions:
+          - '*'
+          operations:
+          - CREATE
+          - UPDATE
+          resources:
+          - serviceaccounts
+          scope: Namespaced
+        sideEffects: None
+        timeoutSeconds: 30
+      - name: serviceaccount-references.validating.projectcapsule.dev
+        admissionReviewVersions:
+        - v1
+        - v1beta1
+        path: /serviceaccounts/references/validating
+        failurePolicy: Ignore
+        matchPolicy: Exact
+        rules:
+        - apiGroups:
+          - ''
+          apiVersions:
+          - v1
+          operations:
+          - DELETE
+          resources:
+          - serviceaccounts
+          scope: Namespaced
+        sideEffects: None
+        timeoutSeconds: 30
+      - name: config.validating.projectcapsule.dev
+        admissionReviewVersions:
+        - v1
+        - v1beta1
+        path: /config/validating
+        failurePolicy: Ignore
+        matchPolicy: Exact
+        rules:
+        - apiGroups:
+          - capsule.clastix.io
+          apiVersions:
+          - v1beta2
+          operations:
+          - CREATE
+          - UPDATE
+          resources:
+          - capsuleconfigurations
+          scope: Cluster
+        sideEffects: None
+        timeoutSeconds: 30
+      - name: namespaced.custom-quotas.validating.projectcapsule.dev
+        admissionReviewVersions:
+        - v1
+        - v1beta1
+        path: /custom-quotas/namespaced/validating
+        failurePolicy: Fail
+        matchPolicy: Equivalent
+        rules:
+        - apiGroups:
+          - capsule.clastix.io
+          apiVersions:
+          - v1beta2
+          operations:
+          - CREATE
+          - UPDATE
+          - DELETE
+          resources:
+          - customquotas
+          scope: Namespaced
+        sideEffects: None
+        timeoutSeconds: 30
+      - name: cluster.custom-quotas.validating.projectcapsule.dev
+        admissionReviewVersions:
+        - v1
+        - v1beta1
+        path: /custom-quotas/cluster/validating
+        failurePolicy: Fail
+        matchPolicy: Equivalent
+        rules:
+        - apiGroups:
+          - capsule.clastix.io
+          apiVersions:
+          - v1beta2
+          operations:
+          - CREATE
+          - UPDATE
+          - DELETE
+          resources:
+          - globalcustomquotas
+          scope: Cluster
+        sideEffects: None
+        timeoutSeconds: 30
+      - name: calculation.global-resource-quotas.validating.projectcapsule.dev
+        admissionReviewVersions:
+        - v1
+        - v1beta1
+        path: /global-resource-quotas/calculations
+        failurePolicy: Fail
+        matchPolicy: Equivalent
+        namespaceSelector:
+          matchExpressions:
+          - key: capsule.clastix.io/tenant
+            operator: Exists
+        rules:
+        - apiGroups:
+          - '*'
+          apiVersions:
+          - '*'
+          operations:
+          - CREATE
+          - UPDATE
+          resources:
+          - '*/*'
+          scope: Namespaced
+        - apiGroups:
+          - capsule.clastix.io
+          apiVersions:
+          - v1beta2
+          operations:
+          - CREATE
+          - UPDATE
+          resources:
+          - globalresourcequotas
+          scope: Cluster
+        sideEffects: NoneOnDryRun
+        timeoutSeconds: 30
+    mutating:
+      name: {{ include "quench-common.fullname" . }}-webhook
+      client:
+        service:
+          name: {{ include "quench-common.fullname" . }}-webhook
+          namespace: {{ .Release.Namespace }}
+          port: 9443
+      webhooks:
+      - name: replications.mutating.projectcapsule.dev
+        admissionReviewVersions:
+        - v1
+        path: /defaults
+        failurePolicy: Fail
+        matchPolicy: Equivalent
+        reinvocationPolicy: IfNeeded
+        rules:
+        - apiGroups:
+          - capsule.clastix.io
+          apiVersions:
+          - v1beta2
+          operations:
+          - CREATE
+          - UPDATE
+          resources:
+          - tenantresources
+          - globaltenantresources
+          scope: '*'
+        sideEffects: None
+        timeoutSeconds: 30
+      - name: generic.rules.mutating.projectcapsule.dev
+        admissionReviewVersions:
+        - v1
+        - v1beta1
+        path: /rules/generic/mutating
+        failurePolicy: Fail
+        matchPolicy: Equivalent
+        reinvocationPolicy: IfNeeded
+        namespaceSelector:
+          matchExpressions:
+          - key: capsule.clastix.io/tenant
+            operator: Exists
+        matchConditions:
+        - expression: request.resource.resource != "events"
+          name: ignore-events
+        - name: mutations-supported-subresources
+          expression: '!has(request.subResource) || request.subResource == "" || (request.subResource == "ephemeralcontainers" && request.operation == "UPDATE" && request.resource.group == "" && request.resource.resource == "pods")'
+        rules:
+        - apiGroups:
+          - '*'
+          apiVersions:
+          - '*'
+          operations:
+          - CREATE
+          - UPDATE
+          resources:
+          - '*/*'
+          scope: Namespaced
+        sideEffects: None
+        timeoutSeconds: 30
+      - name: namespaces.mutating.projectcapsule.dev
+        admissionReviewVersions:
+        - v1
+        - v1beta1
+        path: /namespaces/mutating
+        failurePolicy: Fail
+        matchPolicy: Equivalent
+        reinvocationPolicy: Never
+        rules:
+        - apiGroups:
+          - ''
+          apiVersions:
+          - v1
+          operations:
+          - CREATE
+          - UPDATE
+          resources:
+          - namespaces
+          - namespaces/status
+          - namespaces/finalize
+          scope: '*'
+        sideEffects: NoneOnDryRun
+        timeoutSeconds: 30
+      - name: pvc.mutating.projectcapsule.dev
+        admissionReviewVersions:
+        - v1
+        - v1beta1
+        path: /persistentvolumeclaims/mutating
+        failurePolicy: Fail
+        matchPolicy: Equivalent
+        reinvocationPolicy: Never
+        namespaceSelector:
+          matchExpressions:
+          - key: capsule.clastix.io/tenant
+            operator: Exists
+        matchConditions:
+        - name: requires-static-binding
+          expression: 'has(object.spec.selector) || (has(object.spec.volumeName) && object.spec.volumeName != "")
+
+            '
+        rules:
+        - apiGroups:
+          - ''
+          apiVersions:
+          - v1
+          operations:
+          - CREATE
+          resources:
+          - persistentvolumeclaims
+          scope: Namespaced
+        sideEffects: None
+        timeoutSeconds: 30
+      - name: pod.mutating.projectcapsule.dev
+        admissionReviewVersions:
+        - v1
+        path: /defaults
+        failurePolicy: Fail
+        matchPolicy: Exact
+        reinvocationPolicy: Never
+        namespaceSelector:
+          matchExpressions:
+          - key: capsule.clastix.io/tenant
+            operator: Exists
+        rules:
+        - apiGroups:
+          - ''
+          apiVersions:
+          - v1
+          operations:
+          - CREATE
+          resources:
+          - pods
+          scope: Namespaced
+        sideEffects: None
+        timeoutSeconds: 30
+      - name: storage.mutating.projectcapsule.dev
+        admissionReviewVersions:
+        - v1
+        path: /defaults
+        failurePolicy: Fail
+        matchPolicy: Equivalent
+        reinvocationPolicy: Never
+        namespaceSelector:
+          matchExpressions:
+          - key: capsule.clastix.io/tenant
+            operator: Exists
+        rules:
+        - apiGroups:
+          - ''
+          apiVersions:
+          - v1
+          operations:
+          - CREATE
+          resources:
+          - persistentvolumeclaims
+          scope: Namespaced
+        sideEffects: None
+        timeoutSeconds: 30
+      - name: ingress.mutating.projectcapsule.dev
+        admissionReviewVersions:
+        - v1
+        path: /defaults
+        failurePolicy: Fail
+        matchPolicy: Equivalent
+        reinvocationPolicy: Never
+        namespaceSelector:
+          matchExpressions:
+          - key: capsule.clastix.io/tenant
+            operator: Exists
+        rules:
+        - apiGroups:
+          - networking.k8s.io
+          apiVersions:
+          - v1beta1
+          - v1
+          operations:
+          - CREATE
+          - UPDATE
+          resources:
+          - ingresses
+          scope: Namespaced
+        sideEffects: None
+        timeoutSeconds: 30
+      - name: gateway.mutating.projectcapsule.dev
+        admissionReviewVersions:
+        - v1
+        path: /defaults
+        failurePolicy: Fail
+        matchPolicy: Equivalent
+        reinvocationPolicy: Never
+        namespaceSelector:
+          matchExpressions:
+          - key: capsule.clastix.io/tenant
+            operator: Exists
+        rules:
+        - apiGroups:
+          - gateway.networking.k8s.io
+          apiVersions:
+          - v1
+          operations:
+          - CREATE
+          - UPDATE
+          resources:
+          - gateways
+          scope: Namespaced
+        sideEffects: None
+        timeoutSeconds: 30
+      - name: resourcepools.mutating.projectcapsule.dev
+        admissionReviewVersions:
+        - v1
+        - v1beta1
+        path: /resourcepools/mutating
+        failurePolicy: Fail
+        matchPolicy: Equivalent
+        reinvocationPolicy: Never
+        rules:
+        - apiGroups:
+          - capsule.clastix.io
+          apiVersions:
+          - '*'
+          operations:
+          - CREATE
+          - UPDATE
+          resources:
+          - resourcepools
+          scope: '*'
+        sideEffects: None
+        timeoutSeconds: 30
+      - name: resourcepoolclaims.mutating.projectcapsule.dev
+        admissionReviewVersions:
+        - v1
+        - v1beta1
+        path: /resourcepools/claim/mutating
+        failurePolicy: Fail
+        matchPolicy: Equivalent
+        reinvocationPolicy: Never
+        rules:
+        - apiGroups:
+          - capsule.clastix.io
+          apiVersions:
+          - '*'
+          operations:
+          - CREATE
+          - UPDATE
+          resources:
+          - resourcepoolclaims
+          scope: '*'
+        sideEffects: None
+        timeoutSeconds: 30
+      - name: tenants.mutating.projectcapsule.dev
+        admissionReviewVersions:
+        - v1
+        - v1beta1
+        path: /tenants/mutating
+        failurePolicy: Fail
+        matchPolicy: Exact
+        reinvocationPolicy: Never
+        rules:
+        - apiGroups:
+          - capsule.clastix.io
+          apiVersions:
+          - '*'
+          operations:
+          - CREATE
+          - UPDATE
+          - DELETE
+          resources:
+          - tenants
+          scope: Cluster
+        sideEffects: None
+        timeoutSeconds: 30
+      - name: metadata.mutating.projectcapsule.dev
+        admissionReviewVersions:
+        - v1
+        - v1beta1
+        path: /generic/metadata
+        failurePolicy: Ignore
+        matchPolicy: Equivalent
+        reinvocationPolicy: Never
+        namespaceSelector:
+          matchExpressions:
+          - key: capsule.clastix.io/tenant
+            operator: Exists
+        matchConditions:
+        - expression: '!has(request.subResource) || request.subResource == ""'
+          name: ignore-subresources
+        - expression: request.resource.resource != "events"
+          name: ignore-events
+        rules:
+        - apiGroups:
+          - '*'
+          apiVersions:
+          - '*'
+          operations:
+          - CREATE
+          - UPDATE
+          resources:
+          - '*'
+          scope: Namespaced
+        sideEffects: None
+        timeoutSeconds: 30

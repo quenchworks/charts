@@ -1,0 +1,99 @@
+{{- /* The controller creates its webhook configurations and the namespace provisioner/deleter roles
+at runtime, so Helm does not own them. Left behind, the namespace webhook (failurePolicy Fail)
+would block every namespace change in the cluster once the controller is gone. */ -}}
+{{- $fn := include "quench-common.fullname" . -}}
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ $fn }}-cleanup
+  labels:
+    {{- include "quench-common.labels" . | nindent 4 }}
+  annotations:
+    helm.sh/hook: post-delete
+    helm.sh/hook-weight: "-10"
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: {{ $fn }}-cleanup
+  labels:
+    {{- include "quench-common.labels" . | nindent 4 }}
+  annotations:
+    helm.sh/hook: post-delete
+    helm.sh/hook-weight: "-10"
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
+rules:
+  - apiGroups: [admissionregistration.k8s.io]
+    resources: [mutatingwebhookconfigurations, validatingwebhookconfigurations]
+    resourceNames: [{{ $fn }}-webhook]
+    verbs: [get, delete]
+  - apiGroups: [rbac.authorization.k8s.io]
+    resources: [clusterroles, clusterrolebindings]
+    resourceNames: [capsule-namespace-provisioner, capsule-namespace-deleter]
+    verbs: [get, delete]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: {{ $fn }}-cleanup
+  labels:
+    {{- include "quench-common.labels" . | nindent 4 }}
+  annotations:
+    helm.sh/hook: post-delete
+    helm.sh/hook-weight: "-10"
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: {{ $fn }}-cleanup
+subjects:
+  - kind: ServiceAccount
+    name: {{ $fn }}-cleanup
+    namespace: {{ .Release.Namespace }}
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ $fn }}-cleanup
+  labels:
+    {{- include "quench-common.labels" . | nindent 4 }}
+  annotations:
+    helm.sh/hook: post-delete
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
+spec:
+  backoffLimit: 3
+  ttlSecondsAfterFinished: 300
+  template:
+    metadata:
+      labels:
+        {{- include "quench-common.selectorLabels" . | nindent 8 }}
+        app.kubernetes.io/component: cleanup
+    spec:
+      restartPolicy: OnFailure
+      serviceAccountName: {{ $fn }}-cleanup
+      automountServiceAccountToken: true
+      securityContext:
+        {{- include "quench-common.podSecurityContext" . | nindent 8 }}
+      {{- with .Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: cleanup
+          image: {{ printf "%s@%s" .Values.cleanup.image.repository .Values.cleanup.image.digest }}
+          imagePullPolicy: {{ .Values.cleanup.image.pullPolicy }}
+          securityContext:
+            {{- include "quench-common.containerSecurityContext" . | nindent 12 }}
+          command:
+            - kubectl
+            - delete
+            - --ignore-not-found
+            - mutatingwebhookconfigurations.admissionregistration.k8s.io/{{ $fn }}-webhook
+            - validatingwebhookconfigurations.admissionregistration.k8s.io/{{ $fn }}-webhook
+            - clusterroles.rbac.authorization.k8s.io/capsule-namespace-provisioner
+            - clusterroles.rbac.authorization.k8s.io/capsule-namespace-deleter
+            - clusterrolebindings.rbac.authorization.k8s.io/capsule-namespace-provisioner
+            - clusterrolebindings.rbac.authorization.k8s.io/capsule-namespace-deleter
+          resources:
+            {{- toYaml .Values.cleanup.resources | nindent 12 }}
