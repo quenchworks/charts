@@ -1,0 +1,316 @@
+{
+  "title": "unoom",
+  "uid": "unoom",
+  "tags": [
+    "unoom",
+    "memory"
+  ],
+  "schemaVersion": 39,
+  "version": 1,
+  "editable": true,
+  "time": {
+    "from": "now-6h",
+    "to": "now"
+  },
+  "refresh": "1m",
+  "templating": {
+    "list": [
+      {
+        "name": "datasource",
+        "type": "datasource",
+        "query": "prometheus",
+        "label": "Data source"
+      },
+      {
+        "name": "namespace",
+        "type": "query",
+        "label": "Namespace",
+        "datasource": {
+          "type": "prometheus",
+          "uid": "${datasource}"
+        },
+        "query": {
+          "query": "label_values(unoom_workload_memory_limit_bytes, namespace)",
+          "refId": "ns"
+        },
+        "refresh": 2,
+        "includeAll": true,
+        "multi": true,
+        "allValue": ".*",
+        "current": {
+          "text": "All",
+          "value": "$__all"
+        }
+      }
+    ]
+  },
+  "panels": [
+    {
+      "id": 6,
+      "type": "table",
+      "title": "Short of memory now",
+      "description": "Containers the operator judges short of memory (unoom_workload_at_limit == 1): OOM killed in the window, or a peak at or over their threshold. The same verdict the reports, the alerts and raises use.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 24,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit"
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Value #A"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "peak used"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Value #B"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "threshold"
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "sortBy": [
+          {
+            "displayName": "peak used",
+            "desc": true
+          }
+        ]
+      },
+      "transformations": [
+        {
+          "id": "merge",
+          "options": {}
+        },
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true
+            }
+          }
+        }
+      ],
+      "targets": [
+        {
+          "refId": "A",
+          "instant": true,
+          "format": "table",
+          "expr": "unoom_workload_memory_used_ratio{namespace=~\"$namespace\"} and on(namespace,kind,name,container) unoom_workload_at_limit == 1"
+        },
+        {
+          "refId": "B",
+          "instant": true,
+          "format": "table",
+          "expr": "unoom_workload_threshold_ratio{namespace=~\"$namespace\"} and on(namespace,kind,name,container) unoom_workload_at_limit == 1"
+        }
+      ]
+    },
+    {
+      "id": 1,
+      "type": "table",
+      "title": "Most OOM killed containers",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 8,
+        "w": 24,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Value"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "none"
+              },
+              {
+                "id": "displayName",
+                "value": "OOM kills"
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "sortBy": [
+          {
+            "displayName": "OOM kills",
+            "desc": true
+          }
+        ]
+      },
+      "transformations": [
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true
+            }
+          }
+        }
+      ],
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "topk(20, unoom_workload_oom_kills{namespace=~\"$namespace\"} > 0)",
+          "format": "table",
+          "instant": true
+        }
+      ],
+      "description": "OOM kills over the operator's window, all pods of the workload."
+    },
+    {
+      "id": 2,
+      "type": "timeseries",
+      "title": "Peak working set against the limit",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 16,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "unoom_workload_memory_used_ratio{namespace=~\"$namespace\"} > 0",
+          "legendFormat": "{{namespace}}/{{name}} {{container}}"
+        }
+      ],
+      "description": "Highest working set of any pod over the window, as a share of limits.memory. 100% is the OOM kill."
+    },
+    {
+      "id": 3,
+      "type": "timeseries",
+      "title": "OOM kills over the window",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 16,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "unoom_workload_oom_kills{namespace=~\"$namespace\"} > 0",
+          "legendFormat": "{{namespace}}/{{name}} {{container}}"
+        }
+      ],
+      "description": "A restart into OOMKilled, or a kernel oom_kill of a child process."
+    },
+    {
+      "id": 4,
+      "type": "timeseries",
+      "title": "Peak working set and limit",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 24,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "unoom_workload_memory_peak_bytes{namespace=~\"$namespace\"} and on(namespace,kind,name,container) unoom_workload_memory_limit_bytes > 0",
+          "legendFormat": "{{namespace}}/{{name}} {{container}} used"
+        },
+        {
+          "refId": "B",
+          "expr": "unoom_workload_memory_limit_bytes{namespace=~\"$namespace\"} > 0",
+          "legendFormat": "{{namespace}}/{{name}} {{container}} limit"
+        }
+      ],
+      "description": "The peak and the limit it is measured against, in bytes."
+    },
+    {
+      "id": 5,
+      "type": "timeseries",
+      "title": "Memory pressure (PSI some)",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 24,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "unoom_workload_memory_pressure_some_ratio{namespace=~\"$namespace\"} > 0",
+          "legendFormat": "{{namespace}}/{{name}} {{container}}"
+        }
+      ],
+      "description": "Share of time a task of one pod waited on memory: reclaim and swap-in stalls before an OOM kill. 0 with PSI off."
+    }
+  ]
+}

@@ -1,0 +1,52 @@
+{{- if .Values.operator.admissionWarning }}
+{{- $name := include "quench-common.fullname" . }}
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: {{ $name }}-limit-warning
+  labels: {{- include "quench-common.labels" . | nindent 4 }}
+spec:
+  failurePolicy: Ignore
+  paramKind:
+    apiVersion: unoom.quench-works.com/v1alpha1
+    kind: MemoryReport
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [apps]
+        apiVersions: [v1]
+        operations: [CREATE, UPDATE]
+        resources: [deployments, statefulsets, daemonsets]
+  variables:
+    - name: mine
+      expression: params.metadata.name == object.kind.lowerAscii() + '-' + object.metadata.name
+    - name: short
+      # containers whose memory limit sits below the peak their report measured, or at or below a limit they
+      # were OOM killed at
+      expression: >-
+        !variables.mine || !has(params.status) || !has(params.status.containers) ? [] :
+        object.spec.template.spec.containers.filter(c,
+          has(c.resources) && has(c.resources.limits) && 'memory' in c.resources.limits &&
+          params.status.containers.exists(s, s.name == c.name && has(s.peakBytes) && has(s.limitBytes) && (
+            quantity(c.resources.limits.memory).asInteger() < int(s.peakBytes) ||
+            (has(s.oomKills) && int(s.oomKills) > 0 && quantity(c.resources.limits.memory).asInteger() <= int(s.limitBytes))))
+        ).map(c, c.name)
+  validations:
+    - expression: size(variables.short) == 0
+      messageExpression: >-
+        'unoom: ' + variables.short.join(', ') + ' set limits.memory below the peak, or at the OOM-killed limit, MemoryReport ' +
+        params.metadata.name + ' measured; raise it (kubectl get memoryreport ' + params.metadata.name + ' -o yaml)'
+---
+# ponytail: the selector matches every report in the request's namespace, so each apply evaluates once per report
+# there; a label per workload would cut that to one.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: {{ $name }}-limit-warning
+  labels: {{- include "quench-common.labels" . | nindent 4 }}
+spec:
+  policyName: {{ $name }}-limit-warning
+  validationActions: [Warn]
+  paramRef:
+    selector: {}
+    parameterNotFoundAction: Allow
+{{- end }}

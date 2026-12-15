@@ -1,0 +1,77 @@
+{{- $name := include "quench-common.fullname" . }}
+{{- with .Values.agent }}
+# One per node: reads the node's cgroup tree (v2 or v1) read-only. No privilege, no host network.
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: {{ $name }}-agent
+  namespace: {{ $.Release.Namespace }}
+  labels: {{- include "quench-common.labels" $ | nindent 4 }}
+    app.kubernetes.io/component: agent
+spec:
+  selector:
+    matchLabels: {{- include "quench-common.selectorLabels" $ | nindent 6 }}
+      app.kubernetes.io/component: agent
+  template:
+    metadata:
+      {{- include "unoom.podAnnotations" (dict "ctx" $ "port" .port "extra" .podAnnotations) | nindent 6 }}
+      labels: {{- include "quench-common.labels" $ | nindent 8 }}
+        app.kubernetes.io/component: agent
+    spec:
+      serviceAccountName: {{ $name }}-agent
+      {{- include "quench-common.imagePullSecrets" $ | nindent 6 }}
+      securityContext: {{- include "quench-common.podSecurityContext" $ | nindent 8 }}
+      {{- with .priorityClassName }}
+      priorityClassName: {{ . }}
+      {{- end }}
+      {{- with .nodeSelector }}
+      nodeSelector: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .tolerations }}
+      tolerations: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: agent
+          image: {{ include "quench-common.image" $ }}
+          imagePullPolicy: {{ $.Values.image.pullPolicy }}
+          args:
+            - agent
+            - --cgroup-root=/host/cgroup
+            - --interval={{ .interval }}
+            - --listen=:{{ .port }}
+            {{- range .extraArgs }}
+            - {{ . }}
+            {{- end }}
+          env:
+            - name: NODE_NAME
+              valueFrom: { fieldRef: { fieldPath: spec.nodeName } }
+            {{- include "unoom.env" $ | nindent 12 }}
+          ports:
+            - { name: http, containerPort: {{ .port }} }
+          readinessProbe:
+            httpGet: { path: /healthz, port: http }
+          livenessProbe:
+            httpGet: { path: /healthz, port: http }
+            periodSeconds: 30
+          resources: {{- toYaml .resources | nindent 12 }}
+          securityContext: {{- include "quench-common.containerSecurityContext" $ | nindent 12 }}
+          volumeMounts:
+            - { name: cgroup, mountPath: /host/cgroup, readOnly: true }
+      volumes:
+        - name: cgroup
+          hostPath: { path: {{ .cgroupRoot }}, type: Directory }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}-agent
+  namespace: {{ $.Release.Namespace }}
+  labels: {{- include "quench-common.labels" $ | nindent 4 }}
+    app.kubernetes.io/component: agent
+spec:
+  clusterIP: None
+  selector: {{- include "quench-common.selectorLabels" $ | nindent 4 }}
+    app.kubernetes.io/component: agent
+  ports:
+    - { name: http, port: {{ .port }}, targetPort: http }
+{{- end }}

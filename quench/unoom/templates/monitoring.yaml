@@ -1,0 +1,64 @@
+{{- if .Values.serviceMonitor.enabled }}
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: {{ include "quench-common.fullname" . }}
+  namespace: {{ .Release.Namespace }}
+  labels: {{- include "quench-common.labels" . | nindent 4 }}
+    {{- with .Values.serviceMonitor.labels }}{{ toYaml . | nindent 4 }}{{ end }}
+spec:
+  selector:
+    matchLabels: {{- include "quench-common.selectorLabels" . | nindent 6 }}
+  endpoints:
+    - port: http
+      interval: {{ .Values.serviceMonitor.interval }}
+{{- end }}
+{{- with .Values.prometheusRule }}{{ if .enabled }}
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: {{ include "quench-common.fullname" $ }}
+  namespace: {{ $.Release.Namespace }}
+  labels: {{- include "quench-common.labels" $ | nindent 4 }}
+    {{- with .labels }}{{ toYaml . | nindent 4 }}{{ end }}
+spec:
+  groups:
+    - name: unoom
+      rules:
+        - alert: MemoryLimitOOMKilled
+          # the operator's own verdict, counted over its window, so the alert agrees with reports and remediation
+          expr: unoom_workload_at_limit == 1 and unoom_workload_oom_kills > 0
+          labels:
+            severity: {{ .severity }}
+          annotations:
+            summary: {{ `"{{ $labels.kind }} {{ $labels.namespace }}/{{ $labels.name }} container {{ $labels.container }} was OOM killed at its memory limit"` }}
+            description: {{ `"{{ $value }} OOM kills over the operator's window; kubectl get memoryreports -n {{ $labels.namespace }} has the peak and a suggested limit."` }}
+        - alert: MemoryLimitNear
+          expr: unoom_workload_at_limit == 1 and unoom_workload_oom_kills == 0
+          for: {{ .for }}
+          labels:
+            severity: {{ .severity }}
+          annotations:
+            summary: {{ `"{{ $labels.kind }} {{ $labels.namespace }}/{{ $labels.name }} container {{ $labels.container }} lives at its memory limit"` }}
+            description: {{ `"Its peak working set reached its threshold share of limits.memory over the operator's window; the next spike is an OOM kill. kubectl get memoryreports -n {{ $labels.namespace }} has the suggested limit."` }}
+        - alert: UnoomAgentMissing
+          # against the nodes the DaemonSet should run on (kube-state-metrics), not every node; "or vector(0)" so no agent
+          # up at all still fires
+          expr: |
+            (count(up{job="{{ include "quench-common.fullname" $ }}-agent"} == 1) or vector(0))
+              < sum(kube_daemonset_status_desired_number_scheduled{namespace="{{ $.Release.Namespace }}", daemonset="{{ include "quench-common.fullname" $ }}-agent"})
+          for: 15m
+          labels:
+            severity: {{ .severity }}
+          annotations:
+            summary: unoom agent is not up on every node
+        - alert: UnoomOperatorDown
+          # build_info is exported even with nothing to report, so its absence means the operator is not being scraped
+          expr: absent(unoom_build_info{component="operator"})
+          for: 15m
+          labels:
+            severity: {{ .severity }}
+          annotations:
+            summary: unoom operator is not reporting, so no MemoryReports, alerts or raises
+{{- end }}{{ end }}

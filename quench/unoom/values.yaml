@@ -1,0 +1,96 @@
+image:
+  repository: ghcr.io/quenchworks/images/unoom
+  tag: "1.0.2026121500"
+  digest: "sha256:37490e3a34833e0e0e64942bb91d63f9fc4fdb00204e29e2e07ea0bd59b62885"   # pinned by the catalog release
+  pullPolicy: IfNotPresent
+imagePullSecrets: []
+
+# Merged over quench-common's hardened defaults (nonroot 1001, read-only root, no capabilities).
+podSecurityContext: {}
+containerSecurityContext: {}
+commonLabels: {}
+
+# Points both components at an OpenTelemetry collector (OTLP/HTTP), e.g. http://otel-collector.observability:4318.
+otlpEndpoint: ""
+logLevel: info
+
+agent:
+  # cgroup mount on the node (v2, or the v1 hierarchy root), mounted read-only.
+  cgroupRoot: /sys/fs/cgroup
+  interval: 10s
+  port: 9820
+  resources:
+    requests: { cpu: 10m, memory: 32Mi }
+    limits: { memory: 128Mi }
+  tolerations:
+    - operator: Exists
+  # cgroups are Linux only; keeps the agent off Windows nodes in mixed clusters.
+  nodeSelector:
+    kubernetes.io/os: linux
+  priorityClassName: ""
+  podAnnotations: {}
+  extraArgs: []
+
+operator:
+  # Above 1 the replicas elect a leader through a Lease; only the leader reconciles.
+  replicas: 1
+  interval: 30s
+  # OOM kills and peaks inside the window count; a raise starts a fresh one.
+  window: 1h
+  # Share of limits.memory (0..1) at which a peak working set counts as living at the limit. An OOM kill in the
+  # window always counts.
+  threshold: 0.9
+  # Multiplier for limits.memory on workloads annotated unoom.quench-works.com/raise-memory-limit: "true",
+  # applied once per judgement that still finds them short. A raise also covers the peak plus headroom.
+  raiseFactor: 1.5
+  headroom: 0.25
+  # Give the operator patch rights on Deployments, StatefulSets, DaemonSets, Jobs and pods (resize). It still only
+  # touches workloads annotated unoom.quench-works.com/raise-memory-limit: "true". false = report only.
+  remediate: true
+  # Only watch these namespaces (empty = all); excludeNamespaces wins.
+  namespaces: []
+  excludeNamespaces: []
+  # Only watch namespaces whose labels match this selector, e.g. "unoom.quench-works.com/watch=true".
+  # Combines with the lists above; a namespace labelled later is picked up on the next reconcile.
+  namespaceSelector: ""
+  # Alertmanager base URL; the operator posts a MemoryLimitOOMKilled or MemoryLimitNear alert per container short of memory.
+  alertmanagerURL: ""
+  # A ValidatingAdmissionPolicy that warns (never denies) when a Deployment, StatefulSet or DaemonSet is applied
+  # with limits.memory below the peak working set its MemoryReport measured, or at or below a limit it was OOM
+  # killed at. The API server reads the reports itself. Needs Kubernetes 1.30+.
+  admissionWarning: false
+  port: 9821
+  resources:
+    requests: { cpu: 10m, memory: 64Mi }
+    limits: { memory: 256Mi }
+  nodeSelector:
+    kubernetes.io/os: linux
+  tolerations: []
+  affinity: {}
+  podAnnotations: {}
+  extraArgs: []
+
+# prometheus.io/scrape, port and path on both pod templates, for annotation-based Prometheus discovery (no
+# Prometheus Operator needed). Use serviceMonitor instead when the operator CRDs are installed.
+scrapeAnnotations: true
+
+# Needs the Prometheus Operator CRDs.
+serviceMonitor:
+  enabled: false
+  interval: 30s
+  labels: {}
+# Grafana dashboard as a ConfigMap for the Grafana sidecar: OOM kills, peak working set against the limit, limit
+# hits and memory PSI, per container.
+grafanaDashboard:
+  enabled: false
+  # Namespace the sidecar watches; default the release namespace.
+  namespace: ""
+  labels:
+    grafana_dashboard: "1"
+  annotations: {}
+prometheusRule:
+  enabled: false
+  labels: {}
+  # Fires on the operator's judgement (unoom_workload_at_limit), at each workload's own threshold.
+  for: 5m
+  severity: warning

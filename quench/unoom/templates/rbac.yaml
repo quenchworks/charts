@@ -1,0 +1,107 @@
+{{- $name := include "quench-common.fullname" . }}
+{{- range $c := list "agent" "operator" }}
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ $name }}-{{ $c }}
+  namespace: {{ $.Release.Namespace }}
+  labels: {{- include "quench-common.labels" $ | nindent 4 }}
+---
+{{- end }}
+# The agent only lists the pods on its node, to name the cgroups it reads.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: {{ $name }}-agent
+  labels: {{- include "quench-common.labels" . | nindent 4 }}
+rules:
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [list, watch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: {{ $name }}-operator
+  labels: {{- include "quench-common.labels" . | nindent 4 }}
+rules:
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [get, list{{ if .Values.operator.remediate }}, patch{{ end }}]
+  {{- if .Values.operator.remediate }}
+  # raise-memory-limit on a bare Pod or a Job resizes its running pods in place
+  - apiGroups: [""]
+    resources: [pods/resize]
+    verbs: [patch]
+  {{- end }}
+  # get: a namespace annotated raise-memory-limit opts in its workloads; list: namespaceSelector
+  - apiGroups: [""]
+    resources: [namespaces]
+    verbs: [get{{ if .Values.operator.namespaceSelector }}, list{{ end }}]
+  - apiGroups: [apps]
+    resources: [replicasets]
+    verbs: [get]
+  - apiGroups: [apps]
+    resources: [deployments, statefulsets, daemonsets]
+    verbs: [get{{ if .Values.operator.remediate }}, patch{{ end }}]
+  - apiGroups: [batch]
+    resources: [jobs]
+    verbs: [get{{ if .Values.operator.remediate }}, patch{{ end }}]
+  # Reads VerticalPodAutoscalers so it never raises a limit a VPA in Auto or Recreate mode manages.
+  - apiGroups: [autoscaling.k8s.io]
+    resources: [verticalpodautoscalers]
+    verbs: [list]
+  - apiGroups: [""]
+    resources: [events]
+    verbs: [create]
+  - apiGroups: [unoom.quench-works.com]
+    resources: [memoryreports]
+    verbs: [get, list, create, update]
+  - apiGroups: [unoom.quench-works.com]
+    resources: [memoryreports/status]
+    verbs: [update]
+{{- range $c := list "agent" "operator" }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: {{ $name }}-{{ $c }}
+  labels: {{- include "quench-common.labels" $ | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: {{ $name }}-{{ $c }}
+subjects:
+  - kind: ServiceAccount
+    name: {{ $name }}-{{ $c }}
+    namespace: {{ $.Release.Namespace }}
+{{- end }}
+{{- if gt (int .Values.operator.replicas) 1 }}
+---
+# The operator replicas elect a leader through one Lease in the release namespace.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ $name }}-operator-lease
+  namespace: {{ .Release.Namespace }}
+  labels: {{- include "quench-common.labels" . | nindent 4 }}
+rules:
+  - apiGroups: [coordination.k8s.io]
+    resources: [leases]
+    verbs: [get, create, update]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ $name }}-operator-lease
+  namespace: {{ .Release.Namespace }}
+  labels: {{- include "quench-common.labels" . | nindent 4 }}
+subjects:
+  - kind: ServiceAccount
+    name: {{ $name }}-operator
+    namespace: {{ .Release.Namespace }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: {{ $name }}-operator-lease
+{{- end }}
