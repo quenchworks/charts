@@ -1,0 +1,25 @@
+K8up {{ .Chart.AppVersion }} watches every namespace for Schedule, Backup, Restore, Check and Prune resources.
+
+Backup pods run {{ include "quench-common.image" . }}, as uid 1001 unless the resource sets a
+podSecurityContext. To read PVCs owned by another uid, set spec.podSecurityContext on the Backup or
+Schedule (runAsUser, or fsGroup for volumes that support it).
+
+A first backup, in the namespace whose PVCs it covers:
+
+  kubectl create secret generic backup-repo --from-literal=password=<restic repository password>
+  kubectl create secret generic backup-credentials --from-literal=username=<S3 key> --from-literal=password=<S3 secret>
+  kubectl apply -f - <<YAML
+  apiVersion: k8up.io/v1
+  kind: Backup
+  metadata: { name: first }
+  spec:
+    backend:
+      repoPasswordSecretRef: { name: backup-repo, key: password }
+      s3:
+        endpoint: https://s3.example.com
+        bucket: backups
+        accessKeyIDSecretRef: { name: backup-credentials, key: username }
+        secretAccessKeySecretRef: { name: backup-credentials, key: password }
+  YAML
+
+Keep the repository password somewhere outside the cluster: without it the backups cannot be read.
