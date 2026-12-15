@@ -60,9 +60,12 @@ jobs:
           # over the last 5m, which returns every raw sample in the window.
           curl -fsS -d 'quench_gate_metric 123' 'http://127.0.0.1:8428/api/v1/import/prometheus'
           # force the in-memory part to be queryable
-          curl -fsS 'http://127.0.0.1:8428/internal/force_flush' >/dev/null || true
-          sleep 3
-          out="$(curl -fsS 'http://127.0.0.1:8428/api/v1/query?query=quench_gate_metric%5B5m%5D')"
+          curl -fsS -X POST 'http://127.0.0.1:8428/internal/force_flush' >/dev/null || true
+          for i in $(seq 10); do
+            sleep 3
+            out="$(curl -fsS 'http://127.0.0.1:8428/api/v1/query?query=quench_gate_metric%5B5m%5D')"
+            grep -q '"123"' <<<"$out" && break
+          done
           echo "$out"
           echo "$out" | >/dev/null grep '"123"'
 
@@ -77,9 +80,12 @@ jobs:
           out="$(curl -fsS --cacert /tmp/ca.crt https://localhost:8443/health)"
           grep -q '^OK$' <<<"$out" || { echo "health over HTTPS: $out"; exit 1; }
           curl -fsS --cacert /tmp/ca.crt -d 'quench_tls_metric 7' https://localhost:8443/api/v1/import/prometheus
-          curl -fsS --cacert /tmp/ca.crt https://localhost:8443/internal/force_flush >/dev/null || true
-          sleep 3
-          out="$(curl -fsS --cacert /tmp/ca.crt 'https://localhost:8443/api/v1/query?query=quench_tls_metric%5B5m%5D')"
+          curl -fsS -X POST --cacert /tmp/ca.crt https://localhost:8443/internal/force_flush >/dev/null || true
+          for i in $(seq 10); do
+            sleep 3
+            out="$(curl -fsS --cacert /tmp/ca.crt 'https://localhost:8443/api/v1/query?query=quench_tls_metric%5B5m%5D')"
+            grep -q '"7"' <<<"$out" && break
+          done
           grep -q '"7"' <<<"$out" || { echo "query over HTTPS: $out"; exit 1; }
           echo "VictoriaMetrics: HTTPS API on Service port 443 verified against the chart CA"
 
