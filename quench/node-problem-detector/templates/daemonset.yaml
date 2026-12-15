@@ -1,0 +1,119 @@
+{{- $logMonitors := list "/config/kernel-monitor.json" "/config/readonly-monitor.json" }}
+{{- range $name, $_ := .Values.customMonitors }}{{ $logMonitors = append $logMonitors (printf "/custom-config/%s" $name) }}{{ end }}
+{{- $logMonitors = concat $logMonitors .Values.extraLogMonitors }}
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: {{ include "quench-common.fullname" . }}
+  labels:
+    {{- include "quench-common.labels" . | nindent 4 }}
+spec:
+  selector:
+    matchLabels:
+      {{- include "quench-common.selectorLabels" . | nindent 6 }}
+  updateStrategy:
+    type: RollingUpdate
+    rollingUpdate: { maxUnavailable: 1 }
+  template:
+    metadata:
+      labels:
+        {{- include "quench-common.selectorLabels" . | nindent 8 }}
+        {{- include "quench-common.podLabels" . | nindent 8 }}
+      annotations:
+        checksum/custom-config: {{ toJson .Values.customMonitors | sha256sum }}
+    spec:
+      serviceAccountName: {{ include "quench-common.fullname" . }}
+      # Reports NodeConditions and Events through the API server; quench-common leaves the token off.
+      automountServiceAccountToken: true
+      {{- include "quench-common.podSpecFields" . | nindent 6 }}
+      containers:
+        - name: node-problem-detector
+          image: {{ include "quench-common.image" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: ["/usr/bin/node-problem-detector"]
+          args:
+            - --logtostderr
+            - --config.system-log-monitor={{ join "," $logMonitors }}
+            {{- if .Values.systemStatsMonitor }}
+            - --config.system-stats-monitor=/config/system-stats-monitor.json
+            {{- end }}
+            - --address=0.0.0.0
+            - --port=20256
+            - --prometheus-address=0.0.0.0
+            - --prometheus-port=20257
+            - --k8s-exporter-heartbeat-period={{ .Values.heartbeatPeriod }}
+            {{- with .Values.extraArgs }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+          env:
+            - name: NODE_NAME
+              valueFrom: { fieldRef: { fieldPath: spec.nodeName } }
+            {{- with .Values.extraEnvVars }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+          # /dev/kmsg is readable only by a privileged root process; the kernel monitor needs it.
+          securityContext:
+            privileged: true
+            runAsUser: 0
+            readOnlyRootFilesystem: true
+          ports:
+            - { name: health, containerPort: 20256, protocol: TCP }
+            - { name: metrics, containerPort: 20257, protocol: TCP }
+          livenessProbe:
+            httpGet: { path: /healthz, port: health }
+            initialDelaySeconds: 10
+            periodSeconds: 20
+          readinessProbe:
+            httpGet: { path: /healthz, port: health }
+            periodSeconds: 10
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+          volumeMounts:
+            - { name: kmsg, mountPath: /dev/kmsg, readOnly: true }
+            - { name: log, mountPath: /var/log, readOnly: true }
+            - { name: localtime, mountPath: /etc/localtime, readOnly: true }
+            {{- if .Values.customMonitors }}
+            - { name: custom-config, mountPath: /custom-config, readOnly: true }
+            {{- end }}
+      volumes:
+        - name: kmsg
+          hostPath: { path: /dev/kmsg, type: CharDevice }
+        - name: log
+          hostPath: { path: /var/log }
+        - name: localtime
+          hostPath: { path: /etc/localtime, type: FileOrCreate }
+        {{- if .Values.customMonitors }}
+        - name: custom-config
+          configMap: { name: {{ include "quench-common.fullname" . }}-custom-config }
+        {{- end }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "quench-common.fullname" . }}-metrics
+  labels:
+    {{- include "quench-common.labels" . | nindent 4 }}
+spec:
+  type: ClusterIP
+  ports:
+    - { name: metrics, port: 20257, targetPort: metrics, protocol: TCP }
+  selector:
+    {{- include "quench-common.selectorLabels" . | nindent 4 }}
+{{- if .Values.customMonitors }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "quench-common.fullname" . }}-custom-config
+  labels:
+    {{- include "quench-common.labels" . | nindent 4 }}
+data:
+  {{- range $name, $cfg := .Values.customMonitors }}
+  {{ $name }}: |
+    {{- if kindIs "string" $cfg }}
+    {{- $cfg | nindent 4 }}
+    {{- else }}
+    {{- toPrettyJson $cfg | nindent 4 }}
+    {{- end }}
+  {{- end }}
+{{- end }}
