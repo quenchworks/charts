@@ -24,18 +24,19 @@ helm install policy oci://ghcr.io/quenchworks/charts/policy-stack -n policy --cr
 Then add policies, for example an audit-only rule:
 
 ```yaml
-apiVersion: kyverno.io/v1
-kind: ClusterPolicy
+apiVersion: policies.kyverno.io/v1
+kind: ValidatingPolicy
 metadata: {name: require-team-label}
 spec:
-  validationFailureAction: Audit
-  background: true
-  rules:
-    - name: check-team-label
-      match: {any: [{resources: {kinds: [Pod]}}]}
-      validate:
-        message: "every Pod must carry the label team"
-        pattern: {metadata: {labels: {team: "?*"}}}
+  validationActions: [Audit]
+  evaluation:
+    background: {enabled: true}
+  matchConstraints:
+    resourceRules:
+      - {apiGroups: [""], apiVersions: [v1], operations: [CREATE, UPDATE], resources: [pods]}
+  validations:
+    - expression: "has(object.metadata.labels) && 'team' in object.metadata.labels && object.metadata.labels['team'] != ''"
+      message: "every Pod must carry the label team"
 ```
 
 Results:

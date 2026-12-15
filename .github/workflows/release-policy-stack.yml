@@ -59,11 +59,22 @@ jobs:
             case "$eps" in *true*) break;; esac
             sleep 2
           done
-          printf '%s\n' 'apiVersion: kyverno.io/v1' 'kind: ClusterPolicy' 'metadata: {name: require-team-label}' \
-            'spec:' '  validationFailureAction: Audit' '  background: true' '  rules:' \
-            '    - name: check-team-label' '      match: {any: [{resources: {kinds: [Pod]}}]}' \
-            '      validate:' '        message: "every Pod must carry the label team"' \
-            '        pattern: {metadata: {labels: {team: "?*"}}}' > /tmp/policy.yaml
+          # Kyverno 1.20 runs policies.kyverno.io policies only; Audit + background scan writes PolicyReports
+          cat > /tmp/policy.yaml <<'YAML'
+          apiVersion: policies.kyverno.io/v1
+          kind: ValidatingPolicy
+          metadata: {name: require-team-label}
+          spec:
+            validationActions: [Audit]
+            evaluation:
+              background: {enabled: true}
+            matchConstraints:
+              resourceRules:
+                - {apiGroups: [""], apiVersions: [v1], operations: [CREATE, UPDATE], resources: [pods]}
+            validations:
+              - expression: "has(object.metadata.labels) && 'team' in object.metadata.labels && object.metadata.labels['team'] != ''"
+                message: "every Pod must carry the label team"
+          YAML
           ok=""
           for _ in $(seq 1 30); do kubectl apply -f /tmp/policy.yaml && { ok=1; break; }; sleep 5; done
           test -n "$ok"
