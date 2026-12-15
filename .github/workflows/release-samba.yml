@@ -1,0 +1,141 @@
+name: release-samba
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "quench/samba/**"
+      - ".github/workflows/release-samba.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write        # push the OCI chart to GHCR
+  id-token: write
+
+env:
+  CHART_DIR: quench/samba
+  OCI_REPO: oci://ghcr.io/quenchworks/charts
+
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: azure/setup-helm@9bc31f4ebc9c6b171d7bfbaa5d006ae7abdb4310 # v5.0.1
+      - uses: helm/kind-action@1544676c07bb3570fcb70166beaa07c4528fd4aa # v1.15.1
+      - uses: sigstore/cosign-installer@7e8b541eb2e61bf99390e1afd4be13a184e9ebc5 # v3.10.1
+
+      # cosign signs by pushing to GHCR and reads ~/.docker/config.json for creds.
+      # docker/login-action writes there (helm/oras logins do not).
+      - name: Log in to GHCR (for cosign)
+        uses: docker/login-action@81c6f93d4bc991e510b342a00b419b3bb4efc5c6 # v4.7.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Lint and template
+        run: |
+          helm dependency build "${CHART_DIR}"
+          helm lint "${CHART_DIR}" -f "${CHART_DIR}/ci/default-values.yaml"
+          helm template "${CHART_DIR}" -f "${CHART_DIR}/ci/default-values.yaml" >/dev/null
+
+      - name: Install gate (kind)
+        run: |
+          set -euo pipefail
+          helm install files "$CHART_DIR" -n files --create-namespace -f "$CHART_DIR/ci/default-values.yaml" --wait --timeout 5m
+          kubectl -n files rollout status sts/files-samba --timeout=180s
+          PASS=$(kubectl -n files get secret files-samba -o jsonpath='{.data.password}' | base64 -d)
+          test ${#PASS} -eq 32
+          IMG=$(kubectl -n files get sts files-samba -o jsonpath='{.spec.template.spec.containers[0].image}')
+          # A separate client pod (the same image carries smbclient) signs in over the Service.
+          client() {
+          kubectl -n files run "$1" --image="$IMG" --restart=Never --command -- smbclient //files-samba.files.svc.cluster.local/share -U "smb%$2" -c "$3"
+          kubectl -n files wait --for=jsonpath='{.status.phase}'="$4" pod/"$1" --timeout=120s
+          kubectl -n files logs "$1"
+          }
+          out=$(client write "$PASS" 'mkdir qw-gate; ls' Succeeded)
+          grep -q qw-gate <<<"$out"
+          ! grep -q NT_STATUS <<<"$out"
+          test "$(kubectl -n files exec files-samba-0 -- stat -c %u /share/qw-gate)" = 1001
+          echo "  smb signed in over the Service, created /share/qw-gate, owned by uid 1001 on the volume"
+          out=$(client wrong not-the-password ls Failed)
+          grep -q NT_STATUS_LOGON_FAILURE <<<"$out"
+          echo "  wrong password refused"
+          kubectl -n files delete pod write wrong
+          # The password survives an upgrade and a restart re-applies it.
+          helm upgrade files "$CHART_DIR" -n files -f "$CHART_DIR/ci/default-values.yaml" --wait --timeout 5m
+          test "$(kubectl -n files get secret files-samba -o jsonpath='{.data.password}' | base64 -d)" = "$PASS"
+          uid=$(kubectl -n files get pod files-samba-0 -o jsonpath='{.metadata.uid}')
+          kubectl -n files delete pod files-samba-0
+          # rollout status can return before the replacement exists; wait for a new pod, Ready, behind the Service.
+          for i in $(seq 60); do n=$(kubectl -n files get pod files-samba-0 -o jsonpath='{.metadata.uid}' 2>/dev/null || true); [ -n "$n" ] && [ "$n" != "$uid" ] && break; sleep 2; done
+          kubectl -n files wait --for=condition=Ready pod/files-samba-0 --timeout=180s
+          ip=$(kubectl -n files get pod files-samba-0 -o jsonpath='{.status.podIP}')
+          kubectl -n files wait --for=jsonpath='{.subsets[0].addresses[0].ip}'="$ip" endpoints/files-samba --timeout=60s
+          out=$(client again "$PASS" ls Succeeded)
+          grep -q qw-gate <<<"$out"
+          echo "install gate OK: authenticated write over the Service as uid 1001, wrong password refused, password and data kept across upgrade and restart"
+
+      - name: Why the install gate failed
+        if: failure()
+        run: |
+          kubectl -n files get pods,pvc,endpoints -o wide || true
+          kubectl -n files logs sts/files-samba --tail=200 || true
+          for p in write wrong again; do kubectl -n files logs $p 2>/dev/null || true; done
+          kubectl -n files describe pod files-samba-0 | tail -30 || true
+          kubectl get events -A --sort-by=.lastTimestamp | tail -40 || true
+
+      # A push that edits this workflow re-runs the whole release, including for a
+      # chart whose version is already published (one bulk edit once fired 161
+      # releases). The gate above still runs, which is what a workflow edit needs;
+      # an existing version is never re-pushed, re-signed or overwritten. Manual
+      # dispatch always publishes: that is an explicit operator decision.
+      - name: Skip a version that is already published
+        id: published
+        run: |
+          name="$(awk '/^name:/{print $2; exit}' "${CHART_DIR}/Chart.yaml")"
+          ver="$(awk '/^version:/{print $2; exit}' "${CHART_DIR}/Chart.yaml")"
+          if [ "${{ github.event_name }}" = push ] && helm show chart "${OCI_REPO}/${name}" --version "${ver}" >/dev/null 2>&1; then
+            echo "::notice::${name} ${ver} is already on GHCR; gate ran, nothing re-published. Bump the chart version to release."
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Package and push (OCI)
+        if: steps.published.outputs.skip != 'true'
+        id: push
+        run: |
+          set -o pipefail
+          echo "${{ secrets.GITHUB_TOKEN }}" | helm registry login ghcr.io -u "${{ github.actor }}" --password-stdin
+          helm package "${CHART_DIR}" -d ./dist
+          helm push ./dist/samba-*.tgz "${OCI_REPO}" 2>&1 | tee push.txt
+          digest="$(awk '/Digest:/ {print $2}' push.txt)"
+          test -n "$digest"
+          echo "digest=${digest}" >> "$GITHUB_OUTPUT"
+
+      - name: Sign chart (cosign keyless)
+        if: steps.published.outputs.skip != 'true'
+        env:
+          COSIGN_YES: "true"
+        run: |
+          cosign sign "ghcr.io/quenchworks/charts/samba@${{ steps.push.outputs.digest }}"
+
+      - name: Set up oras
+        if: steps.published.outputs.skip != 'true'
+        uses: oras-project/setup-oras@5e2f2482b30b0cb3e14e67f89a80c88c659a7c63 # v2.0.3
+
+      - name: Publish ArtifactHub metadata (verified publisher)
+        if: steps.published.outputs.skip != 'true'
+        run: |
+          if grep -qE '^repositoryID:[[:space:]]*REPLACE_WITH' "${CHART_DIR}/artifacthub-repo.yml"; then
+            echo "::warning::artifacthub-repo.yml has a placeholder repositoryID; skipping metadata push."
+            exit 0
+          fi
+          echo "${{ secrets.GITHUB_TOKEN }}" | oras login ghcr.io -u "${{ github.actor }}" --password-stdin
+          cd "${CHART_DIR}"
+          oras push ghcr.io/quenchworks/charts/samba:artifacthub.io \
+            --config /dev/null:application/vnd.cncf.artifacthub.config.v1+yaml \
+            "artifacthub-repo.yml:application/vnd.cncf.artifacthub.repository-metadata.layer.v1.yaml"
