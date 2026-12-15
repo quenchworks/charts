@@ -1,0 +1,165 @@
+name: release-juicefs-csi-driver
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "quench/juicefs-csi-driver/**"
+      - ".github/workflows/release-juicefs-csi-driver.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write        # push the OCI chart to GHCR
+  id-token: write
+
+env:
+  CHART_DIR: quench/juicefs-csi-driver
+  OCI_REPO: oci://ghcr.io/quenchworks/charts
+
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: azure/setup-helm@9bc31f4ebc9c6b171d7bfbaa5d006ae7abdb4310 # v5.0.1
+      - uses: helm/kind-action@1544676c07bb3570fcb70166beaa07c4528fd4aa # v1.15.1
+      - uses: sigstore/cosign-installer@7e8b541eb2e61bf99390e1afd4be13a184e9ebc5 # v3.10.1
+
+      # cosign signs by pushing to GHCR and reads ~/.docker/config.json for creds.
+      # docker/login-action writes there (helm/oras logins do not).
+      - name: Log in to GHCR (for cosign)
+        uses: docker/login-action@81c6f93d4bc991e510b342a00b419b3bb4efc5c6 # v4.7.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Lint and template
+        run: |
+          helm dependency build "${CHART_DIR}"
+          helm lint "${CHART_DIR}" -f "${CHART_DIR}/ci/default-values.yaml"
+          helm template "${CHART_DIR}" -f "${CHART_DIR}/ci/default-values.yaml" >/dev/null
+
+      - name: Install gate (kind)
+        run: |
+          set -euo pipefail
+          BB=ghcr.io/quenchworks/images/busybox@sha256:5c357f5a8445ac363c19e994059a1bc2b5a3c060ca3a37eda53a95ffd9eb295b
+          # Metadata in the published Valkey chart, data in a bucket on the published VersityGW chart (S3 over a PVC).
+          kubectl create namespace jfs-deps
+          helm install meta oci://ghcr.io/quenchworks/charts/valkey -n jfs-deps --set networkPolicy.allowExternal=true --wait --timeout 5m
+          vp=$(kubectl -n jfs-deps get secret meta-valkey -o jsonpath='{.data.valkey-password}' | base64 -d); [ -n "$vp" ]
+          # JuiceFS sends the region as CreateBucket's LocationConstraint, which S3 servers refuse for us-east-1
+          helm install s3 oci://ghcr.io/quenchworks/charts/versitygw -n jfs-deps --set networkPolicy.allowExternal=true --set 'globalArgs={--region,gate-1}' --wait --timeout 5m
+          ak=$(kubectl -n jfs-deps get secret s3-versitygw -o jsonpath='{.data.access-key}' | base64 -d)
+          sk=$(kubectl -n jfs-deps get secret s3-versitygw -o jsonpath='{.data.secret-key}' | base64 -d)
+          helm install jfs "$CHART_DIR" -n juicefs --create-namespace -f "$CHART_DIR/ci/default-values.yaml" --wait --timeout 5m \
+            --set storageClass.create=true --set storageClass.backend.name=gate \
+            --set storageClass.backend.metaurl="redis://:$vp@meta-valkey.jfs-deps.svc.cluster.local:6379/1" \
+            --set storageClass.backend.storage=minio \
+            --set storageClass.backend.bucket=http://s3-versitygw.jfs-deps.svc.cluster.local:7070/jfs?region=gate-1 \
+            --set storageClass.backend.accessKey="$ak" --set storageClass.backend.secretKey="$sk"
+          kubectl -n juicefs rollout status deploy/jfs-juicefs-csi-driver-csi-controller --timeout=180s
+          kubectl -n juicefs rollout status ds/jfs-juicefs-csi-driver-csi-node --timeout=180s
+          kubectl apply -f - <<YAML
+          apiVersion: v1
+          kind: PersistentVolumeClaim
+          metadata: { name: shared }
+          spec:
+            storageClassName: juicefs
+            accessModes: [ReadWriteMany]
+            resources: { requests: { storage: 1Gi } }
+          YAML
+          kubectl wait --for=jsonpath='{.status.phase}'=Bound pvc/shared --timeout=180s
+          pod() {
+          kubectl apply -f - <<YAML
+          apiVersion: v1
+          kind: Pod
+          metadata: { name: $1 }
+          spec:
+            restartPolicy: Never
+            securityContext: { runAsUser: 1001, runAsGroup: 1001, runAsNonRoot: true, seccompProfile: { type: RuntimeDefault } }
+            containers:
+              - name: c
+                image: $BB
+                command: ["sh", "-c", "$2"]
+                securityContext: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
+                volumeMounts: [{ name: d, mountPath: /data }]
+            volumes: [{ name: d, persistentVolumeClaim: { claimName: shared } }]
+          YAML
+          kubectl wait --for=jsonpath='{.status.phase}'=Succeeded pod/$1 --timeout=300s
+          }
+          pod writer 'echo qw-juicefs-proof > /data/proof && ls -ln /data/proof'
+          kubectl logs writer
+          img=$(kubectl -n juicefs get pods -l app.kubernetes.io/name=juicefs-mount -o jsonpath='{.items[0].spec.containers[0].image}')
+          echo "  mount pod image: $img"
+          test "$img" = "$(helm -n juicefs get values jfs -a -o json | python3 -c 'import json,sys; v=json.load(sys.stdin)["image"]; print(v["repository"]+"@"+v["digest"])')"
+          kubectl delete pod writer
+          pod reader 'cat /data/proof'
+          test "$(kubectl logs reader)" = qw-juicefs-proof
+          kubectl delete pod reader
+          kubectl delete pvc shared --wait=true --timeout=120s
+          echo "install gate OK: a ReadWriteMany JuiceFS claim on Valkey metadata and an S3 bucket, written by one nonroot pod and read by another, through mount pods on our image"
+
+      - name: Why the install gate failed
+        if: failure()
+        run: |
+          kubectl get pods,pvc,pv -A -o wide || true
+          kubectl -n juicefs logs deploy/jfs-juicefs-csi-driver-csi-controller -c juicefs-plugin --tail=150 || true
+          kubectl -n juicefs logs ds/jfs-juicefs-csi-driver-csi-node -c juicefs-plugin --tail=150 || true
+          for p in $(kubectl -n juicefs get pods -l app.kubernetes.io/name=juicefs-mount -o name); do echo "== $p"; kubectl -n juicefs logs "$p" --tail=80 || true; done
+          kubectl describe pod writer reader 2>/dev/null | tail -40 || true
+          kubectl get events -A --sort-by=.lastTimestamp | tail -40 || true
+
+      # A push that edits this workflow re-runs the whole release, including for a
+      # chart whose version is already published (one bulk edit once fired 161
+      # releases). The gate above still runs, which is what a workflow edit needs;
+      # an existing version is never re-pushed, re-signed or overwritten. Manual
+      # dispatch always publishes: that is an explicit operator decision.
+      - name: Skip a version that is already published
+        id: published
+        run: |
+          name="$(awk '/^name:/{print $2; exit}' "${CHART_DIR}/Chart.yaml")"
+          ver="$(awk '/^version:/{print $2; exit}' "${CHART_DIR}/Chart.yaml")"
+          if [ "${{ github.event_name }}" = push ] && helm show chart "${OCI_REPO}/${name}" --version "${ver}" >/dev/null 2>&1; then
+            echo "::notice::${name} ${ver} is already on GHCR; gate ran, nothing re-published. Bump the chart version to release."
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Package and push (OCI)
+        if: steps.published.outputs.skip != 'true'
+        id: push
+        run: |
+          set -o pipefail
+          echo "${{ secrets.GITHUB_TOKEN }}" | helm registry login ghcr.io -u "${{ github.actor }}" --password-stdin
+          helm package "${CHART_DIR}" -d ./dist
+          helm push ./dist/juicefs-csi-driver-*.tgz "${OCI_REPO}" 2>&1 | tee push.txt
+          digest="$(awk '/Digest:/ {print $2}' push.txt)"
+          test -n "$digest"
+          echo "digest=${digest}" >> "$GITHUB_OUTPUT"
+
+      - name: Sign chart (cosign keyless)
+        if: steps.published.outputs.skip != 'true'
+        env:
+          COSIGN_YES: "true"
+        run: |
+          cosign sign "ghcr.io/quenchworks/charts/juicefs-csi-driver@${{ steps.push.outputs.digest }}"
+
+      - name: Set up oras
+        if: steps.published.outputs.skip != 'true'
+        uses: oras-project/setup-oras@5e2f2482b30b0cb3e14e67f89a80c88c659a7c63 # v2.0.3
+
+      - name: Publish ArtifactHub metadata (verified publisher)
+        if: steps.published.outputs.skip != 'true'
+        run: |
+          if grep -qE '^repositoryID:[[:space:]]*REPLACE_WITH' "${CHART_DIR}/artifacthub-repo.yml"; then
+            echo "::warning::artifacthub-repo.yml has a placeholder repositoryID; skipping metadata push."
+            exit 0
+          fi
+          echo "${{ secrets.GITHUB_TOKEN }}" | oras login ghcr.io -u "${{ github.actor }}" --password-stdin
+          cd "${CHART_DIR}"
+          oras push ghcr.io/quenchworks/charts/juicefs-csi-driver:artifacthub.io \
+            --config /dev/null:application/vnd.cncf.artifacthub.config.v1+yaml \
+            "artifacthub-repo.yml:application/vnd.cncf.artifacthub.repository-metadata.layer.v1.yaml"

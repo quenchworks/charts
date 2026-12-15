@@ -1,0 +1,57 @@
+{{- if .Values.storageClass.create }}
+{{- $sc := .Values.storageClass -}}
+{{- $secret := $sc.existingSecret | default (printf "%s-volume" (include "quench-common.fullname" .)) -}}
+{{- if not $sc.existingSecret }}
+{{- if not (and $sc.backend.name $sc.backend.metaurl) }}
+{{- fail "storageClass.create needs storageClass.backend.name and .metaurl, or storageClass.existingSecret" }}
+{{- end }}
+apiVersion: v1
+kind: Secret
+metadata:
+  name: {{ $secret }}
+  labels:
+    {{- include "quench-common.labels" . | nindent 4 }}
+type: Opaque
+stringData:
+  name: {{ $sc.backend.name | quote }}
+  metaurl: {{ $sc.backend.metaurl | quote }}
+  {{- with $sc.backend.storage }}
+  storage: {{ . | quote }}
+  {{- end }}
+  {{- with $sc.backend.bucket }}
+  bucket: {{ . | quote }}
+  {{- end }}
+  {{- with $sc.backend.accessKey }}
+  access-key: {{ . | quote }}
+  {{- end }}
+  {{- with $sc.backend.secretKey }}
+  secret-key: {{ . | quote }}
+  {{- end }}
+---
+{{- end }}
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: {{ $sc.name }}
+  labels:
+    {{- include "quench-common.labels" . | nindent 4 }}
+  {{- if $sc.defaultClass }}
+  annotations:
+    storageclass.kubernetes.io/is-default-class: "true"
+  {{- end }}
+provisioner: {{ .Values.driverName }}
+parameters:
+  csi.storage.k8s.io/provisioner-secret-name: {{ $secret }}
+  csi.storage.k8s.io/provisioner-secret-namespace: {{ .Release.Namespace }}
+  csi.storage.k8s.io/node-publish-secret-name: {{ $secret }}
+  csi.storage.k8s.io/node-publish-secret-namespace: {{ .Release.Namespace }}
+  csi.storage.k8s.io/controller-expand-secret-name: {{ $secret }}
+  csi.storage.k8s.io/controller-expand-secret-namespace: {{ .Release.Namespace }}
+reclaimPolicy: {{ $sc.reclaimPolicy }}
+allowVolumeExpansion: {{ $sc.allowVolumeExpansion }}
+volumeBindingMode: Immediate
+{{- with $sc.mountOptions }}
+mountOptions:
+  {{- toYaml . | nindent 2 }}
+{{- end }}
+{{- end }}

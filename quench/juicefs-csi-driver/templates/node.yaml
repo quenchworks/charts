@@ -1,0 +1,120 @@
+{{- $fn := include "quench-common.fullname" . -}}
+{{- $kubelet := trimSuffix "/" .Values.kubeletDir -}}
+{{- $plugin := printf "%s/csi-plugins/%s" $kubelet .Values.driverName -}}
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  # the driver picks its mode from POD_NAME: it must contain "csi-node", else it exits 0
+  name: {{ $fn }}-csi-node
+  labels:
+    {{- include "quench-common.labels" . | nindent 4 }}
+spec:
+  selector:
+    matchLabels:
+      {{- include "quench-common.selectorLabels" . | nindent 6 }}
+      app.kubernetes.io/component: node
+  updateStrategy:
+    type: RollingUpdate
+    rollingUpdate: { maxUnavailable: "50%" }
+  template:
+    metadata:
+      annotations:
+        checksum/config: {{ toYaml .Values.config | sha256sum }}
+        {{- with .Values.podAnnotations }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      labels:
+        {{- include "quench-common.selectorLabels" . | nindent 8 }}
+        {{- include "quench-common.podLabels" . | nindent 8 }}
+        app.kubernetes.io/component: node
+        # the driver looks CSI pods up by upstream's app label
+        app: juicefs-csi-node
+    spec:
+      serviceAccountName: {{ $fn }}-node
+      priorityClassName: {{ .Values.node.priorityClassName }}
+      dnsPolicy: ClusterFirstWithHostNet
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      containers:
+        # Starts a mount pod per volume and bind-mounts it into the kubelet's pod directories (Bidirectional),
+        # hence privileged; /dev for FUSE, /tmp holds the FUSE fd that lets a restarted mount pod resume.
+        - name: juicefs-plugin
+          image: {{ include "quench-common.image" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          args:
+            - --endpoint=unix:/csi/csi.sock
+            - --logtostderr
+            - --nodeid=$(NODE_NAME)
+            - --enable-manager=true
+            - --config=/etc/config/config.yaml
+            {{- range .Values.extraArgs }}
+            - {{ . | quote }}
+            {{- end }}
+          env:
+            {{- include "juicefs-csi-driver.env" . | nindent 12 }}
+            - name: HOST_IP
+              valueFrom: { fieldRef: { fieldPath: status.hostIP } }
+            - { name: KUBELET_PORT, value: "10250" }
+          securityContext:
+            privileged: true
+          ports:
+            - { name: healthz, containerPort: 9909 }
+          {{- include "juicefs-csi-driver.probe" . | nindent 10 }}
+          resources:
+            {{- toYaml .Values.node.resources | nindent 12 }}
+          volumeMounts:
+            - { name: kubelet-dir, mountPath: {{ $kubelet }}, mountPropagation: Bidirectional }
+            - { name: plugin-dir, mountPath: /csi }
+            - { name: device-dir, mountPath: /dev }
+            - { name: jfs-dir, mountPath: /jfs, mountPropagation: Bidirectional }
+            - { name: jfs-root-dir, mountPath: /root/.juicefs, mountPropagation: Bidirectional }
+            - { name: juicefs-config, mountPath: /etc/config }
+            - { name: jfs-fuse-fd, mountPath: /tmp }
+        - name: node-driver-registrar
+          image: "{{ .Values.registrar.repository }}@{{ .Values.registrar.digest }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          args: [--csi-address=/csi/csi.sock, "--kubelet-registration-path={{ $plugin }}/csi.sock", --v=2]
+          securityContext: &sidecar
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+          resources:
+            {{- toYaml .Values.sidecarResources | nindent 12 }}
+          volumeMounts:
+            - { name: plugin-dir, mountPath: /csi }
+            - { name: registration-dir, mountPath: /registration }
+        - name: liveness-probe
+          image: "{{ .Values.livenessProbe.repository }}@{{ .Values.livenessProbe.digest }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          args: [--csi-address=/csi/csi.sock, --health-port=9909]
+          securityContext: *sidecar
+          resources:
+            {{- toYaml .Values.sidecarResources | nindent 12 }}
+          volumeMounts:
+            - { name: plugin-dir, mountPath: /csi }
+      volumes:
+        - name: kubelet-dir
+          hostPath: { path: {{ $kubelet }}, type: Directory }
+        - name: plugin-dir
+          hostPath: { path: {{ $plugin }}/, type: DirectoryOrCreate }
+        - name: registration-dir
+          hostPath: { path: {{ $kubelet }}/plugins_registry/, type: Directory }
+        - name: device-dir
+          hostPath: { path: /dev, type: Directory }
+        - name: jfs-fuse-fd
+          hostPath: { path: /var/run/juicefs-csi, type: DirectoryOrCreate }
+        {{- include "juicefs-csi-driver.hostVolumes" . | nindent 8 }}
+      {{- with .Values.node.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.node.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.node.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}

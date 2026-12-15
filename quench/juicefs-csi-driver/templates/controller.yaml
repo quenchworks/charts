@@ -1,0 +1,109 @@
+{{- $fn := include "quench-common.fullname" . -}}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  # the driver picks its mode from POD_NAME: it must contain "csi-controller" (or "csi-node"), else it exits 0
+  name: {{ $fn }}-csi-controller
+  labels:
+    {{- include "quench-common.labels" . | nindent 4 }}
+spec:
+  replicas: {{ .Values.controller.replicas }}
+  selector:
+    matchLabels:
+      {{- include "quench-common.selectorLabels" . | nindent 6 }}
+      app.kubernetes.io/component: controller
+  template:
+    metadata:
+      annotations:
+        checksum/config: {{ toYaml .Values.config | sha256sum }}
+        {{- with .Values.podAnnotations }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      labels:
+        {{- include "quench-common.selectorLabels" . | nindent 8 }}
+        {{- include "quench-common.podLabels" . | nindent 8 }}
+        app.kubernetes.io/component: controller
+        # the driver looks CSI pods up by upstream's app label
+        app: juicefs-csi-controller
+    spec:
+      serviceAccountName: {{ $fn }}-controller
+      priorityClassName: {{ .Values.controller.priorityClassName }}
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      containers:
+        # Provisioning mounts the volume to create and delete each PV's subdirectory, hence privileged.
+        - name: juicefs-plugin
+          image: {{ include "quench-common.image" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          args:
+            - --endpoint=unix:///var/lib/csi/sockets/pluginproxy/csi.sock
+            - --logtostderr
+            - --nodeid=$(NODE_NAME)
+            - --leader-election
+            - --config=/etc/config/config.yaml
+            {{- range .Values.extraArgs }}
+            - {{ . | quote }}
+            {{- end }}
+          env:
+            {{- include "juicefs-csi-driver.env" . | nindent 12 }}
+          securityContext:
+            privileged: true
+            capabilities: { add: [SYS_ADMIN] }
+          ports:
+            - { name: healthz, containerPort: 9909 }
+          {{- include "juicefs-csi-driver.probe" . | nindent 10 }}
+          resources:
+            {{- toYaml .Values.controller.resources | nindent 12 }}
+          volumeMounts:
+            - { name: socket-dir, mountPath: /var/lib/csi/sockets/pluginproxy/ }
+            - { name: jfs-dir, mountPath: /jfs, mountPropagation: Bidirectional }
+            - { name: jfs-root-dir, mountPath: /root/.juicefs, mountPropagation: Bidirectional }
+            - { name: juicefs-config, mountPath: /etc/config }
+        - name: csi-provisioner
+          image: "{{ .Values.provisioner.repository }}@{{ .Values.provisioner.digest }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          args: [--csi-address=/var/lib/csi/sockets/pluginproxy/csi.sock, --timeout=60s, --leader-election, --v=2]
+          securityContext: &sidecar
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+          resources:
+            {{- toYaml .Values.sidecarResources | nindent 12 }}
+          volumeMounts:
+            - { name: socket-dir, mountPath: /var/lib/csi/sockets/pluginproxy/ }
+        - name: csi-resizer
+          image: "{{ .Values.resizer.repository }}@{{ .Values.resizer.digest }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          args: [--csi-address=/var/lib/csi/sockets/pluginproxy/csi.sock, --timeout=20s, --leader-election, --v=2]
+          securityContext: *sidecar
+          resources:
+            {{- toYaml .Values.sidecarResources | nindent 12 }}
+          volumeMounts:
+            - { name: socket-dir, mountPath: /var/lib/csi/sockets/pluginproxy/ }
+        - name: liveness-probe
+          image: "{{ .Values.livenessProbe.repository }}@{{ .Values.livenessProbe.digest }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          args: [--csi-address=/csi/csi.sock, --health-port=9909]
+          securityContext: *sidecar
+          resources:
+            {{- toYaml .Values.sidecarResources | nindent 12 }}
+          volumeMounts:
+            - { name: socket-dir, mountPath: /csi }
+      volumes:
+        - name: socket-dir
+          emptyDir: {}
+        {{- include "juicefs-csi-driver.hostVolumes" . | nindent 8 }}
+      {{- with .Values.controller.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.controller.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.controller.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}

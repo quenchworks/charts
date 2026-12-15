@@ -1,0 +1,83 @@
+# JuiceFS CSI driver on the QuenchWorks juicefs-csi-driver image, pinned by digest. The same image runs the
+# controller, the node plugin and the mount pods (JUICEFS_CE_MOUNT_IMAGE), so every FUSE mount uses the CE client
+# built here. Community-edition volumes only: the proprietary Enterprise client is not in the image.
+image:
+  repository: ghcr.io/quenchworks/images/juicefs-csi-driver
+  digest: "sha256:6106f2697d1a5827915e012c90aa2e0495a5850b050d3db925cb77c8e37ede25"
+  pullPolicy: IfNotPresent
+
+# Kubernetes CSI sidecars, from the catalog
+provisioner:
+  repository: ghcr.io/quenchworks/images/csi-provisioner
+  digest: "sha256:75ac9265478025c11a4124d96e6af4528384c3f7320cfbb08c9328cf6b21d709"
+resizer:
+  repository: ghcr.io/quenchworks/images/csi-resizer
+  digest: "sha256:6a636c85b1e81f5ba70151ba65c239dfa56ebaff1b96cd97f104b788fcea5c3d"
+registrar:
+  repository: ghcr.io/quenchworks/images/csi-node-driver-registrar
+  digest: "sha256:8c82b77b5823648744e63c4b35a5a017e1a311c926b8d706ede57b759b21b4d9"
+livenessProbe:
+  repository: ghcr.io/quenchworks/images/csi-livenessprobe
+  digest: "sha256:5c27415f35c6ca64653ed670c096a322ab25a4ce5d5d87dcdbc7d4615316915b"
+
+nameOverride: ""
+fullnameOverride: ""
+imagePullSecrets: []
+
+driverName: csi.juicefs.com
+kubeletDir: /var/lib/kubelet
+# host directories for mount points and per-volume config, as upstream
+hostDir: /var/lib/juicefs
+# the driver's config.yaml (mountPodPatch, enableNodeSelector...): see JuiceFS CSI docs, "configurations"
+config:
+  enableNodeSelector: false
+extraArgs: []
+
+controller:
+  replicas: 1
+  resources:
+    requests: { cpu: 50m, memory: 64Mi }
+    limits: { memory: 512Mi }
+  nodeSelector:
+    kubernetes.io/os: linux
+  tolerations:
+    - { key: CriticalAddonsOnly, operator: Exists }
+  affinity: {}
+  priorityClassName: system-cluster-critical
+
+node:
+  resources:
+    requests: { cpu: 50m, memory: 64Mi }
+    limits: { memory: 512Mi }
+  nodeSelector:
+    kubernetes.io/os: linux
+  tolerations:
+    - { key: CriticalAddonsOnly, operator: Exists }
+  affinity: {}
+  priorityClassName: system-node-critical
+
+sidecarResources:
+  requests: { cpu: 10m, memory: 20Mi }
+  limits: { memory: 100Mi }
+
+podAnnotations: {}
+podLabels: {}
+
+# A StorageClass and the Secret it points at, for one JuiceFS volume. Format happens on first mount when the
+# volume does not exist yet (storage, bucket, keys); an existing volume needs only name and metaurl.
+storageClass:
+  create: false
+  name: juicefs
+  defaultClass: false
+  reclaimPolicy: Delete
+  allowVolumeExpansion: true
+  mountOptions: []
+  # use your own Secret (keys: name, metaurl, storage, bucket, access-key, secret-key) instead of backend below
+  existingSecret: ""
+  backend:
+    name: ""
+    metaurl: ""
+    storage: s3
+    bucket: ""
+    accessKey: ""
+    secretKey: ""
