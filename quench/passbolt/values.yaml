@@ -1,0 +1,134 @@
+# The digest below is the contract with the image factory. CI rewrites it from
+# the image-published dispatch after every green image build. It is never a tag.
+image:
+  repository: ghcr.io/quenchworks/images/passbolt
+  digest: "sha256:eb418004aead1eee443fa288256852e162d611c24a893eee7e63dccf32bd1f92"
+  pullPolicy: IfNotPresent
+
+nameOverride: ""
+
+# The URL users reach Passbolt at (APP_FULL_BASE_URL): setup links, emails and the browser extension
+# all use it. Passbolt wants HTTPS in front of it for real use (tls.enabled or an Ingress).
+fullBaseUrl: http://localhost:8080
+
+# The server OpenPGP key. Empty: generated on the first start into the volume and kept there. To bring
+# your own, name a Secret with serverkey.asc and serverkey_private.asc (unprotected, ASCII armored).
+serverKey:
+  existingSecret: ""
+  # The email the generated key is issued to.
+  email: passbolt@example.com
+
+# More Passbolt settings as environment variables (config/default.php upstream), e.g. EMAIL_*,
+# PASSBOLT_REGISTRATION_PUBLIC or PASSBOLT_EMAIL_SHOW_*; secrets through extraEnvVarsSecret.
+settings:
+  EMAIL_DEFAULT_FROM: passbolt@example.com
+  EMAIL_TRANSPORT_DEFAULT_HOST: localhost
+  EMAIL_TRANSPORT_DEFAULT_PORT: "25"
+
+# --- DATABASE, mode 1 (default): the bundled MariaDB subchart. ---
+mariadb:
+  enabled: true
+  auth:
+    # Both are generated into MariaDB's Secret if left empty.
+    rootPassword: ""
+    password: ""
+    database: passbolt
+    username: passbolt
+  primary:
+    persistence:
+      enabled: true
+      size: 8Gi
+
+# --- DATABASE, mode 2: external MySQL or MariaDB (mariadb.enabled=false). ---
+externalDatabase:
+  host: ""
+  port: 3306
+  database: passbolt
+  user: passbolt
+  password: ""
+  existingSecret: ""
+  existingSecretPasswordKey: db-password
+
+# One volume for /var/lib/passbolt: the GnuPG home, the server key and the JWT key pair. Losing it
+# means a new server key, which every client then has to accept again.
+persistence:
+  enabled: true
+  existingClaim: ""
+  accessModes: [ReadWriteOnce]
+  size: 1Gi
+  storageClass: ""
+  annotations: {}
+
+resources:
+  requests: { cpu: 25m, memory: 64Mi }
+  limits: { cpu: "1", memory: 512Mi }
+
+service:
+  type: ClusterIP
+  port: 8080
+  # HTTPS Service port (to the TLS sidecar's 8443), only with tls.enabled
+  httpsPort: 443
+  annotations: {}
+  externalTrafficPolicy: ""
+
+# TLS: Passbolt serves plain HTTP, so with tls.enabled a caddy sidecar terminates HTTPS on 8443
+# (Service port service.httpsPort) and proxies to it over localhost. Certificate: existingSecret,
+# then certManager, else a Helm-generated CA.
+tls:
+  enabled: false
+  existingSecret: ""
+  certManager:
+    enabled: false
+    issuerRef: { name: "", kind: ClusterIssuer }
+    dnsNames: []
+    duration: ""
+  selfSigned:
+    validityDays: 365
+
+# The TLS sidecar (our caddy image, pinned by digest).
+proxy:
+  image:
+    repository: ghcr.io/quenchworks/images/caddy
+    digest: "sha256:bf2dcfdaa820515cb7752fbd33a10c1659421936d03718feb7b076d8ee79f495"
+  resources:
+    requests: { cpu: 10m, memory: 16Mi }
+    limits: { cpu: 500m, memory: 128Mi }
+
+# --- Common production knobs, wired through quench-common (all optional) ---
+podLabels: {}
+podAnnotations: {}
+nodeSelector: {}
+affinity: {}
+tolerations: []
+topologySpreadConstraints: []
+priorityClassName: ""
+schedulerName: ""
+terminationGracePeriodSeconds: 30
+extraEnvVars: []
+extraEnvVarsCM: ""
+extraEnvVarsSecret: ""
+extraVolumes: []
+extraVolumeMounts: []
+initContainers: []
+sidecars: []
+lifecycleHooks: {}
+podSecurityContext: {}
+containerSecurityContext: {}
+livenessProbe: {}
+readinessProbe: {}
+customLivenessProbe: {}
+customReadinessProbe: {}
+customStartupProbe: {}
+
+serviceAccount:
+  create: true
+  name: ""
+  annotations: {}
+
+networkPolicy:
+  enabled: true
+  allowExternal: true
+
+podDisruptionBudget:
+  enabled: false
+  minAvailable: 1
