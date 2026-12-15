@@ -1,0 +1,25 @@
+{{ .Values.driverName }} is installed: a controller Deployment and a node DaemonSet in {{ .Release.Namespace }}.
+{{- if .Values.storageClass.create }}
+
+Claims from the {{ .Values.storageClass.name }} StorageClass get a subdirectory of
+{{ .Values.storageClass.source }}, signed in with Secret {{ .Values.storageClass.secretName }}
+(keys username and password).
+{{- else }}
+
+Store the share's credentials, then point a StorageClass at the driver:
+
+  kubectl -n {{ .Release.Namespace }} create secret generic smb-creds \
+    --from-literal=username=USER --from-literal=password=PASS
+
+  apiVersion: storage.k8s.io/v1
+  kind: StorageClass
+  metadata: { name: smb-csi }
+  provisioner: {{ .Values.driverName }}
+  parameters:
+    source: //fileserver.example.internal/share
+    csi.storage.k8s.io/provisioner-secret-name: smb-creds
+    csi.storage.k8s.io/provisioner-secret-namespace: {{ .Release.Namespace }}
+    csi.storage.k8s.io/node-stage-secret-name: smb-creds
+    csi.storage.k8s.io/node-stage-secret-namespace: {{ .Release.Namespace }}
+  mountOptions: [dir_mode=0777, file_mode=0777, uid=1001, gid=1001, mfsymlinks, cache=strict, noserverino]
+{{- end }}

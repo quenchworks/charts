@@ -1,0 +1,39 @@
+{{- with .Values.storageClass }}
+{{- if .create }}
+{{- if or (not .source) (not .secretName) }}
+{{- fail "storageClass.source and storageClass.secretName are required when storageClass.create is true" }}
+{{- end }}
+{{- $ns := .secretNamespace | default $.Release.Namespace }}
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: {{ .name }}
+  labels:
+    {{- include "quench-common.labels" $ | nindent 4 }}
+  {{- if .defaultClass }}
+  annotations:
+    storageclass.kubernetes.io/is-default-class: "true"
+  {{- end }}
+provisioner: {{ $.Values.driverName }}
+parameters:
+  source: {{ .source | quote }}
+  {{- with .subDir }}
+  subDir: {{ . | quote }}
+  {{- end }}
+  {{- with .onDelete }}
+  onDelete: {{ . | quote }}
+  {{- end }}
+  # The controller signs in to create and delete subdirectories; the kubelet hands the same Secret to the node to mount.
+  csi.storage.k8s.io/provisioner-secret-name: {{ .secretName | quote }}
+  csi.storage.k8s.io/provisioner-secret-namespace: {{ $ns | quote }}
+  csi.storage.k8s.io/node-stage-secret-name: {{ .secretName | quote }}
+  csi.storage.k8s.io/node-stage-secret-namespace: {{ $ns | quote }}
+reclaimPolicy: {{ .reclaimPolicy }}
+volumeBindingMode: {{ .volumeBindingMode }}
+allowVolumeExpansion: {{ .allowVolumeExpansion }}
+{{- with .mountOptions }}
+mountOptions:
+  {{- toYaml . | nindent 2 }}
+{{- end }}
+{{- end }}
+{{- end }}

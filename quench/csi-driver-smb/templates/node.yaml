@@ -1,0 +1,81 @@
+{{- $n := .Values.node -}}
+{{- $plugin := printf "%s/plugins/%s" (trimSuffix "/" .Values.kubeletDir) .Values.driverName -}}
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: {{ include "quench-common.fullname" . }}-node
+  labels:
+    {{- include "quench-common.labels" . | nindent 4 }}
+    app.kubernetes.io/component: node
+spec:
+  updateStrategy:
+    type: RollingUpdate
+    rollingUpdate: { maxUnavailable: 1 }
+  selector:
+    matchLabels:
+      {{- include "quench-common.selectorLabels" . | nindent 6 }}
+      app.kubernetes.io/component: node
+  template:
+    metadata:
+      annotations:
+        kubectl.kubernetes.io/default-container: smb
+        {{- with .Values.podAnnotations }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      labels:
+        {{- include "quench-common.selectorLabels" . | nindent 8 }}
+        {{- include "quench-common.podLabels" . | nindent 8 }}
+        app.kubernetes.io/component: node
+    spec:
+      serviceAccountName: {{ include "quench-common.fullname" . }}-node
+      automountServiceAccountToken: false
+      hostNetwork: {{ $n.hostNetwork }}
+      dnsPolicy: {{ ternary "ClusterFirstWithHostNet" "ClusterFirst" $n.hostNetwork }}
+      securityContext:
+        seccompProfile: { type: RuntimeDefault }
+      {{- with $n.priorityClassName }}
+      priorityClassName: {{ . }}
+      {{- end }}
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: node-driver-registrar
+          image: "{{ .Values.registrar.repository }}@{{ .Values.registrar.digest }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          args:
+            - --v=2
+            - --csi-address=/csi/csi.sock
+            - --kubelet-registration-path={{ $plugin }}/csi.sock
+          volumeMounts:
+            - { name: socket-dir, mountPath: /csi }
+            - { name: registration-dir, mountPath: /registration }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+          resources:
+            {{- toYaml .Values.sidecarResources | nindent 12 }}
+        {{- include "csi-driver-smb.plugin" (dict "Values" .Values "port" $n.livenessPort "resources" $n.resources "node" true) | nindent 8 }}
+      volumes:
+        - name: socket-dir
+          hostPath: { path: {{ $plugin }}, type: DirectoryOrCreate }
+        - name: kubelet-dir
+          hostPath: { path: {{ trimSuffix "/" .Values.kubeletDir }}, type: Directory }
+        - name: registration-dir
+          hostPath: { path: {{ trimSuffix "/" .Values.kubeletDir }}/plugins_registry, type: Directory }
+        - name: tmp
+          emptyDir: {}
+      {{- with $n.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with $n.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with $n.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}

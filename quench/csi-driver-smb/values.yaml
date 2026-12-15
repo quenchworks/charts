@@ -1,0 +1,99 @@
+# csi-driver-smb, pinned by digest. One image runs the controller (it mounts the share to create and
+# delete each volume's subdirectory) and the node plugin (it mounts volumes into pods). Both run
+# privileged as root, like upstream's manifests: mount.cifs and Bidirectional mount propagation need it.
+image:
+  repository: ghcr.io/quenchworks/images/csi-driver-smb
+  digest: "sha256:982f3fad54bfbe70e55fff9515108da978a5d8c3014cbfe1bf7e21f8fb850bad"
+  pullPolicy: IfNotPresent
+
+# CSI sidecars from the catalog.
+provisioner:
+  repository: ghcr.io/quenchworks/images/csi-provisioner
+  digest: "sha256:75ac9265478025c11a4124d96e6af4528384c3f7320cfbb08c9328cf6b21d709"
+resizer:
+  repository: ghcr.io/quenchworks/images/csi-resizer
+  digest: "sha256:6a636c85b1e81f5ba70151ba65c239dfa56ebaff1b96cd97f104b788fcea5c3d"
+registrar:
+  repository: ghcr.io/quenchworks/images/csi-node-driver-registrar
+  digest: "sha256:8c82b77b5823648744e63c4b35a5a017e1a311c926b8d706ede57b759b21b4d9"
+livenessProbe:
+  repository: ghcr.io/quenchworks/images/csi-livenessprobe
+  digest: "sha256:5c27415f35c6ca64653ed670c096a322ab25a4ce5d5d87dcdbc7d4615316915b"
+
+nameOverride: ""
+fullnameOverride: ""
+imagePullSecrets: []
+
+# The CSIDriver name StorageClasses point at. Two installs in one cluster need different names.
+driverName: smb.csi.k8s.io
+# The kubelet's root directory; change it for distributions that move it (k0s, microk8s).
+kubeletDir: /var/lib/kubelet
+# What DeleteVolume does with the subdirectory when the StorageClass does not say: delete, retain or archive.
+defaultOnDeletePolicy: ""
+logLevel: 2
+extraArgs: []
+
+controller:
+  replicas: 1
+  # The controller mounts the share itself; on the host network it reaches servers the nodes reach.
+  hostNetwork: true
+  livenessPort: 29642
+  resources:
+    requests: { cpu: 10m, memory: 20Mi }
+    limits: { memory: 200Mi }
+  nodeSelector:
+    kubernetes.io/os: linux
+  tolerations:
+    - { key: node-role.kubernetes.io/control-plane, operator: Exists, effect: NoSchedule }
+    - { key: CriticalAddonsOnly, operator: Exists, effect: NoSchedule }
+  affinity: {}
+  priorityClassName: system-cluster-critical
+
+node:
+  # Mounts made on the host network survive a node plugin restart.
+  hostNetwork: true
+  livenessPort: 29643
+  resources:
+    requests: { cpu: 10m, memory: 20Mi }
+    limits: { memory: 300Mi }
+  nodeSelector:
+    kubernetes.io/os: linux
+  # A node plugin belongs on every node, tainted or not.
+  tolerations:
+    - operator: Exists
+  affinity: {}
+  priorityClassName: system-node-critical
+
+sidecarResources:
+  requests: { cpu: 10m, memory: 20Mi }
+  limits: { memory: 100Mi }
+
+podAnnotations: {}
+podLabels: {}
+
+# A StorageClass for one share. Each claim gets a subdirectory of source.
+storageClass:
+  create: false
+  name: smb-csi
+  defaultClass: false
+  # The share, //server/share.
+  source: ""
+  # An existing Secret with keys username and password (and optionally domain). The controller and the
+  # node both read it. secretNamespace defaults to the release namespace.
+  secretName: ""
+  secretNamespace: ""
+  # Subdirectory template under source, e.g. "${pvc.metadata.namespace}/${pvc.metadata.name}". Empty: the PV name.
+  subDir: ""
+  onDelete: ""
+  reclaimPolicy: Delete
+  volumeBindingMode: Immediate
+  allowVolumeExpansion: true
+  # SMB carries no POSIX owners: uid, gid and the modes decide who in the pod can write.
+  mountOptions:
+    - dir_mode=0777
+    - file_mode=0777
+    - uid=1001
+    - gid=1001
+    - mfsymlinks
+    - cache=strict
+    - noserverino
