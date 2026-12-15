@@ -1,0 +1,93 @@
+# The digest below is the contract with the image factory. CI rewrites it from
+# the image-published dispatch after every green image build. It is never a tag.
+image:
+  repository: ghcr.io/quenchworks/images/pihole
+  digest: "sha256:0e0ab46fbc6d3e00d3399d9f51949d08c751865830d5ccacf44651b80bace36e"
+  pullPolicy: IfNotPresent
+
+nameOverride: ""
+
+persistence:
+  # /etc/pihole: pihole.toml, the gravity (blocklists, groups, rules) and query-log databases
+  enabled: true
+  existingClaim: ""
+  accessModes: [ReadWriteOnce]
+  size: 2Gi
+  storageClass: ""
+  annotations: {}
+
+# TZ for the query log and the dashboard
+timezone: UTC
+
+# The admin password for the web UI and API. Left empty, a random one is generated into the Secret (key
+# below) and kept across upgrades: kubectl get secret <release>-pihole -o jsonpath='{.data.password}' | base64 -d
+auth:
+  password: ""
+  existingSecret: ""
+  existingSecretPasswordKey: password
+
+dns:
+  # where Pi-hole forwards what it does not block; host#port for a non-53 port
+  upstreams: ["9.9.9.9", "149.112.112.112"]
+
+resources:
+  requests: { cpu: 20m, memory: 96Mi }
+  limits: { cpu: "1", memory: 512Mi }
+
+service:
+  # LoadBalancer (or NodePort) to serve DNS to a network; the web UI shares the Service
+  type: ClusterIP
+  port: 80
+  dnsPort: 53       # published on UDP and TCP; the container listens on 5353 (nonroot)
+  annotations: {}
+  externalTrafficPolicy: ""
+
+# The web UI (/admin) and API (/api). Terminate TLS here: Pi-hole itself serves plain HTTP.
+ingress:
+  enabled: false
+  className: ""
+  annotations: {}
+  servicePort: null
+  # e.g. [{host: pihole.example.com, paths: [{path: /, pathType: Prefix}]}]
+  hosts: []
+  # e.g. [{hosts: [pihole.example.com], secretName: pihole-tls}]
+  tls: []
+
+# --- Common production knobs, wired through quench-common (all optional) ---
+podLabels: {}
+podAnnotations: {}
+nodeSelector: {}
+affinity: {}
+tolerations: []
+topologySpreadConstraints: []
+priorityClassName: ""
+schedulerName: ""
+terminationGracePeriodSeconds: 30
+extraEnvVars: []
+extraEnvVarsCM: ""
+extraEnvVarsSecret: ""
+extraVolumes: []
+extraVolumeMounts: []
+initContainers: []
+sidecars: []
+lifecycleHooks: {}
+podSecurityContext: {}
+containerSecurityContext: {}
+livenessProbe: {}
+readinessProbe: {}
+customLivenessProbe: {}
+customReadinessProbe: {}
+customStartupProbe: {}
+
+serviceAccount:
+  create: true
+  name: ""
+  annotations: {}
+
+networkPolicy:
+  enabled: true
+  allowExternal: true
+
+podDisruptionBudget:
+  enabled: false
+  minAvailable: 1
