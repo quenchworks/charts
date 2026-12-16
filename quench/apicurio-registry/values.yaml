@@ -1,0 +1,83 @@
+# Quenchworks Apicurio Registry on the QuenchWorks apicurio-registry image (nonroot, CVE-gated,
+# cosign-signed, pinned by digest). REST API, Confluent-compatible API and UI API on 8080,
+# health and metrics on the management port 9000.
+image:
+  repository: ghcr.io/quenchworks/images/apicurio-registry
+  digest: "sha256:6fa5e41d2df79eaf2c528d86fc2abdff91ca75ad9bcfe6972f305b42c5b9797f"
+  pullPolicy: IfNotPresent
+
+nameOverride: ""
+fullnameOverride: ""
+imagePullSecrets: []
+
+# Where artifacts, versions and rules live:
+#   h2          in-memory, lost on every restart, one replica (for trying it out)
+#   postgresql  the bundled postgresql subchart, or externalDatabase below. The registry creates
+#               and upgrades its own tables at startup.
+storage: h2
+
+# Bundled PostgreSQL (the QuenchWorks postgresql chart) for storage=postgresql. The registry
+# connects as auth.username, whose password the subchart keeps in its Secret.
+postgresql:
+  enabled: false
+  auth:
+    username: apicurio
+    password: ""
+    database: apicurio
+  primary:
+    persistence:
+      enabled: true
+      size: 8Gi
+
+# An existing PostgreSQL (storage=postgresql, postgresql.enabled=false).
+externalDatabase:
+  url: ""                       # e.g. jdbc:postgresql://pg.data.svc:5432/apicurio
+  existingSecret: ""            # a Secret holding the username and password
+  usernameKey: username
+  passwordKey: password
+
+# Ignored for h2, which keeps its state in the pod.
+replicas: 1
+
+# The registry has no authentication by default: anyone who reaches the Service can read and
+# write. Turn on OIDC here (see the README), and keep the Service off the internet until then.
+extraEnvVars: []
+podAnnotations: {}
+
+javaOpts: "-XX:MaxRAMPercentage=70 -Djava.io.tmpdir=/tmp"
+
+resources:
+  requests: { cpu: 100m, memory: 512Mi }
+  limits: { cpu: 1000m, memory: 1Gi }
+nodeSelector: {}
+tolerations: []
+affinity: {}
+
+service:
+  type: ClusterIP
+  port: 8080
+  managementPort: 9000
+  # HTTPS port (container and Service), only with tls.enabled
+  httpsPort: 8443
+
+# Native TLS: Quarkus adds an HTTPS listener on service.httpsPort beside HTTP on 8080, reading
+# the PEM pair from /tls. The certificate comes from the first source set: existingSecret, then
+# a cert-manager Certificate, else a Helm-generated CA + certificate.
+tls:
+  enabled: false
+  existingSecret: ""
+  certManager:
+    enabled: false
+    issuerRef: { name: "", kind: ClusterIssuer }
+    dnsNames: []
+    duration: ""
+  selfSigned:
+    validityDays: 365
+
+serviceAccount:
+  create: true
+  name: ""
+  annotations: {}
+
+podSecurityContext: {}
+containerSecurityContext: {}
