@@ -1,0 +1,105 @@
+{{- $jvm := "-XX:+ExitOnOutOfMemoryError -Djava.io.tmpdir=/tmp -Duser.timezone=UTC -Dfile.encoding=UTF-8 -Djava.util.logging.manager=org.apache.logging.log4j.jul.LogManager" -}}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "quench-common.fullname" . }}
+  labels:
+    {{- include "quench-common.labels" . | nindent 4 }}
+spec:
+  # One single-server Druid per data volume (Derby, local deep storage) (ReadWriteOnce)
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      {{- include "quench-common.selectorLabels" . | nindent 6 }}
+  template:
+    metadata:
+      annotations:
+        checksum/config: {{ include (print $.Template.BasePath "/configmap.yaml") . | sha256sum }}
+        {{- with .Values.podAnnotations }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      labels:
+        {{- include "quench-common.selectorLabels" . | nindent 8 }}
+        {{- include "quench-common.podLabels" . | nindent 8 }}
+    spec:
+      serviceAccountName: {{ include "quench-common.serviceAccountName" . }}
+      automountServiceAccountToken: false
+      securityContext:
+        {{- include "quench-common.podSecurityContext" . | nindent 8 }}
+      {{- include "quench-common.podSpecFields" . | nindent 6 }}
+      {{- include "quench-common.initContainers" . | nindent 6 }}
+      containers:
+        - name: zookeeper
+          image: "{{ .Values.zookeeper.image.repository }}@{{ .Values.zookeeper.image.digest }}"
+          imagePullPolicy: {{ .Values.zookeeper.image.pullPolicy }}
+          securityContext:
+            {{- include "quench-common.containerSecurityContext" . | nindent 12 }}
+          env:
+            - { name: ZOO_DATA_DIR, value: /zk/data }
+            - { name: ZOOCFGDIR, value: /zk/conf }
+            - { name: ZOO_LOG_DIR, value: /zk/log }
+            - { name: ZOO_CLIENT_PORT, value: "2181" }
+            - { name: ZOO_4LW_COMMANDS_WHITELIST, value: "ruok,srvr" }
+          readinessProbe:
+            tcpSocket: { port: 2181 }
+            periodSeconds: 10
+          resources:
+            {{- toYaml .Values.zookeeper.resources | nindent 12 }}
+          volumeMounts:
+            - { name: zk, mountPath: /zk }
+            - { name: tmp, mountPath: /tmp }
+        {{- range (include "druid.roles" . | fromJsonArray) }}
+        {{- $r := index $.Values .name }}
+        {{- $health := dict "httpGet" (dict "path" "/status/health" "port" (int .port)) }}
+        - name: {{ .name }}
+          image: {{ include "quench-common.image" $ }}
+          imagePullPolicy: {{ $.Values.image.pullPolicy }}
+          args: [{{ .name | quote }}]
+          securityContext:
+            {{- include "quench-common.containerSecurityContext" $ | nindent 12 }}
+          env:
+            - name: JAVA_TOOL_OPTIONS
+              value: {{ printf "%s %s" $jvm $r.javaOpts | quote }}
+            {{- if $.Values.auth.enabled }}
+            - name: DRUID_ADMIN_PASSWORD
+              valueFrom: { secretKeyRef: { name: {{ include "druid.secretName" $ }}, key: {{ $.Values.auth.existingSecretAdminKey }} } }
+            - name: DRUID_INTERNAL_PASSWORD
+              valueFrom: { secretKeyRef: { name: {{ include "druid.secretName" $ }}, key: {{ $.Values.auth.existingSecretInternalKey }} } }
+            {{- end }}
+            {{- include "quench-common.extraEnvVars" $ | nindent 12 }}
+          {{- include "quench-common.envFrom" $ | nindent 10 }}
+          ports:
+            - { name: {{ eq .name "router" | ternary "http" .name }}, containerPort: {{ .port }}, protocol: TCP }
+          startupProbe:
+            {{- toYaml (merge (dict "periodSeconds" 5 "failureThreshold" 120) $health) | nindent 12 }}
+          livenessProbe:
+            {{- toYaml (merge (dict "periodSeconds" 15 "timeoutSeconds" 5 "failureThreshold" 4) $health) | nindent 12 }}
+          readinessProbe:
+            {{- toYaml (merge (dict "periodSeconds" 10 "timeoutSeconds" 5) $health) | nindent 12 }}
+          resources:
+            {{- toYaml $r.resources | nindent 12 }}
+          volumeMounts:
+            - { name: tmp, mountPath: /tmp }
+            - { name: data, mountPath: /var/lib/druid }
+            - { name: config, mountPath: /etc/druid/role/runtime.properties, subPath: {{ .name }}.properties }
+            {{- include "quench-common.extraVolumeMounts" $ | nindent 12 }}
+        {{- end }}
+        {{- include "quench-common.sidecars" . | nindent 8 }}
+      volumes:
+        - name: tmp
+          emptyDir: {}
+        - name: zk
+          emptyDir: {}
+        - name: config
+          configMap:
+            name: {{ include "quench-common.fullname" . }}
+        - name: data
+          {{- if .Values.persistence.enabled }}
+          persistentVolumeClaim:
+            claimName: {{ .Values.persistence.existingClaim | default (include "quench-common.fullname" .) }}
+          {{- else }}
+          emptyDir: {}
+          {{- end }}
+        {{- include "quench-common.extraVolumes" . | nindent 8 }}
