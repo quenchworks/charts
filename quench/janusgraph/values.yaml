@@ -1,0 +1,73 @@
+# Quenchworks JanusGraph Server on the QuenchWorks janusgraph image (nonroot, CVE-gated, cosign-signed,
+# pinned by digest). Gremlin over WebSocket and HTTP on 8182, one graph named "graph" (traversal source g).
+image:
+  repository: ghcr.io/quenchworks/images/janusgraph
+  digest: "sha256:5c5f359c09581049fd419e15f16ac3a0b85118d98f3863ca35f25d4e3cba88c0"
+  pullPolicy: IfNotPresent
+
+nameOverride: ""
+fullnameOverride: ""
+imagePullSecrets: []
+
+# Where the graph lives:
+#   berkeleyje  BerkeleyDB Java Edition on the volume below; one pod (one writer)
+#   cql         Cassandra or ScyllaDB (cql.*); the pods are stateless and replicas applies
+#   inmemory    in the pod's memory, lost on restart (for trying it out)
+storage: berkeleyje
+
+# The mixed index for full-text, geo and range queries:
+#   lucene         on the volume (berkeleyje only: Lucene cannot be shared between pods)
+#   elasticsearch  elasticsearch.* below
+#   none           composite indexes only
+index: lucene
+
+cql:
+  hostname: ""                  # e.g. cassandra.data.svc (comma-separated for several)
+  port: 9042
+  keyspace: janusgraph
+  localDatacenter: datacenter1
+  # a Secret with the keys username and password, when the cluster needs a login
+  existingSecret: ""
+
+elasticsearch:
+  hostname: ""                  # e.g. elasticsearch.search.svc
+  port: 9200
+
+# Extra graph settings, appended to graph.properties (see the JanusGraph configuration reference).
+graphProperties: {}
+
+# The volume for BerkeleyDB and Lucene (storage=berkeleyje).
+persistence:
+  size: 8Gi
+  storageClass: ""
+  accessModes: [ReadWriteOnce]
+  existingClaim: ""
+
+# Ignored unless storage=cql.
+replicas: 1
+
+# Gremlin Server has no authentication here, as upstream ships it: anyone who reaches the Service can
+# read and change the graph. Keep the Service internal.
+extraEnvVars: []
+podAnnotations: {}
+
+javaOpts: "-XX:MaxRAMPercentage=60 -XX:+ExitOnOutOfMemoryError -Djava.io.tmpdir=/tmp"
+
+resources:
+  requests: { cpu: 200m, memory: 1Gi }
+  limits: { cpu: 2000m, memory: 2Gi }
+nodeSelector: {}
+tolerations: []
+affinity: {}
+
+service:
+  type: ClusterIP
+  port: 8182
+
+serviceAccount:
+  create: true
+  name: ""
+  annotations: {}
+
+podSecurityContext: {}
+containerSecurityContext: {}

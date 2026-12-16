@@ -1,0 +1,70 @@
+{{- include "janusgraph.validate" . }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "quench-common.fullname" . }}
+  labels:
+    {{- include "quench-common.labels" . | nindent 4 }}
+data:
+  # upstream's conf/gremlin-server/gremlin-server.yaml, answering Gremlin over WebSocket and HTTP
+  janusgraph-server.yaml: |
+    host: 0.0.0.0
+    port: 8182
+    evaluationTimeout: 30000
+    channelizer: org.apache.tinkerpop.gremlin.server.channel.WsAndHttpChannelizer
+    graphManager: org.janusgraph.graphdb.management.JanusGraphManager
+    graphs: {
+      graph: /etc/janusgraph/graph.properties
+    }
+    scriptEngines: {
+      gremlin-groovy: {
+        plugins: { org.janusgraph.graphdb.tinkerpop.plugin.JanusGraphGremlinPlugin: {},
+                   org.apache.tinkerpop.gremlin.server.jsr223.GremlinServerGremlinPlugin: {},
+                   org.apache.tinkerpop.gremlin.tinkergraph.jsr223.TinkerGraphGremlinPlugin: {},
+                   org.apache.tinkerpop.gremlin.jsr223.ImportGremlinPlugin: {classImports: [java.lang.Math], methodImports: [java.lang.Math#*]},
+                   org.apache.tinkerpop.gremlin.jsr223.ScriptFileGremlinPlugin: {files: [scripts/empty-sample.groovy]}}}}
+    processors:
+      - { className: org.apache.tinkerpop.gremlin.server.op.session.SessionOpProcessor, config: { sessionTimeout: 28800000 }}
+      - { className: org.apache.tinkerpop.gremlin.server.op.traversal.TraversalOpProcessor, config: { cacheExpirationTime: 600000, cacheMaxSize: 1000 }}
+    metrics: {
+      jmxReporter: {enabled: true},
+      slf4jReporter: {enabled: false, interval: 180000}}
+    maxInitialLineLength: 4096
+    maxHeaderSize: 8192
+    maxChunkSize: 8192
+    maxContentLength: 65536
+    maxAccumulationBufferComponents: 1024
+    resultIterationBatchSize: 64
+    writeBufferLowWaterMark: 32768
+    writeBufferHighWaterMark: 65536
+  # credentials come from the environment (${env:...}), never from this ConfigMap
+  graph.properties: |
+    gremlin.graph=org.janusgraph.core.JanusGraphFactory
+    storage.backend={{ .Values.storage }}
+    {{- if eq .Values.storage "berkeleyje" }}
+    storage.directory=/var/lib/janusgraph/berkeley
+    {{- else if eq .Values.storage "cql" }}
+    storage.hostname={{ .Values.cql.hostname }}
+    storage.port={{ .Values.cql.port }}
+    storage.cql.keyspace={{ .Values.cql.keyspace }}
+    storage.cql.local-datacenter={{ .Values.cql.localDatacenter }}
+    {{- if .Values.cql.existingSecret }}
+    storage.username=${env:JANUSGRAPH_CQL_USERNAME}
+    storage.password=${env:JANUSGRAPH_CQL_PASSWORD}
+    {{- end }}
+    {{- end }}
+    {{- if eq .Values.index "lucene" }}
+    index.search.backend=lucene
+    index.search.directory=/var/lib/janusgraph/index
+    {{- else if eq .Values.index "elasticsearch" }}
+    index.search.backend=elasticsearch
+    index.search.hostname={{ .Values.elasticsearch.hostname }}
+    index.search.port={{ .Values.elasticsearch.port }}
+    {{- end }}
+    cache.db-cache=true
+    cache.db-cache-clean-wait=20
+    cache.db-cache-time=180000
+    cache.db-cache-size=0.25
+    {{- range $k, $v := .Values.graphProperties }}
+    {{ $k }}={{ $v }}
+    {{- end }}

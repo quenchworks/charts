@@ -1,0 +1,110 @@
+{{- include "janusgraph.validate" . }}
+{{- $one := ne .Values.storage "cql" }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "quench-common.fullname" . }}
+  labels:
+    {{- include "quench-common.labels" . | nindent 4 }}
+spec:
+  replicas: {{ if $one }}1{{ else }}{{ .Values.replicas }}{{ end }}
+  {{- if eq .Values.storage "berkeleyje" }}
+  # BerkeleyDB takes a lock on its directory: the old pod must be gone before the new one opens it
+  strategy:
+    type: Recreate
+  {{- end }}
+  selector:
+    matchLabels:
+      {{- include "quench-common.selectorLabels" . | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "quench-common.selectorLabels" . | nindent 8 }}
+      annotations:
+        checksum/config: {{ include (print $.Template.BasePath "/configmap.yaml") . | sha256sum }}
+        {{- with .Values.podAnnotations }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+    spec:
+      serviceAccountName: {{ include "janusgraph.serviceAccountName" . }}
+      securityContext:
+        {{- include "quench-common.podSecurityContext" . | nindent 8 }}
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: janusgraph
+          image: {{ include "quench-common.image" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          args: [/etc/janusgraph/janusgraph-server.yaml]
+          env:
+            - name: JAVA_TOOL_OPTIONS
+              value: {{ .Values.javaOpts | quote }}
+            {{- if and (eq .Values.storage "cql") .Values.cql.existingSecret }}
+            - name: JANUSGRAPH_CQL_USERNAME
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.cql.existingSecret }}
+                  key: username
+            - name: JANUSGRAPH_CQL_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.cql.existingSecret }}
+                  key: password
+            {{- end }}
+            {{- with .Values.extraEnvVars }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+          ports:
+            - name: gremlin
+              containerPort: 8182
+          # the port opens only after the graph is open
+          readinessProbe:
+            tcpSocket:
+              port: gremlin
+            initialDelaySeconds: 15
+            periodSeconds: 10
+          livenessProbe:
+            tcpSocket:
+              port: gremlin
+            initialDelaySeconds: 90
+            periodSeconds: 20
+            failureThreshold: 6
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+          securityContext:
+            {{- include "quench-common.containerSecurityContext" . | nindent 12 }}
+          volumeMounts:
+            - name: config
+              mountPath: /etc/janusgraph
+              readOnly: true
+            - name: tmp
+              mountPath: /tmp
+            {{- if eq .Values.storage "berkeleyje" }}
+            - name: data
+              mountPath: /var/lib/janusgraph
+            {{- end }}
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      volumes:
+        - name: config
+          configMap:
+            name: {{ include "quench-common.fullname" . }}
+        - name: tmp
+          emptyDir: {}
+        {{- if eq .Values.storage "berkeleyje" }}
+        - name: data
+          persistentVolumeClaim:
+            claimName: {{ include "janusgraph.claimName" . }}
+        {{- end }}
