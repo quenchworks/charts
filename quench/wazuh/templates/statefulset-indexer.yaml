@@ -1,0 +1,152 @@
+{{- /*
+The indexer: one OpenSearch node with the security plugin on. The init container seeds /conf from the image's
+defaults, makes the node single-node (no bootstrap checks, no privileged sysctl), writes internal_users.yml with
+bcrypt digests of the chart's passwords (the security index is built from it on the first start; later password
+changes go through securityadmin), and rewraps the node and admin keys as PKCS#8, the only form the plugin reads.
+*/ -}}
+{{- $sel := dict "ctx" . "component" "indexer" -}}
+{{- $name := include "wazuh.indexerName" . -}}
+{{- $secret := include "wazuh.secretName" . -}}
+{{- $img := printf "%s@%s" .Values.indexer.image.repository .Values.indexer.image.digest -}}
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "quench-common.labels" . | nindent 4 }}
+    app.kubernetes.io/component: indexer
+spec:
+  serviceName: {{ $name }}-headless
+  replicas: 1
+  selector:
+    matchLabels:
+      {{- include "wazuh.selectorLabels" $sel | nindent 6 }}
+  template:
+    metadata:
+      {{- include "quench-common.podAnnotations" . | nindent 6 }}
+      labels:
+        {{- include "wazuh.selectorLabels" $sel | nindent 8 }}
+        {{- include "quench-common.podLabels" . | nindent 8 }}
+    spec:
+      securityContext:
+        {{- include "quench-common.podSecurityContext" . | nindent 8 }}
+      {{- include "quench-common.podSpecFields" . | nindent 6 }}
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      initContainers:
+        - name: prepare
+          image: {{ $img }}
+          imagePullPolicy: {{ .Values.indexer.image.pullPolicy }}
+          securityContext:
+            {{- include "quench-common.containerSecurityContext" . | nindent 12 }}
+          command:
+            - /bin/bash
+            - -c
+            - |
+              set -euo pipefail
+              for f in /etc/wazuh-indexer/*; do [ "${f##*/}" = certs ] || cp -r "$f" /conf/; done
+              y=/conf/opensearch.yml
+              sed -i -e '/^cluster.initial_cluster_manager_nodes:$/,/^- "node-1"$/d' \
+                     -e 's/^bootstrap.memory_lock: true$/bootstrap.memory_lock: false/' "$y"
+              printf '%s\n' 'discovery.type: single-node' 'plugins.security.allow_default_init_securityindex: true' >> "$y"
+              ! grep -qE '^cluster.initial_cluster_manager_nodes|^bootstrap.memory_lock: true' "$y" \
+                || { echo "opensearch.yml changed shape: single-node rewrite failed"; exit 1; }
+              T=/usr/share/wazuh-indexer/plugins/wazuh-indexer-security/tools/hash.sh
+              U=/conf/wazuh-indexer-security/internal_users.yml
+              for v in WAZUH_INDEXER_ADMIN_PASSWORD WAZUH_INDEXER_KIBANASERVER_PASSWORD WAZUH_INDEXER_MANAGER_PASSWORD; do
+                h="$(bash "$T" -env "$v" 2>/dev/null | grep -E '^\$2[aby]\$' | tail -1)"
+                [ -n "$h" ] || { echo "hash.sh gave no digest for $v"; exit 1; }
+                sed -i "s|\"\${$v}\"|\"$h\"|" "$U"
+              done
+              ! grep -q 'WAZUH_INDEXER_.*_PASSWORD' "$U" || { echo "a password placeholder is left in $U"; exit 1; }
+              derlen() { if [ "$1" -lt 128 ]; then printf '%02x' "$1"; elif [ "$1" -lt 256 ]; then printf '81%02x' "$1"; else printf '82%04x' "$1"; fi; }
+              pk8() {
+                if grep -q 'BEGIN RSA PRIVATE KEY' "$1"; then
+                  hex="$(sed '/-----/d' "$1" | base64 -d | od -An -v -tx1 | tr -d ' \n')"
+                  oct="04$(derlen $(( ${#hex} / 2 )))$hex"
+                  inner="020100300d06092a864886f70d0101010500$oct"
+                  der="30$(derlen $(( ${#inner} / 2 )))$inner"
+                  { echo "-----BEGIN PRIVATE KEY-----"; printf "$(printf '%s' "$der" | sed 's/../\\x&/g')" | base64 | tr -d '\n' | fold -w 64; echo; echo "-----END PRIVATE KEY-----"; } > "$2"
+                else
+                  cat "$1" > "$2"
+                fi
+              }
+              umask 077
+              cat /pki/ca.crt > /certs/root-ca.pem
+              cat /pki/indexer.crt > /certs/indexer.pem && pk8 /pki/indexer.key /certs/indexer-key.pem
+              cat /pki/admin.crt > /certs/admin.pem && pk8 /pki/admin.key /certs/admin-key.pem
+          env:
+            - { name: WAZUH_INDEXER_ADMIN_PASSWORD, valueFrom: { secretKeyRef: { name: {{ $secret }}, key: admin-password } } }
+            - { name: WAZUH_INDEXER_KIBANASERVER_PASSWORD, valueFrom: { secretKeyRef: { name: {{ $secret }}, key: kibanaserver-password } } }
+            - { name: WAZUH_INDEXER_MANAGER_PASSWORD, valueFrom: { secretKeyRef: { name: {{ $secret }}, key: manager-password } } }
+          volumeMounts:
+            - { name: conf, mountPath: /conf }
+            - { name: certs, mountPath: /certs }
+            - { name: pki, mountPath: /pki, readOnly: true }
+            - { name: tmp, mountPath: /tmp }
+      containers:
+        - name: indexer
+          image: {{ $img }}
+          imagePullPolicy: {{ .Values.indexer.image.pullPolicy }}
+          securityContext:
+            {{- include "quench-common.containerSecurityContext" . | nindent 12 }}
+          env:
+            - { name: OPENSEARCH_JAVA_OPTS, value: "-Xms{{ .Values.indexer.heapSize }} -Xmx{{ .Values.indexer.heapSize }}" }
+            - { name: WAZUH_ENGINE_ENABLED, value: {{ .Values.indexer.engine.enabled | quote }} }
+            {{- with .Values.indexer.extraEnvVars }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+          ports:
+            - { name: http, containerPort: 9200 }
+            - { name: transport, containerPort: 9300 }
+          startupProbe:
+            tcpSocket: { port: http }
+            periodSeconds: 10
+            failureThreshold: 60
+          readinessProbe:
+            tcpSocket: { port: http }
+            periodSeconds: 10
+          livenessProbe:
+            tcpSocket: { port: http }
+            periodSeconds: 20
+            failureThreshold: 6
+          resources:
+            {{- toYaml .Values.indexer.resources | nindent 12 }}
+          volumeMounts:
+            - { name: data, mountPath: /var/lib/wazuh-indexer }
+            - { name: conf, mountPath: /conf }
+            - { name: certs, mountPath: /etc/wazuh-indexer/certs, readOnly: true }
+            - { name: logs, mountPath: /var/log/wazuh-indexer }
+            - { name: tmp, mountPath: /tmp }
+      volumes:
+        - { name: conf, emptyDir: {} }
+        - { name: certs, emptyDir: { medium: Memory } }
+        - { name: logs, emptyDir: {} }
+        - { name: tmp, emptyDir: {} }
+        - name: pki
+          secret:
+            secretName: {{ $secret }}
+            items:
+              - { key: ca.crt, path: ca.crt }
+              - { key: indexer.crt, path: indexer.crt }
+              - { key: indexer.key, path: indexer.key }
+              - { key: admin.crt, path: admin.crt }
+              - { key: admin.key, path: admin.key }
+        {{- if not .Values.indexer.persistence.enabled }}
+        - { name: data, emptyDir: {} }
+        {{- end }}
+  {{- if .Values.indexer.persistence.enabled }}
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: {{ toJson .Values.indexer.persistence.accessModes }}
+        {{- with .Values.indexer.persistence.storageClass }}
+        storageClassName: {{ . }}
+        {{- end }}
+        resources:
+          requests:
+            storage: {{ .Values.indexer.persistence.size }}
+  {{- end }}

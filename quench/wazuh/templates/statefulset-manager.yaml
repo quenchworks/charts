@@ -1,0 +1,117 @@
+{{- /*
+The manager: starts as root, as upstream requires (its credential resolver accepts only root-owned files under
+/etc/wazuh-manager), and its daemons drop to uid 101. Every tree it writes sits on one volume (subPaths), seeded by
+the image's entrypoint on first start. The CA, the indexer's CA and the connector pair are staged from the chart
+Secret; the manager issues its own agent-listener and API pairs from that CA on first start.
+*/ -}}
+{{- $sel := dict "ctx" . "component" "manager" -}}
+{{- $name := include "wazuh.managerName" . -}}
+{{- $secret := include "wazuh.secretName" . -}}
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "quench-common.labels" . | nindent 4 }}
+    app.kubernetes.io/component: manager
+spec:
+  serviceName: {{ $name }}
+  replicas: 1
+  selector:
+    matchLabels:
+      {{- include "wazuh.selectorLabels" $sel | nindent 6 }}
+  template:
+    metadata:
+      {{- include "quench-common.podAnnotations" . | nindent 6 }}
+      labels:
+        {{- include "wazuh.selectorLabels" $sel | nindent 8 }}
+        {{- include "quench-common.podLabels" . | nindent 8 }}
+    spec:
+      securityContext:
+        seccompProfile: { type: RuntimeDefault }
+      {{- include "quench-common.podSpecFields" . | nindent 6 }}
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      terminationGracePeriodSeconds: 60
+      containers:
+        - name: manager
+          image: "{{ .Values.manager.image.repository }}@{{ .Values.manager.image.digest }}"
+          imagePullPolicy: {{ .Values.manager.image.pullPolicy }}
+          securityContext:
+            runAsUser: 0
+            runAsGroup: 0
+            runAsNonRoot: false
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+              add: ["CHOWN", "DAC_OVERRIDE", "FOWNER", "SETUID", "SETGID", "KILL"]   # measured 2026-12-16: dropping DAC_OVERRIDE or FOWNER fails the start; KILL lets the stop signal uid 101
+          env:
+            - { name: WAZUH_INDEXER_HOSTS, value: "https://{{ include "wazuh.indexerName" . }}:{{ .Values.indexer.service.port }}" }
+            - { name: WAZUH_INDEXER_MANAGER_PASSWORD, valueFrom: { secretKeyRef: { name: {{ $secret }}, key: manager-password } } }
+            - { name: WAZUH_MANAGER_API_PASSWORD, valueFrom: { secretKeyRef: { name: {{ $secret }}, key: api-password } } }
+            - { name: WAZUH_MANAGER_REMOTED_CERT_SANS, value: {{ include "wazuh.managerSans" . | quote }} }
+            - { name: WAZUH_MANAGER_APID_CERT_SANS, value: {{ include "wazuh.managerSans" . | quote }} }
+            - { name: WAZUH_MANAGER_STAGE_DIR, value: /run/secrets/wazuh-manager }
+            {{- with .Values.manager.extraEnvVars }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+          ports:
+            - { name: agents, containerPort: 1514 }
+            - { name: enrollment, containerPort: 1515 }
+            - { name: api, containerPort: 55000 }
+          startupProbe:
+            tcpSocket: { port: api }
+            periodSeconds: 10
+            failureThreshold: 60
+          readinessProbe:
+            tcpSocket: { port: api }
+            periodSeconds: 10
+          livenessProbe:
+            tcpSocket: { port: agents }
+            periodSeconds: 20
+            failureThreshold: 6
+          resources:
+            {{- toYaml .Values.manager.resources | nindent 12 }}
+          volumeMounts:
+            - { name: data, mountPath: /etc/wazuh-manager, subPath: etc }
+            - { name: data, mountPath: /var/wazuh-manager/queue, subPath: queue }
+            - { name: data, mountPath: /var/wazuh-manager/logs, subPath: logs }
+            - { name: data, mountPath: /var/wazuh-manager/data, subPath: data }
+            - { name: data, mountPath: /var/wazuh-manager/backup, subPath: backup }
+            - { name: data, mountPath: /var/wazuh-manager/var, subPath: var }
+            - { name: data, mountPath: /var/wazuh-manager/api/configuration, subPath: api-configuration }
+            - { name: scratch, mountPath: /var/wazuh-manager/tmp, subPath: wazuh-tmp }
+            - { name: scratch, mountPath: /tmp, subPath: tmp }
+            - { name: scratch, mountPath: /run, subPath: run }
+            - { name: stage, mountPath: /run/secrets/wazuh-manager, readOnly: true }
+      volumes:
+        - { name: scratch, emptyDir: {} }
+        - name: stage
+          secret:
+            secretName: {{ $secret }}
+            defaultMode: 0400
+            items:
+              - { key: ca.crt, path: root-ca.pem }
+              - { key: ca.key, path: root-ca.key }
+              - { key: ca.crt, path: indexer-ca.pem }
+              - { key: connector.crt, path: indexer-connector.pem }
+              - { key: connector.key, path: indexer-connector-key.pem }
+        {{- if not .Values.manager.persistence.enabled }}
+        - { name: data, emptyDir: {} }
+        {{- end }}
+  {{- if .Values.manager.persistence.enabled }}
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: {{ toJson .Values.manager.persistence.accessModes }}
+        {{- with .Values.manager.persistence.storageClass }}
+        storageClassName: {{ . }}
+        {{- end }}
+        resources:
+          requests:
+            storage: {{ .Values.manager.persistence.size }}
+  {{- end }}

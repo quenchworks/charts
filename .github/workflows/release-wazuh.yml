@@ -1,0 +1,151 @@
+name: release-wazuh
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "quench/wazuh/**"
+      - ".github/workflows/release-wazuh.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write        # push the OCI chart to GHCR
+  id-token: write
+
+env:
+  CHART_DIR: quench/wazuh
+  OCI_REPO: oci://ghcr.io/quenchworks/charts
+
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: azure/setup-helm@9bc31f4ebc9c6b171d7bfbaa5d006ae7abdb4310 # v5.0.1
+      - uses: helm/kind-action@1544676c07bb3570fcb70166beaa07c4528fd4aa # v1.15.1
+      - uses: sigstore/cosign-installer@7e8b541eb2e61bf99390e1afd4be13a184e9ebc5 # v3.10.1
+
+      - name: Log in to GHCR (for cosign)
+        uses: docker/login-action@81c6f93d4bc991e510b342a00b419b3bb4efc5c6 # v4.7.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Lint and template
+        run: |
+          helm dependency build "${CHART_DIR}"
+          helm lint "${CHART_DIR}" -f "${CHART_DIR}/ci/default-values.yaml"
+          helm template "${CHART_DIR}" -f "${CHART_DIR}/ci/default-values.yaml" >/dev/null
+
+      - name: Install gate (kind)
+        run: |
+          set -euo pipefail
+          F=rtest-wazuh
+          helm install rtest "${CHART_DIR}" -f "${CHART_DIR}/ci/default-values.yaml" --wait --timeout 20m
+          kubectl rollout status statefulset/$F-indexer --timeout=600s
+          kubectl rollout status statefulset/$F-manager --timeout=600s
+          pw() { kubectl get secret $F -o jsonpath="{.data.$1}" | base64 -d; }
+          ADMIN=$(pw admin-password) MGR=$(pw manager-password) API=$(pw api-password)
+          kubectl get secret $F -o jsonpath='{.data.ca\.crt}' | base64 -d > /tmp/wz-ca.crt
+          kubectl port-forward svc/$F-indexer 19200:9200 > /tmp/wz-pf1.log 2>&1 & P1=$!
+          kubectl port-forward svc/$F-manager 15500:55000 > /tmp/wz-pf2.log 2>&1 & P2=$!
+          trap 'kill $P1 $P2 2>/dev/null || true' EXIT
+          timeout 5 tail -f /dev/null || true
+          I="https://$F-indexer:19200"; R="--resolve $F-indexer:19200:127.0.0.1 --cacert /tmp/wz-ca.crt"
+          # The indexer's certificate verifies against the chart CA under its Service name; admin and the manager's user log in.
+          h=$(curl -fsS $R -u "admin:$ADMIN" "$I/_cluster/health"); echo "$h"
+          grep -qE '"status":"(green|yellow)"' <<< "$h"
+          a=$(curl -fsS $R -u "wazuh-manager:$MGR" "$I/_plugins/_security/authinfo"); grep -q '"user_name":"wazuh-manager"' <<< "$a"
+          code=$(curl -sS -o /dev/null -w '%{http_code}' $R -u "admin:wrong-Password.1" "$I/_cluster/health"); [ "$code" = 401 ]
+          # The manager: seven daemons, the Server API's certificate issued from the staged CA, login with the chart password.
+          st=$(kubectl exec $F-manager-0 -- /var/wazuh-manager/bin/wazuh-manager-control status); echo "$st"
+          [ "$(grep -c ' is running' <<< "$st")" = 7 ]
+          M="https://$F-manager:15500"; RM="--resolve $F-manager:15500:127.0.0.1 --cacert /tmp/wz-ca.crt"
+          tok=$(curl -fsS $RM -u "wazuh:$API" -X POST "$M/security/user/authenticate?raw=true"); [ -n "$tok" ]
+          curl -fsS $RM -H "Authorization: Bearer $tok" "$M/" | grep -q '"api_version": "5.0.0"'
+          kubectl exec $F-manager-0 -- grep -q "<host>https://$F-indexer:9200</host>" /etc/wazuh-manager/wazuh-manager.conf
+          echo "install checks: ok"
+          # Upgrade: nothing regenerated, both pods come back, the same passwords still work.
+          CA0=$(kubectl get secret $F -o jsonpath='{.data.ca\.crt}')
+          helm upgrade rtest "${CHART_DIR}" -f "${CHART_DIR}/ci/default-values.yaml" --wait --timeout 20m
+          [ "$(kubectl get secret $F -o jsonpath='{.data.ca\.crt}')" = "$CA0" ] && [ "$(pw admin-password)" = "$ADMIN" ]
+          kubectl delete pod $F-manager-0 $F-indexer-0 --wait=true
+          kubectl rollout status statefulset/$F-indexer --timeout=600s
+          kubectl rollout status statefulset/$F-manager --timeout=600s
+          kill $P1 $P2 2>/dev/null || true
+          kubectl port-forward svc/$F-indexer 19200:9200 > /tmp/wz-pf1.log 2>&1 & P1=$!
+          kubectl port-forward svc/$F-manager 15500:55000 > /tmp/wz-pf2.log 2>&1 & P2=$!
+          timeout 5 tail -f /dev/null || true
+          curl -fsS $R -u "wazuh-manager:$MGR" "$I/_plugins/_security/authinfo" | grep -q '"user_name":"wazuh-manager"'
+          curl -fsS $RM -u "wazuh:$API" -X POST "$M/security/user/authenticate?raw=true" | grep -q .
+          echo "GATE PASS: wazuh install, TLS, internal users, manager API, restart and upgrade"
+
+      - name: Why the install gate failed
+        if: failure()
+        run: |
+          kubectl get pods -o wide || true
+          kubectl describe pods || true
+          kubectl get events --sort-by=.lastTimestamp | tail -40 || true
+          for p in $(kubectl get pods -o name); do
+            for c in $(kubectl get "$p" -o jsonpath='{.spec.containers[*].name}'); do
+              echo "=== $p [$c] current"
+              kubectl logs "$p" -c "$c" --tail=400 || true
+              echo "=== $p [$c] previous"
+              kubectl logs "$p" -c "$c" --previous --tail=400 || true
+            done
+          done
+
+      # A push that edits this workflow re-runs the whole release, including for a
+      # chart whose version is already published (one bulk edit once fired 161
+      # releases). The gate above still runs, which is what a workflow edit needs;
+      # an existing version is never re-pushed, re-signed or overwritten. Manual
+      # dispatch always publishes: that is an explicit operator decision.
+      - name: Skip a version that is already published
+        id: published
+        run: |
+          name="$(awk '/^name:/{print $2; exit}' "${CHART_DIR}/Chart.yaml")"
+          ver="$(awk '/^version:/{print $2; exit}' "${CHART_DIR}/Chart.yaml")"
+          if [ "${{ github.event_name }}" = push ] && helm show chart "${OCI_REPO}/${name}" --version "${ver}" >/dev/null 2>&1; then
+            echo "::notice::${name} ${ver} is already on GHCR; gate ran, nothing re-published. Bump the chart version to release."
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Package and push (OCI)
+        if: steps.published.outputs.skip != 'true'
+        id: push
+        run: |
+          set -o pipefail
+          echo "${{ secrets.GITHUB_TOKEN }}" | helm registry login ghcr.io -u "${{ github.actor }}" --password-stdin
+          helm package "${CHART_DIR}" -d ./dist
+          helm push ./dist/wazuh-*.tgz "${OCI_REPO}" 2>&1 | tee push.txt
+          digest="$(awk '/Digest:/ {print $2}' push.txt)"
+          test -n "$digest"
+          echo "digest=${digest}" >> "$GITHUB_OUTPUT"
+
+      - name: Sign chart (cosign keyless)
+        if: steps.published.outputs.skip != 'true'
+        env:
+          COSIGN_YES: "true"
+        run: |
+          cosign sign "ghcr.io/quenchworks/charts/wazuh@${{ steps.push.outputs.digest }}"
+
+      - name: Set up oras
+        if: steps.published.outputs.skip != 'true'
+        uses: oras-project/setup-oras@5e2f2482b30b0cb3e14e67f89a80c88c659a7c63 # v2.0.3
+
+      - name: Publish ArtifactHub metadata (verified publisher)
+        if: steps.published.outputs.skip != 'true'
+        run: |
+          if grep -qE '^repositoryID:[[:space:]]*REPLACE_WITH' "${CHART_DIR}/artifacthub-repo.yml"; then
+            echo "::warning::artifacthub-repo.yml has a placeholder repositoryID; skipping metadata push."
+            exit 0
+          fi
+          echo "${{ secrets.GITHUB_TOKEN }}" | oras login ghcr.io -u "${{ github.actor }}" --password-stdin
+          cd "${CHART_DIR}"
+          oras push ghcr.io/quenchworks/charts/wazuh:artifacthub.io \
+            --config /dev/null:application/vnd.cncf.artifacthub.config.v1+yaml \
+            "artifacthub-repo.yml:application/vnd.cncf.artifacthub.repository-metadata.layer.v1.yaml"
