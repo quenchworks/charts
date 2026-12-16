@@ -168,11 +168,10 @@ func FromLock(args []string) int {
 		desc := "Re-pinned " + strings.Join(uniq(notes), ", ") + " to the rebuilt digests."
 		// a chart whose main image is not named after it (fleetbase -> fleetbase-api) takes this path, so its
 		// appVersion follows the main image here; image names survive the swap, only digests change
-		if ps := checkpins.Pins(core.ReadFile(cdir, "values.yaml"), ""); len(ps) > 0 {
-			for _, s := range sibling[c] {
-				if s.image == ps[0][0] {
-					t = followAppVersion(t, s.from, s.to)
-				}
+		main := mainImage(core.ReadFile(cdir, "values.yaml"), t)
+		for _, s := range sibling[c] {
+			if s.image == main {
+				t = followAppVersion(t, s.from, s.to)
 			}
 		}
 		if ver == headVersion(c) {
@@ -194,6 +193,16 @@ func FromLock(args []string) int {
 		return 1
 	}
 	return 0
+}
+
+// mainImage is the image a chart's appVersion follows: its first pin in values.yaml, else in Chart.yaml's
+// artifacthub.io/images. Values written as an inline map (image: { repository: ..., digest: ... }) hold no pin the
+// values parser reads, so without Chart.yaml suricata's appVersion stayed behind its re-pinned image.
+func mainImage(values, chart string) string {
+	if ps := checkpins.Pins(values, chart); len(ps) > 0 {
+		return ps[0][0]
+	}
+	return ""
 }
 
 // followAppVersion moves appVersion from the old main-image version to the new one; any other appVersion (a

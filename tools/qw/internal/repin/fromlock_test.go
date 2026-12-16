@@ -41,3 +41,11 @@ func TestFollowAppVersion(t *testing.T) {
 		t.Fatalf("moved a product appVersion: %q", got)
 	}
 }
+
+func TestMainImageInlineMapValues(t *testing.T) {
+	values := `image: { repository: ghcr.io/quenchworks/images/suricata, digest: "sha256:` + zeros + `" }` + "\n"
+	chart := "artifacthub.io/images: |\n    - name: suricata\n      image: ghcr.io/quenchworks/images/suricata@sha256:" + zeros + "\n"
+	if got := mainImage(values, chart); got != "suricata" {
+		t.Fatalf("mainImage = %q, want suricata", got)
+	}
+}
