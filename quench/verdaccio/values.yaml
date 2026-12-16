@@ -1,0 +1,117 @@
+# The digest below is the contract with the image factory. CI rewrites it from
+# the image-published dispatch after every green image build. It is never a tag.
+image:
+  repository: ghcr.io/quenchworks/images/verdaccio
+  digest: "sha256:775a4dd9b7e3029491e6bf2cffe80480f24192036cf2e3332169193d2386000a"
+  pullPolicy: IfNotPresent
+
+nameOverride: ""
+
+# Users come from an htpasswd file in a Secret, mounted read-only. The chart writes one admin user (bcrypt, by Helm's
+# htpasswd function); its password is generated, and kept across upgrades, when empty. With existingSecret, that
+# Secret's key holds the whole htpasswd file instead.
+auth:
+  admin:
+    username: admin
+    password: ""
+  existingSecret: ""
+  existingSecretKey: htpasswd
+  # -1 turns off self-registration (`npm adduser` against this registry). Upstream's default lets anyone register.
+  maxUsers: -1
+
+# Verdaccio's config.yaml (https://www.verdaccio.org/docs/configuration/). The chart sets storage, plugins and auth to its
+# own mounts; everything else here is passed through.
+config:
+  web:
+    title: Verdaccio
+  uplinks:
+    npmjs:
+      url: https://registry.npmjs.org/
+  packages:
+    "@*/*":
+      access: $all
+      publish: $authenticated
+      unpublish: $authenticated
+      proxy: npmjs
+    "**":
+      access: $all
+      publish: $authenticated
+      unpublish: $authenticated
+      proxy: npmjs
+  server:
+    keepAliveTimeout: 60
+  middlewares:
+    audit:
+      enabled: true
+  log:
+    type: stdout
+    format: pretty
+    level: http
+
+# Published and cached packages (/verdaccio/storage). Without it they are lost on restart.
+persistence:
+  enabled: true
+  existingClaim: ""
+  storageClass: ""
+  accessModes: ["ReadWriteOnce"]
+  size: 20Gi
+  annotations: {}
+
+resources:
+  requests: { cpu: 50m, memory: 128Mi }
+  limits: { cpu: 2, memory: 1Gi }
+
+service:
+  type: ClusterIP
+  port: 4873
+  annotations: {}
+  externalTrafficPolicy: ""
+
+ingress:
+  enabled: false
+  className: ""
+  annotations: {}
+  servicePort: null
+  # e.g. [{host: verdaccio.example.com, paths: [{path: /, pathType: Prefix}]}]
+  hosts: []
+  # e.g. [{hosts: [verdaccio.example.com], secretName: verdaccio-tls}]
+  tls: []
+
+# --- Common production knobs, wired through quench-common (all optional) ---
+podLabels: {}
+podAnnotations: {}
+nodeSelector: {}
+affinity: {}
+tolerations: []
+topologySpreadConstraints: []
+priorityClassName: ""
+schedulerName: ""
+terminationGracePeriodSeconds: 30
+extraEnvVars: []
+extraEnvVarsCM: ""
+extraEnvVarsSecret: ""
+extraVolumes: []
+extraVolumeMounts: []
+initContainers: []
+sidecars: []
+lifecycleHooks: {}
+podSecurityContext: {}
+containerSecurityContext: {}
+livenessProbe: {}
+readinessProbe: {}
+customLivenessProbe: {}
+customReadinessProbe: {}
+customStartupProbe: {}
+
+serviceAccount:
+  create: true
+  name: ""
+  annotations: {}
+
+networkPolicy:
+  enabled: true
+  allowExternal: true
+
+podDisruptionBudget:
+  enabled: false
+  minAvailable: 1
