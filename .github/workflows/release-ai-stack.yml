@@ -1,0 +1,158 @@
+name: release-ai-stack
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "quench/ai-stack/**"
+      - ".github/workflows/release-ai-stack.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write        # push the OCI chart to GHCR
+  id-token: write
+
+env:
+  CHART_DIR: quench/ai-stack
+  OCI_REPO: oci://ghcr.io/quenchworks/charts
+
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: azure/setup-helm@9bc31f4ebc9c6b171d7bfbaa5d006ae7abdb4310 # v5.0.1
+      - uses: helm/kind-action@1544676c07bb3570fcb70166beaa07c4528fd4aa # v1.15.1
+      - uses: sigstore/cosign-installer@7e8b541eb2e61bf99390e1afd4be13a184e9ebc5 # v3.10.1
+
+      - name: Log in to GHCR (for cosign)
+        uses: docker/login-action@81c6f93d4bc991e510b342a00b419b3bb4efc5c6 # v4.7.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Lint and template
+        run: |
+          helm dependency build "${CHART_DIR}"
+          helm lint "${CHART_DIR}" -f "${CHART_DIR}/ci/default-values.yaml"
+          helm template "${CHART_DIR}" -f "${CHART_DIR}/ci/default-values.yaml" >/dev/null
+
+      - name: Install gate (kind)
+        run: |
+          set -o pipefail
+          helm install ai "${CHART_DIR}" -f "${CHART_DIR}/ci/default-values.yaml" --wait --timeout 20m
+          kubectl wait --for=condition=complete job/llm-model-pull-1 --timeout=600s
+          echo "model pull: complete"
+          key="$(kubectl get secret llm-litellm-master-key -o jsonpath='{.data.master-key}' | base64 -d)"
+          # Langflow got LiteLLM's key from the same Secret
+          lf() { kubectl exec deploy/ai-langflow -- "$@"; }
+          [ "$(lf python -c 'import os; print(os.environ["OPENAI_API_KEY"])')" = "$key" ] || { echo "Langflow does not hold LiteLLM's key"; exit 1; }
+          # from inside the Langflow pod: an embedding through LiteLLM, stored and read back in Qdrant
+          lf python -c '
+          import httpx, os
+          h = {"Authorization": "Bearer " + os.environ["OPENAI_API_KEY"]}
+          r = httpx.post(os.environ["OPENAI_API_BASE"] + "/embeddings", headers=h, json={"model": "embed", "input": ["hardened images"]}, timeout=120)
+          r.raise_for_status(); v = r.json()["data"][0]["embedding"]; assert len(v) > 100, len(v)
+          q = os.environ["QDRANT_URL"]
+          httpx.delete(q + "/collections/gate")
+          httpx.put(q + "/collections/gate", json={"vectors": {"size": len(v), "distance": "Cosine"}}).raise_for_status()
+          httpx.put(q + "/collections/gate/points?wait=true", json={"points": [{"id": 1, "vector": v, "payload": {"doc": "gate"}}]}).raise_for_status()
+          hit = httpx.post(q + "/collections/gate/points/search", json={"vector": v, "limit": 1, "with_payload": True}).json()["result"][0]
+          assert hit["payload"]["doc"] == "gate", hit
+          print("langflow pod -> litellm -> ollama embedding:", len(v), "dims; qdrant round trip ok")
+          '
+          # Langflow stored the three as global variables for its superuser
+          kubectl port-forward svc/ai-langflow 17860:7860 >/tmp/pf.log 2>&1 &
+          trap 'kill $(jobs -p) 2>/dev/null' EXIT; sleep 5
+          T="$(curl -fsS -d 'username=admin&password=Quench-CI-AIStack-2026' http://127.0.0.1:17860/api/v1/login | jq -r .access_token)"
+          [ -n "$T" ] && [ "$T" != null ] || { echo "Langflow login failed"; exit 1; }
+          vars="$(curl -fsS -H "Authorization: Bearer $T" http://127.0.0.1:17860/api/v1/variables/ | jq -r '.[].name' | sort | tr '\n' ' ')"
+          echo "langflow global variables: $vars"
+          for v in OPENAI_API_BASE OPENAI_API_KEY QDRANT_URL; do grep -qw "$v" <<<"$vars" || { echo "$v is not a global variable"; exit 1; }; done
+          # every pod runs as uid 1001
+          for p in $(kubectl get pods -o name | grep -v model-pull); do
+            uid="$(kubectl get "$p" -o jsonpath='{.spec.securityContext.runAsUser}')"
+            echo "runAsUser $p: $uid"; test "$uid" = "1001"
+          done
+          echo "ai-stack: models pulled, Langflow holds LiteLLM's key, embedding via LiteLLM and a Qdrant round trip from the Langflow pod, Langflow login, global variables stored, uid 1001: ok"
+
+      # A failed install gate otherwise reports only "Progress deadline exceeded",
+      # which says a pod never became ready and nothing about why: helm --wait
+      # aborts before the smoke checks, so no logs are kept. Per container, not
+      # --all-containers, because a chatty sidecar spends the whole tail; and a
+      # large tail, because a crash floods the log with every open request failing
+      # at once and buries the error that triggered it.
+      - name: Why the install gate failed
+        if: failure()
+        run: |
+          kubectl get pods -o wide || true
+          kubectl describe pods || true
+          kubectl get events --sort-by=.lastTimestamp | tail -40 || true
+          for p in $(kubectl get pods -o name); do
+            for c in $(kubectl get "$p" -o jsonpath='{.spec.containers[*].name}'); do
+              echo "=== $p [$c] current"
+              kubectl logs "$p" -c "$c" --tail=400 || true
+              echo "=== $p [$c] previous"
+              kubectl logs "$p" -c "$c" --previous --tail=400 || true
+            done
+          done
+
+      # A push that edits this workflow re-runs the whole release, including for a
+      # chart whose version is already published (one bulk edit once fired 161
+      # releases). The gate above still runs, which is what a workflow edit needs;
+      # an existing version is never re-pushed, re-signed or overwritten. Manual
+      # dispatch always publishes: that is an explicit operator decision.
+      - name: Skip a version that is already published
+        id: published
+        run: |
+          name="$(awk '/^name:/{print $2; exit}' "${CHART_DIR}/Chart.yaml")"
+          ver="$(awk '/^version:/{print $2; exit}' "${CHART_DIR}/Chart.yaml")"
+          if [ "${{ github.event_name }}" = push ] && helm show chart "${OCI_REPO}/${name}" --version "${ver}" >/dev/null 2>&1; then
+            echo "::notice::${name} ${ver} is already on GHCR; gate ran, nothing re-published. Bump the chart version to release."
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Package and push (OCI)
+        if: steps.published.outputs.skip != 'true'
+        id: push
+        run: |
+          set -o pipefail
+          echo "${{ secrets.GITHUB_TOKEN }}" | helm registry login ghcr.io -u "${{ github.actor }}" --password-stdin
+          helm package "${CHART_DIR}" -d ./dist
+          # GHCR sometimes answers "failed to perform Tag on destination: not found" right after the upload; retry
+          for try in 1 2 3; do
+            helm push ./dist/ai-stack-*.tgz "${OCI_REPO}" 2>&1 | tee push.txt && break
+            test "$try" -lt 3 || exit 1
+            sleep 20
+          done
+          digest="$(awk '/Digest:/ {print $2}' push.txt)"
+          test -n "$digest"
+          echo "digest=${digest}" >> "$GITHUB_OUTPUT"
+
+      - name: Sign chart (cosign keyless)
+        if: steps.published.outputs.skip != 'true'
+        env:
+          COSIGN_YES: "true"
+        run: |
+          cosign sign "ghcr.io/quenchworks/charts/ai-stack@${{ steps.push.outputs.digest }}"
+
+      - name: Set up oras
+        if: steps.published.outputs.skip != 'true'
+        uses: oras-project/setup-oras@5e2f2482b30b0cb3e14e67f89a80c88c659a7c63 # v2.0.3
+
+      - name: Publish ArtifactHub metadata (verified publisher)
+        if: steps.published.outputs.skip != 'true'
+        run: |
+          if grep -qE '^repositoryID:[[:space:]]*REPLACE_WITH' "${CHART_DIR}/artifacthub-repo.yml"; then
+            echo "::warning::artifacthub-repo.yml has a placeholder repositoryID; skipping metadata push."
+            exit 0
+          fi
+          echo "${{ secrets.GITHUB_TOKEN }}" | oras login ghcr.io -u "${{ github.actor }}" --password-stdin
+          cd "${CHART_DIR}"
+          oras push ghcr.io/quenchworks/charts/ai-stack:artifacthub.io \
+            --config /dev/null:application/vnd.cncf.artifacthub.config.v1+yaml \
+            "artifacthub-repo.yml:application/vnd.cncf.artifacthub.repository-metadata.layer.v1.yaml"
