@@ -40,6 +40,11 @@
     secretKeyRef: { name: {{ . }}, key: {{ $.Values.externalRedis.existingSecretKey }} }
 {{- end }}
 {{- end }}
+{{- if .Values.machineLearning.enabled }}
+- { name: IMMICH_MACHINE_LEARNING_URL, value: {{ printf "http://%s-machine-learning:3003" (include "quench-common.fullname" .) | quote }} }
+{{- else }}
+- { name: IMMICH_MACHINE_LEARNING_ENABLED, value: "false" }
+{{- end }}
 {{- range $k, $v := .Values.settings }}
 - { name: {{ $k }}, value: {{ $v | quote }} }
 {{- end }}

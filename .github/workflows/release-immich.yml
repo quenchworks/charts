@@ -75,6 +75,13 @@ jobs:
             echo "no thumbnail for the uploaded photo"; return 1
           }
           fwd first
+          # machine learning: its Deployment is ready and the server reaches it through the Service and its
+          # NetworkPolicy, at the URL the chart gives the server (no model download: that is a first-use cost)
+          kubectl rollout status deployment/rtest-immich-machine-learning --timeout=600s
+          kubectl exec deploy/rtest-immich -c immich-server -- node -e '
+            fetch(process.env.IMMICH_MACHINE_LEARNING_URL + "/ping").then(r => r.text())
+              .then(t => { if (t !== "pong") { console.error("ML /ping: " + t); process.exit(1) } })
+              .catch(e => { console.error(e.message); process.exit(1) })'
           # the account (PostgreSQL) and the photo (the library volume) survive a pod restart and an upgrade
           kubectl delete pod -l app.kubernetes.io/instance=rtest,app.kubernetes.io/name=immich --wait=true
           kubectl rollout status deployment/rtest-immich --timeout=600s
@@ -82,7 +89,7 @@ jobs:
           helm upgrade rtest "${CHART_DIR}" -f "${CHART_DIR}/ci/default-values.yaml" --wait --timeout 15m
           kubectl rollout status deployment/rtest-immich --timeout=600s
           fwd kept
-          echo "immich: admin sign-up once, wrong password refused, JPEG upload gets a thumbnail, web app served, kept across a pod restart and an upgrade: ok"
+          echo "immich: admin sign-up once, wrong password refused, JPEG upload gets a thumbnail, web app served, kept across a pod restart and an upgrade, machine learning reached from the server: ok"
 
       - name: Why the install gate failed
         if: failure()

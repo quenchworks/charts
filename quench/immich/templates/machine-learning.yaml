@@ -1,0 +1,127 @@
+{{- if .Values.machineLearning.enabled }}
+{{- $ml := .Values.machineLearning -}}
+{{- $name := printf "%s-machine-learning" (include "quench-common.fullname" .) -}}
+{{- /* its own name label: the server's selector, Service and NetworkPolicy must not match these pods */ -}}
+{{- $sel := dict "app.kubernetes.io/name" "immich-machine-learning" "app.kubernetes.io/instance" .Release.Name -}}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "quench-common.labels" . | nindent 4 }}
+    app.kubernetes.io/component: machine-learning
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate   # the model cache volume is ReadWriteOnce
+  selector:
+    matchLabels:
+      {{- toYaml $sel | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- toYaml $sel | nindent 8 }}
+        app.kubernetes.io/component: machine-learning
+    spec:
+      serviceAccountName: {{ include "quench-common.serviceAccountName" . }}
+      automountServiceAccountToken: false
+      securityContext:
+        {{- include "quench-common.podSecurityContext" . | nindent 8 }}
+      {{- with $ml.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with $ml.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: machine-learning
+          image: {{ printf "%s@%s" $ml.image.repository $ml.image.digest }}
+          imagePullPolicy: {{ $ml.image.pullPolicy }}
+          securityContext:
+            {{- include "quench-common.containerSecurityContext" . | nindent 12 }}
+          env:
+            {{- range $k, $v := $ml.settings }}
+            - { name: {{ $k }}, value: {{ $v | quote }} }
+            {{- end }}
+          ports:
+            - { name: http, containerPort: 3003, protocol: TCP }
+          readinessProbe:
+            httpGet: { path: /ping, port: http }
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: { path: /ping, port: http }
+            initialDelaySeconds: 30
+            periodSeconds: 20
+            failureThreshold: 6   # a first model download and load can stall a worker
+          resources:
+            {{- toYaml $ml.resources | nindent 12 }}
+          volumeMounts:
+            - { name: tmp, mountPath: /tmp }
+            - { name: cache, mountPath: /cache }
+      volumes:
+        - name: tmp
+          emptyDir: {}
+        - name: cache
+          {{- if $ml.persistence.enabled }}
+          persistentVolumeClaim:
+            claimName: {{ $ml.persistence.existingClaim | default $name }}
+          {{- else }}
+          emptyDir: {}
+          {{- end }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "quench-common.labels" . | nindent 4 }}
+    app.kubernetes.io/component: machine-learning
+spec:
+  type: ClusterIP
+  selector:
+    {{- toYaml $sel | nindent 4 }}
+  ports:
+    - { name: http, port: 3003, targetPort: http, protocol: TCP }
+{{- if and $ml.persistence.enabled (not $ml.persistence.existingClaim) }}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "quench-common.labels" . | nindent 4 }}
+    app.kubernetes.io/component: machine-learning
+spec:
+  accessModes: [ReadWriteOnce]
+  {{- with $ml.persistence.storageClass }}
+  storageClassName: {{ . | quote }}
+  {{- end }}
+  resources:
+    requests:
+      storage: {{ $ml.persistence.size }}
+{{- end }}
+{{- if .Values.networkPolicy.enabled }}
+---
+# only the Immich server talks to the ML service
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "quench-common.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- toYaml $sel | nindent 6 }}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              {{- include "quench-common.selectorLabels" . | nindent 14 }}
+      ports:
+        - { port: 3003, protocol: TCP }
+{{- end }}
+{{- end }}
