@@ -1,0 +1,164 @@
+name: release-zammad
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "quench/zammad/**"
+      - ".github/workflows/release-zammad.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write        # push the OCI chart to GHCR
+  id-token: write
+
+env:
+  CHART_DIR: quench/zammad
+  OCI_REPO: oci://ghcr.io/quenchworks/charts
+
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: azure/setup-helm@9bc31f4ebc9c6b171d7bfbaa5d006ae7abdb4310 # v5.0.1
+      - uses: helm/kind-action@1544676c07bb3570fcb70166beaa07c4528fd4aa # v1.15.1
+      - uses: sigstore/cosign-installer@7e8b541eb2e61bf99390e1afd4be13a184e9ebc5 # v3.10.1
+
+      # cosign signs by pushing to GHCR and reads ~/.docker/config.json for creds.
+      # docker/login-action writes there (helm/oras logins do not).
+      - name: Log in to GHCR (for cosign)
+        uses: docker/login-action@81c6f93d4bc991e510b342a00b419b3bb4efc5c6 # v4.7.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Lint and template
+        run: |
+          helm dependency build "${CHART_DIR}"
+          helm lint "${CHART_DIR}" -f "${CHART_DIR}/ci/default-values.yaml"
+          helm template "${CHART_DIR}" -f "${CHART_DIR}/ci/default-values.yaml" >/dev/null
+
+      - name: Install gate (kind)
+        run: |
+          set -o pipefail
+          helm install ztest "${CHART_DIR}" -f "${CHART_DIR}/ci/default-values.yaml" --wait --timeout 20m
+          kubectl rollout status deployment/ztest-zammad --timeout=900s
+          z() { kubectl exec deployment/ztest-zammad -c railsserver -- "$@"; }
+
+          kubectl port-forward svc/ztest-zammad 18080:8080 >/tmp/pf.log 2>&1 &
+          trap 'kill $(jobs -p) 2>/dev/null || true' EXIT
+          for i in $(seq 1 30); do grep -q 'Forwarding from' /tmp/pf.log && break; sleep 1; done
+          B=http://127.0.0.1:18080
+
+          # nginx -> rails: a fresh install offers the setup wizard, at the chart's appVersion
+          grep -q '"setup_done":false' <<<"$(curl -fsS -m 30 "$B/api/v1/getting_started")"
+          want="$(sed -n 's/^appVersion: *"\{0,1\}\([^"]*\)"\{0,1\}$/\1/p' "${CHART_DIR}/Chart.yaml")"
+          test "$(z bundle exec rails r 'print Version.get' | tail -1)" = "$want"
+          # the compiled assets come from the image through nginx
+          page="$(curl -fsS -m 30 "$B/")"
+          asset="$(grep -oE '/assets/[^"'"'"' ]+\.js' <<<"$page" | head -1)"
+          test -n "$asset" && curl -fsS -m 30 -o /dev/null "$B$asset"
+          # /ws reaches the websocket container, not a 502 from nginx
+          c="$(curl -s -o /dev/null -w '%{http_code}' -m 10 "$B/ws")"
+          test "$c" != 502 && test "$c" != 504
+          echo "  nginx serves Zammad ${want}, its assets and the websocket route"
+
+          # an admin created in the database can use the REST API, and a ticket round-trips
+          z bundle exec rails r 'UserInfo.current_user_id = 1; User.create!(firstname: "Gate", lastname: "Admin", email: "gate@example.com", password: "Quench-Gate-2026x", active: true, roles: Role.where(name: %w[Admin Agent]), group_names_access_map: { "Users" => "full" })'
+          A=(-u 'gate@example.com:Quench-Gate-2026x' -H 'Content-Type: application/json')
+          grep -q '"email":"gate@example.com"' <<<"$(curl -fsS -m 30 "${A[@]}" "$B/api/v1/users/me")"
+          id="$(curl -fsS -m 60 "${A[@]}" -X POST "$B/api/v1/tickets" \
+            -d '{"title":"quench gate ticket","group":"Users","customer":"gate@example.com","article":{"subject":"gate","body":"hello from the install gate","type":"note","internal":false}}' | jq -r .id)"
+          test -n "$id" && test "$id" != null
+          echo "  admin API login and ticket ${id} created"
+
+          # every container runs as uid 1001
+          for c in railsserver websocket scheduler nginx; do
+            test "$(kubectl exec deployment/ztest-zammad -c "$c" -- id -u)" = 1001
+          done
+
+          # the ticket survives a pod restart (init re-runs against the existing database)
+          kubectl delete pod -l app.kubernetes.io/instance=ztest,app.kubernetes.io/name=zammad --wait
+          kubectl rollout status deployment/ztest-zammad --timeout=900s
+          # the old forward died with the pod
+          kill $(jobs -p) 2>/dev/null || true
+          kubectl port-forward svc/ztest-zammad 18080:8080 >/tmp/pf.log 2>&1 &
+          for i in $(seq 1 30); do curl -fsS -m 5 -o /dev/null "$B/" && break; sleep 2; done
+          grep -q '"title":"quench gate ticket"' <<<"$(curl -fsS -m 30 "${A[@]}" "$B/api/v1/tickets/${id}")"
+          echo "install gate OK: init, rails, websocket, scheduler and nginx up; REST API and ticket; uid 1001; data kept across restart"
+
+      - name: Why the install gate failed
+        if: failure()
+        run: |
+          kubectl get pods -o wide || true
+          kubectl describe pods || true
+          kubectl get events --sort-by=.lastTimestamp | tail -40 || true
+          for p in $(kubectl get pods -o name); do
+            for c in $(kubectl get "$p" -o jsonpath='{.spec.containers[*].name}'); do
+              echo "=== $p [$c] current"
+              kubectl logs "$p" -c "$c" --tail=400 || true
+              echo "=== $p [$c] previous"
+              kubectl logs "$p" -c "$c" --previous --tail=400 || true
+            done
+          done
+
+      # A push that edits this workflow re-runs the whole release, including for a
+      # chart whose version is already published (one bulk edit once fired 161
+      # releases). The gate above still runs, which is what a workflow edit needs;
+      # an existing version is never re-pushed, re-signed or overwritten. Manual
+      # dispatch always publishes: that is an explicit operator decision.
+      - name: Skip a version that is already published
+        id: published
+        run: |
+          name="$(awk '/^name:/{print $2; exit}' "${CHART_DIR}/Chart.yaml")"
+          ver="$(awk '/^version:/{print $2; exit}' "${CHART_DIR}/Chart.yaml")"
+          if [ "${{ github.event_name }}" = push ] && helm show chart "${OCI_REPO}/${name}" --version "${ver}" >/dev/null 2>&1; then
+            echo "::notice::${name} ${ver} is already on GHCR; gate ran, nothing re-published. Bump the chart version to release."
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Package and push (OCI)
+        if: steps.published.outputs.skip != 'true'
+        id: push
+        run: |
+          set -o pipefail
+          echo "${{ secrets.GITHUB_TOKEN }}" | helm registry login ghcr.io -u "${{ github.actor }}" --password-stdin
+          helm package "${CHART_DIR}" -d ./dist
+          # GHCR sometimes answers "failed to perform Tag on destination: not found" right after the upload; retry
+          for try in 1 2 3; do
+            helm push ./dist/zammad-*.tgz "${OCI_REPO}" 2>&1 | tee push.txt && break
+            test "$try" -lt 3 || exit 1
+            sleep 20
+          done
+          digest="$(awk '/Digest:/ {print $2}' push.txt)"
+          test -n "$digest"
+          echo "digest=${digest}" >> "$GITHUB_OUTPUT"
+
+      - name: Sign chart (cosign keyless)
+        if: steps.published.outputs.skip != 'true'
+        env:
+          COSIGN_YES: "true"
+        run: |
+          cosign sign "ghcr.io/quenchworks/charts/zammad@${{ steps.push.outputs.digest }}"
+
+      - name: Set up oras
+        if: steps.published.outputs.skip != 'true'
+        uses: oras-project/setup-oras@5e2f2482b30b0cb3e14e67f89a80c88c659a7c63 # v2.0.3
+
+      - name: Publish ArtifactHub metadata (verified publisher)
+        if: steps.published.outputs.skip != 'true'
+        run: |
+          if grep -qE '^repositoryID:[[:space:]]*REPLACE_WITH' "${CHART_DIR}/artifacthub-repo.yml"; then
+            echo "::warning::artifacthub-repo.yml has a placeholder repositoryID; skipping metadata push."
+            exit 0
+          fi
+          echo "${{ secrets.GITHUB_TOKEN }}" | oras login ghcr.io -u "${{ github.actor }}" --password-stdin
+          cd "${CHART_DIR}"
+          oras push ghcr.io/quenchworks/charts/zammad:artifacthub.io \
+            --config /dev/null:application/vnd.cncf.artifacthub.config.v1+yaml \
+            "artifacthub-repo.yml:application/vnd.cncf.artifacthub.repository-metadata.layer.v1.yaml"

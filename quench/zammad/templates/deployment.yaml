@@ -1,0 +1,105 @@
+{{- /* One pod, as upstream's chart: zammad-init migrates (and seeds a new database) before
+       the rails server, websocket server, scheduler and nginx start side by side. nginx
+       reaches the other two on 127.0.0.1. The scheduler must run once, so the pod does not
+       scale and the rollout is Recreate. */}}
+{{- define "zammad.container" -}}
+image: {{ include "quench-common.image" .ctx }}
+imagePullPolicy: {{ .ctx.Values.image.pullPolicy }}
+securityContext:
+  {{- include "quench-common.containerSecurityContext" .ctx | nindent 2 }}
+args: [{{ .cmd | quote }}]
+env:
+  {{- include "zammad.env" .ctx | nindent 2 }}
+{{- include "quench-common.envFrom" .ctx }}
+resources:
+  {{- toYaml (index .ctx.Values.resources .res) | nindent 2 }}
+{{- end -}}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "quench-common.fullname" . }}
+  labels:
+    {{- include "quench-common.labels" . | nindent 4 }}
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      {{- include "quench-common.selectorLabels" . | nindent 6 }}
+  template:
+    metadata:
+      annotations:
+        checksum/secret: {{ include (print $.Template.BasePath "/secret.yaml") . | sha256sum }}
+        {{- with .Values.podAnnotations }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      labels:
+        {{- include "quench-common.selectorLabels" . | nindent 8 }}
+        {{- include "quench-common.podLabels" . | nindent 8 }}
+    spec:
+      serviceAccountName: {{ include "zammad.serviceAccountName" . }}
+      securityContext:
+        {{- include "quench-common.podSecurityContext" . | nindent 8 }}
+      {{- include "quench-common.podSpecFields" . | nindent 6 }}
+      initContainers:
+        - name: init
+          {{- include "zammad.container" (dict "ctx" . "cmd" "zammad-init" "res" "railsserver") | nindent 10 }}
+          volumeMounts:
+            - { name: tmp, mountPath: /tmp }
+      containers:
+        - name: railsserver
+          {{- include "zammad.container" (dict "ctx" . "cmd" "zammad-railsserver" "res" "railsserver") | nindent 10 }}
+          ports:
+            - { name: rails, containerPort: 3000, protocol: TCP }
+          # puma listens only once Zammad is ready, so the port opening is the signal
+          startupProbe:
+            tcpSocket: { port: rails }
+            periodSeconds: 5
+            failureThreshold: 120
+          livenessProbe:
+            tcpSocket: { port: rails }
+            periodSeconds: 20
+            failureThreshold: 6
+          volumeMounts:
+            - { name: tmp, mountPath: /tmp }
+            - { name: storage, mountPath: /opt/zammad/storage }
+        - name: websocket
+          {{- include "zammad.container" (dict "ctx" . "cmd" "zammad-websocket" "res" "websocket") | nindent 10 }}
+          ports:
+            - { name: websocket, containerPort: 6042, protocol: TCP }
+          startupProbe:
+            tcpSocket: { port: websocket }
+            periodSeconds: 5
+            failureThreshold: 120
+          volumeMounts:
+            - { name: tmp, mountPath: /tmp }
+        - name: scheduler
+          {{- include "zammad.container" (dict "ctx" . "cmd" "zammad-scheduler" "res" "scheduler") | nindent 10 }}
+          volumeMounts:
+            - { name: tmp, mountPath: /tmp }
+            - { name: storage, mountPath: /opt/zammad/storage }
+        - name: nginx
+          {{- include "zammad.container" (dict "ctx" . "cmd" "zammad-nginx" "res" "nginx") | nindent 10 }}
+          ports:
+            - { name: http, containerPort: 8080, protocol: TCP }
+          readinessProbe:
+            httpGet: { path: /, port: http }
+            periodSeconds: 10
+            timeoutSeconds: 10
+          livenessProbe:
+            tcpSocket: { port: http }
+            periodSeconds: 20
+          volumeMounts:
+            - { name: tmp, mountPath: /tmp }
+      volumes:
+        # shared scratch (/tmp/zammad), as in upstream's single-container install
+        - name: tmp
+          emptyDir: {}
+        - name: storage
+          {{- if .Values.persistence.enabled }}
+          persistentVolumeClaim:
+            claimName: {{ default (include "quench-common.fullname" .) .Values.persistence.existingClaim }}
+          {{- else }}
+          emptyDir: {}
+          {{- end }}
