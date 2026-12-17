@@ -107,7 +107,12 @@ jobs:
           set -o pipefail
           echo "${{ secrets.GITHUB_TOKEN }}" | helm registry login ghcr.io -u "${{ github.actor }}" --password-stdin
           helm package "${CHART_DIR}" -d ./dist
-          helm push ./dist/coolify-realtime-*.tgz "${OCI_REPO}" 2>&1 | tee push.txt
+          # GHCR sometimes answers "failed to perform Tag on destination: not found" right after the upload; retry
+          for try in 1 2 3; do
+            helm push ./dist/coolify-realtime-*.tgz "${OCI_REPO}" 2>&1 | tee push.txt && break
+            test "$try" -lt 3 || exit 1
+            sleep 20
+          done
           digest="$(awk '/Digest:/ {print $2}' push.txt)"
           test -n "$digest"
           echo "digest=${digest}" >> "$GITHUB_OUTPUT"
