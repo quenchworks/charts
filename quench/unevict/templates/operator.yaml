@@ -1,0 +1,58 @@
+{{- $name := include "quench-common.fullname" . }}
+{{- with .Values.operator }}
+# One replica: the operator keeps its window in memory. Recreate so two never patch at once.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}-operator
+  namespace: {{ $.Release.Namespace }}
+  labels: {{- include "quench-common.labels" $ | nindent 4 }}
+    app.kubernetes.io/component: operator
+spec:
+  replicas: 1
+  strategy: { type: Recreate }
+  selector:
+    matchLabels: {{- include "quench-common.selectorLabels" $ | nindent 6 }}
+      app.kubernetes.io/component: operator
+  template:
+    metadata:
+      {{- with .podAnnotations }}
+      annotations: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      labels: {{- include "quench-common.labels" $ | nindent 8 }}
+        app.kubernetes.io/component: operator
+    spec:
+      serviceAccountName: {{ $name }}-operator
+      {{- include "quench-common.imagePullSecrets" $ | nindent 6 }}
+      securityContext: {{- include "quench-common.podSecurityContext" $ | nindent 8 }}
+      {{- with .nodeSelector }}
+      nodeSelector: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .tolerations }}
+      tolerations: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .affinity }}
+      affinity: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: operator
+          image: {{ include "quench-common.image" $ }}
+          imagePullPolicy: {{ $.Values.image.pullPolicy }}
+          args:
+            - operator
+            - --interval={{ .interval }}
+            - --window={{ .window }}
+            - --threshold={{ .threshold }}
+            - --raise-factor={{ .raiseFactor }}
+            - --headroom={{ .headroom }}
+            - --max={{ .max }}
+            - --raise={{ .remediate }}
+            {{- range .extraArgs }}
+            - {{ . }}
+            {{- end }}
+          env:
+            - name: LOG_LEVEL
+              value: {{ $.Values.logLevel | quote }}
+          resources: {{- toYaml .resources | nindent 12 }}
+          securityContext: {{- include "quench-common.containerSecurityContext" $ | nindent 12 }}
+{{- end }}

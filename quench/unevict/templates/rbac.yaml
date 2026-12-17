@@ -1,0 +1,60 @@
+{{- $name := include "quench-common.fullname" . }}
+{{- $patch := .Values.operator.remediate }}
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ $name }}-operator
+  namespace: {{ .Release.Namespace }}
+  labels: {{- include "quench-common.labels" . | nindent 4 }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: {{ $name }}-operator
+  labels: {{- include "quench-common.labels" . | nindent 4 }}
+rules:
+  # get: a bare Pod's report is owned by the pod
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [get, list]
+  # the kubelet's /stats/summary, read through the API server's node proxy
+  - apiGroups: [""]
+    resources: [nodes/proxy]
+    verbs: [get]
+  # get: a Namespace annotated raise opts in its workloads
+  - apiGroups: [""]
+    resources: [namespaces]
+    verbs: [get]
+  - apiGroups: [apps]
+    resources: [replicasets]
+    verbs: [get]
+  # list: the restore annotation is looked for once a tick
+  - apiGroups: [apps]
+    resources: [deployments, statefulsets, daemonsets]
+    verbs: [get{{ if $patch }}, list, patch{{ end }}]
+  - apiGroups: [batch]
+    resources: [jobs]
+    verbs: [get]
+  - apiGroups: [""]
+    resources: [events]
+    verbs: [create]
+  - apiGroups: [unevict.quench-works.com]
+    resources: [storagereports]
+    verbs: [get, create]
+  - apiGroups: [unevict.quench-works.com]
+    resources: [storagereports/status]
+    verbs: [update]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: {{ $name }}-operator
+  labels: {{- include "quench-common.labels" . | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: {{ $name }}-operator
+subjects:
+  - kind: ServiceAccount
+    name: {{ $name }}-operator
+    namespace: {{ .Release.Namespace }}
