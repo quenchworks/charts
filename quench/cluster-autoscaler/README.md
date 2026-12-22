@@ -48,7 +48,8 @@ ConfigMaps in the release namespace: `kwok-provider-config` (key `config`) and
 `kwok-provider-templates` (key `templates`). The templates must be a `v1 List` of
 Node objects; the provider rejects a single bare Node document. Each template's
 `cluster-autoscaler.kwok.nodegroup/min-count` and `max-count` annotations size its
-node group. `.github/workflows/release-cluster-autoscaler.yml` in the charts repo
+node group. Kwok nodes have no `CSINode` object, so also set
+`extraArgs: [--enable-csi-node-aware-scheduling=false]`. `.github/workflows/release-cluster-autoscaler.yml` in the charts repo
 has a working pair.
 
 ## Upgrading to 1.37
@@ -60,6 +61,11 @@ This chart does not install the optional `autoscaling.x-k8s.io` CRDs. If you use
 ```bash
 kubectl apply --server-side -f https://raw.githubusercontent.com/kubernetes/autoscaler/cluster-autoscaler-1.37.0/cluster-autoscaler/apis/config/crd/autoscaling.x-k8s.io_capacityquotas.yaml
 ```
+
+`--enable-csi-node-aware-scheduling` is now on by default. The kubelet creates the
+`CSINode` object it reads, but virtual nodes (virtual-kubelet, kwok) may not have one, and
+the autoscaler then stops with `csi nodes <name> not found`. Add
+`--enable-csi-node-aware-scheduling=false` to `extraArgs` on such clusters.
 
 If you override `rbac.clusterRules`, add the rules for `capacitybuffers` and
 `capacityquotas` from `values.yaml`.
