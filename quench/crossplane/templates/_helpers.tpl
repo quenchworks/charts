@@ -57,6 +57,8 @@
   value: {{ .Release.Namespace | quote }}
 - name: WEBHOOK_SERVICE_PORT
   value: {{ .Values.service.port | quote }}
+- name: USAGE_WEBHOOK_FAILURE_POLICY
+  value: {{ .Values.core.webhooks.usageFailurePolicy | quote }}
 {{- else }}
 - name: ENABLE_WEBHOOKS
   value: "false"

@@ -99,6 +99,7 @@ with `gh attestation verify oci://ghcr.io/quenchworks/images/crossplane --owner 
 | `core.leaderElection` | `true` | Lease-based. Required if `replicaCount > 1`. |
 | `core.webhooks.enabled` | `true` | Usage-protection validating webhook + XRD conversion webhooks. |
 | `core.webhooks.port` | `9443` | Webhook server container port. |
+| `core.webhooks.usageFailurePolicy` | `Fail` | `failurePolicy` of the Usage deletion webhook. `Ignore` lets AKS stop a cluster. |
 | `core.metricsPort` | `8080` | Prometheus `/metrics`. |
 | `core.healthProbePort` | `8081` | `/healthz` and `/readyz`. |
 | `core.syncInterval` | `""` | Full drift re-check period. Empty = upstream `1h`. |
@@ -243,3 +244,10 @@ ServiceAccounts that run Provider packages, so anyone who can create a `Provider
 your cluster can run arbitrary code with the permissions that package requests. Use
 `rbacManager.restrictProviderPermissions` and normal RBAC on `pkg.crossplane.io`
 accordingly.
+
+## Upgrading to 1.1 (Crossplane 2.5)
+
+- Upgrade from 2.4, one minor version at a time. `core init` migrates the CRDs.
+- `status.crossplane` is reserved on modern composite resources. If an XRD of yours
+  declares fields there, move them to another status field before you upgrade.
+  Legacy (v1 style) composites are not affected.
