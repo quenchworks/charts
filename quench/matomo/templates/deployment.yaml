@@ -87,12 +87,11 @@ spec:
             - name: {{ $port }}
               containerPort: {{ ternary 8443 .Values.matomo.port (eq $tls "true") }}
           {{/*
-            Probe / rather than a PHP entry point: before the installer has run, Matomo
-            redirects everything to index.php?action=... and a deep path can 500 while the
-            server is perfectly healthy. / answers 200 or 302 in both states.
-            startupProbe is generous because the first request compiles Twig templates.
+            Probe the tracker, not the UI. /matomo.php runs PHP and answers 200 before the installer
+            has run, while the database update of a new version is pending, and while the database is
+            down. / redirects to a slow updater page after an upgrade, so the new pod never got ready.
           */}}
-          {{- $h := dict "httpGet" (dict "path" "/" "port" $port "scheme" $scheme) }}
+          {{- $h := dict "httpGet" (dict "path" "/matomo.php" "port" $port "scheme" $scheme) }}
           {{- include "quench-common.probe" (dict "ctx" . "name" "startup" "default" (merge (dict "failureThreshold" 40 "periodSeconds" 3) $h)) | nindent 10 }}
           {{- include "quench-common.probe" (dict "ctx" . "name" "readiness" "default" (merge (dict "periodSeconds" 10 "timeoutSeconds" 5) $h)) | nindent 10 }}
           {{- include "quench-common.probe" (dict "ctx" . "name" "liveness" "default" (merge (dict "periodSeconds" 20 "timeoutSeconds" 5) $h)) | nindent 10 }}
