@@ -79,6 +79,30 @@ jobs:
           grep -qE '"result":"[0-9a-f]{32}' <<<"$login" || { echo "HTTPS login failed: $login"; exit 1; }
           test "$(curl -s -m 10 -o /dev/null -w '%{http_code}' http://127.0.0.1:8443/ || true)" = 400
 
+      # Real data written by the last published chart must survive a helm upgrade to this one.
+      - name: Upgrade gate (published chart to this one, with data)
+        run: |
+          set -euo pipefail
+          helm uninstall rtest --wait
+          kubectl delete pvc --all --wait=false
+          P=(-f "${CHART_DIR}/ci/default-values.yaml" --set postgresql.primary.persistence.enabled=true --set postgresql.primary.persistence.size=1Gi)
+          helm install up oci://ghcr.io/quenchworks/charts/zabbix "${P[@]}" --wait --timeout 10m
+          fwd() { kubectl port-forward svc/up-zabbix-web 18080:8080 >/tmp/pf-up.log 2>&1 & pf=$!; sleep 5; }
+          trap 'kill $pf 2>/dev/null || true' EXIT
+          api() { curl -fsS -H 'Content-Type: application/json-rpc' ${T:+-H "Authorization: Bearer $T"} -d "{\"jsonrpc\":\"2.0\",\"method\":\"$1\",\"params\":$2,\"id\":1}" http://127.0.0.1:18080/api_jsonrpc.php; }
+          login() { T=""; T="$(api user.login '{"username":"Admin","password":"ci-admin-pass"}' | jq -er .result)"; }
+          fwd; login
+          api hostgroup.create '{"name":"Kept group"}' | jq -e '.result.groupids[0]'
+          kill $pf
+          helm upgrade up "${CHART_DIR}" "${P[@]}" --wait --timeout 15m
+          fwd; login
+          want="$(sed -n 's/^appVersion: "\{0,1\}\([^"]*\).*/\1/p' "${CHART_DIR}/Chart.yaml")"
+          # apiinfo.version refuses a request that carries a token
+          test "$(T="" api apiinfo.version '[]' | jq -r .result)" = "$want"
+          api hostgroup.get '{"output":["name"],"filter":{"name":["Kept group"]}}' | jq -e '.result[0].name == "Kept group"'
+          api hostgroup.create '{"name":"New group"}' | jq -e '.result.groupids[0]'
+          echo "zabbix: the host group made before the upgrade is still there, writes work after it"
+
       # A failed install gate otherwise reports only "Progress deadline exceeded",
       # which says a pod never became ready and nothing about why: helm --wait
       # aborts before the smoke checks, so no logs are kept. Per container, not

@@ -21,6 +21,21 @@ replaces upstream's `Admin`/`zabbix` password. Later restarts and upgrades find 
 and load nothing; the server upgrades its own tables between versions. Agents and senders
 reach the server at `<release>-zabbix-server:10051`.
 
+## Upgrading to Zabbix 8 (chart 1.2)
+
+Back up the database first. The server changes the schema on its first start and there is no way
+back. Check these before you upgrade:
+
+- **An external database** must be PostgreSQL 15 or newer. The bundled one is.
+- **API access:** on a new install it is off for every user role. Turn it on in Users > User roles
+  before you connect tools to the API. Upgraded installs keep their access.
+- **Webhooks and HTTP templates** you update to the new versions check TLS certificates. For a
+  self-signed endpoint, set the `{$HTTP.TLS.VERIFY}` macro.
+- **Old macros are gone**, such as `{HOSTNAME}`, `{IPADDRESS}`, `{STATUS}` and `{TRIGGER.KEY}`.
+  Replace them in your actions and scripts.
+- **A custom theme** named `blue-classic-theme`, `dark-classic-theme` or `dark-blue-theme`, or a
+  media type named "Push notification", must be renamed first.
+
 ## Verify the images
 
 ```sh
