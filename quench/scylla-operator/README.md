@@ -43,3 +43,12 @@ cosign verify ghcr.io/quenchworks/images/scylla-operator \
   --certificate-identity-regexp 'https://github.com/quenchworks/.+' \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 ```
+
+## Upgrading
+
+Helm does not upgrade CRDs. Apply the new ones before each chart upgrade:
+
+```bash
+helm pull oci://ghcr.io/quenchworks/charts/scylla-operator --untar
+kubectl apply --server-side --force-conflicts -f scylla-operator/crds/
+```

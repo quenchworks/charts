@@ -158,6 +158,12 @@ config:
 
 to use native Kubernetes sidecar containers instead, which shut down cleanly.
 
+## Upgrading to Tekton 1.19
+
+If `config-observability` uses `http/protobuf`, add the path to the endpoint URLs:
+`/v1/metrics` to `metrics-endpoint` and `/v1/traces` to `tracing-endpoint`. A URL
+without a path now targets `/`.
+
 ## Not included
 
 Remote resolvers (`tekton-pipelines-remote-resolvers`) and the CloudEvents

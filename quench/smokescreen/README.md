@@ -37,3 +37,11 @@ cosign verify ghcr.io/quenchworks/images/smokescreen \
   --certificate-identity-regexp 'https://github.com/quenchworks/.+' \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 ```
+
+## Upgrading to Smokescreen 1.0
+
+- HTTP header, request-read and response-write timeouts are now 300 seconds each. Check
+  them if you proxy long uploads or streaming responses.
+- Startup stops if a configured CRL file does not load.
+- Prometheus now listens on `127.0.0.1` by default. The chart has always set
+  `--prometheus-listen-ip=0.0.0.0`, so scraping keeps working.

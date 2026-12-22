@@ -266,6 +266,10 @@ From 2.0.4 to 2.2.3, check these before you upgrade:
 - **`mlock`:** the binary lost the `cap_ipc_lock` file capability upstream. Nothing
   changes here, this chart has always set `disable_mlock = true`.
 
+- **Web UI from `curl`:** 2.2.3 answers `/ui/` with an empty body when the client does
+  not accept compression. This is an upstream bug, HashiCorp's own image does the same.
+  Browsers are fine; with `curl`, add `--compressed`.
+
 Unseal Vault again after the pod restarts, as after any restart.
 
 ## Web UI

@@ -61,3 +61,14 @@ pod attested by the k8s attestor to receive that SVID over the socket, deletes t
 pod, and requires the entry to be back.
 
 The chart depends on the `quench-common` chart from `oci://ghcr.io/quenchworks/charts`.
+
+## Upgrading to SPIRE 1.17
+
+- **Skipping 1.16:** upstream supports moving one minor version at a time. In our test
+  the SQLite datastore of a 1.15.5 server migrated straight to 1.17.0. To go stepwise
+  anyway, upgrade once with the 1.16.1 image first:
+  `--set image.digest=sha256:0ab30d04cc8c76da3e24ce4a7c99390d97bdb51255b8827144899b9d7a2f6fd3`.
+- **No way back:** once the datastore has migrated, an older server may not open it.
+  Back up the server's volume first.
+- **Key type:** new CA keys and SVIDs use ECDSA P-384 instead of P-256. Existing keys
+  stay until they rotate. Check that your workloads accept P-384 certificates.

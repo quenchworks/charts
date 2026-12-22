@@ -52,3 +52,15 @@ API to report both registered with 4 slots in total.
 
 The chart depends on the `quench-common` library chart from
 `oci://ghcr.io/quenchworks/charts`.
+
+## Upgrading to Flink 2.4
+
+Flink 2.4 ignores a set of deprecated configuration keys that 2.3 still read, without
+failing. If you set any of these, rename them first: `akka.client.timeout` to
+`client.timeout`, `dstl.dfs.*` to `state.changelog.dstl.dfs.*`,
+`kubernetes.container.image` to `kubernetes.container.image.ref`,
+`kubernetes.jobmanager.cpu` and `kubernetes.taskmanager.cpu` to the same key with
+`.amount`, and `kubernetes.pod-template-file` to `kubernetes.pod-template-file.default`.
+
+Casting `BYTES` to `STRING` is now strict about UTF-8. Set
+`table.exec.legacy-bytes-to-string-cast: true` to keep the old behavior.

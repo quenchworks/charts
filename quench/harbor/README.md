@@ -348,6 +348,13 @@ postgresql:
       enabled: false
 ```
 
+## Upgrading to Harbor 2.16
+
+- Harbor core migrates the database on its first start, and there is no way back. Back
+  up PostgreSQL first.
+- Webhook and Slack notifications can no longer reach loopback, link-local or cloud
+  metadata addresses. Private networks still work.
+
 ## Uninstall
 
 ```bash
