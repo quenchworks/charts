@@ -91,6 +91,32 @@ jobs:
           ssl="$(kubectl exec rsa-timescaledb-0 -c timescaledb -- sh -c 'PGPASSWORD=$POSTGRES_PASSWORD psql "host=rsa-timescaledb user=postgres dbname=qwapp sslmode=verify-full sslrootcert=/tls/ca.crt" -tAc "select ssl from pg_stat_ssl where pid = pg_backend_pid()"')"
           test "$ssl" = t
 
+      # 1.1.2026122000 is the last chart with TimescaleDB 2.30.2, and its library is not in later images.
+      - name: Upgrade gate (2.30.2 to this chart, with a hypertable)
+        run: |
+          set -euo pipefail
+          helm uninstall rtest --wait; helm uninstall rsa --wait
+          old=(oci://ghcr.io/quenchworks/charts/timescaledb --version 1.1.2026122000)
+          want="$(sed -n 's/^appVersion: *"\{0,1\}\([^"]*\)"\{0,1\}$/\1/p' "${CHART_DIR}/Chart.yaml")"
+          check() { # check <release> <database> <install flags...>
+            local r="$1" db="$2"; shift 2
+            q() { kubectl run "q$RANDOM" --rm -i --restart=Never --image=postgres:17-alpine --env=PGPASSWORD="$pw" --command -- \
+                    psql -X -v ON_ERROR_STOP=1 -h "$r-timescaledb" -U postgres -d "$db" -tA -c "$1"; }
+            helm install "$r" "${old[@]}" "$@" --wait --timeout 8m
+            pw="$(kubectl get secret "$r-timescaledb" -o jsonpath='{.data.postgres-password}' | base64 -d)"
+            q "CREATE TABLE m (t timestamptz NOT NULL, v int)"
+            q "SELECT create_hypertable('m', 't')"
+            q "INSERT INTO m SELECT now() - i * interval '1 day', i FROM generate_series(1, 100) i"
+            helm upgrade "$r" "${CHART_DIR}" "$@" --wait --timeout 12m
+            grep -F "$want" <<<"$(q "SELECT extversion FROM pg_extension WHERE extname = 'timescaledb'")"
+            grep -w 5050 <<<"$(q "SELECT sum(v) FROM m")"
+            q "INSERT INTO m VALUES (now(), 1)"
+            helm uninstall "$r" --wait
+          }
+          check up postgres
+          check upha qwapp --set architecture=replication --set auth.database=qwapp
+          echo "timescaledb: a 2.30.2 hypertable reads and writes after the upgrade, single server and HA"
+
       # A failed install gate otherwise reports only "Progress deadline exceeded",
       # which says a pod never became ready and nothing about why: helm --wait
       # aborts before the smoke checks, so no logs are kept. Per container, not

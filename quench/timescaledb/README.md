@@ -63,6 +63,23 @@ and the old node rejoins as a replica. A `PodDisruptionBudget` (`minAvailable: 2
 (configmaps/endpoints/pods/services/events), ServiceAccount token automount, and a
 NetworkPolicy port for the Patroni REST API (8008).
 
+## Upgrading TimescaleDB
+
+A database keeps the TimescaleDB version it was created with. The image carries only its own
+version, so the extension must be updated after an image move. **Since chart 1.2.2026122201 a job
+does this after every `helm upgrade`**, in every database that has the extension.
+
+If you upgraded to chart 1.2.2026122200 and queries fail with
+`could not access file "$libdir/timescaledb-2.30.2"`, your data is fine. Upgrade to the newest chart,
+or run this in each database. It must be the first command of the session, so keep `-X`:
+
+```bash
+kubectl exec -it <release>-timescaledb-0 -c timescaledb -- \
+  psql -X -h /var/run/postgresql -U postgres -d <database> -c 'ALTER EXTENSION timescaledb UPDATE'
+```
+
+Back up first: the update cannot be undone, and an older image cannot open the database afterwards.
+
 ## Verify the image
 
 ```bash

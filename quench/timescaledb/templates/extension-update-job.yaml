@@ -1,0 +1,82 @@
+{{- /*
+A database keeps the TimescaleDB version it was created with, and each image carries only its own
+timescaledb-<version>.so. After an image move every query fails until ALTER EXTENSION runs, so this
+job runs it in each database. Lookups go to template1, which never has the extension: in the other
+databases ALTER EXTENSION must be the first statement of the session.
+*/}}
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ printf "%s-extension-update" (include "quench-common.fullname" . | trunc 46 | trimSuffix "-") }}
+  labels:
+    {{- include "quench-common.labels" . | nindent 4 }}
+    app.kubernetes.io/component: extension-update
+  annotations:
+    helm.sh/hook: post-upgrade
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
+spec:
+  backoffLimit: 3
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/component: extension-update
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      serviceAccountName: {{ include "timescaledb.serviceAccountName" . }}
+      securityContext:
+        {{- include "quench-common.podSecurityContext" . | nindent 8 }}
+      {{- include "quench-common.podSpecFields" . | nindent 6 }}
+      containers:
+        - name: extension-update
+          image: {{ include "quench-common.image" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          securityContext:
+            {{- include "quench-common.containerSecurityContext" . | nindent 12 }}
+          command:
+            - /bin/sh
+            - -ec
+            - |
+              want="$(sed -n "s/^default_version *= *'\(.*\)'.*/\1/p" /usr/share/postgresql/extension/timescaledb.control)"
+              test -n "$want"
+              # without helm --wait the old server may still answer: wait for the new one
+              i=0; have=
+              while [ "$i" -lt 120 ]; do
+                have="$(psql -X -tA -d template1 -c "SELECT default_version FROM pg_available_extensions WHERE name = 'timescaledb'" 2>/dev/null || true)"
+                [ "$have" = "$want" ] && break
+                i=$((i+1)); sleep 5
+              done
+              [ "$have" = "$want" ] || { echo "the server never came up with TimescaleDB $want (last answer: '$have')"; exit 1; }
+              dbs="$(psql -X -tA -d template1 -c "SELECT datname FROM pg_database WHERE datallowconn AND datname <> 'template1'")"
+              printf '%s\n' "$dbs" | while IFS= read -r db; do
+                if out="$(PGDATABASE="$db" psql -X -v ON_ERROR_STOP=1 -c 'ALTER EXTENSION timescaledb UPDATE' 2>&1 </dev/null)"; then
+                  echo "$db: TimescaleDB is at $want"
+                else
+                  case "$out" in
+                    *'extension "timescaledb" does not exist'*) echo "$db: no TimescaleDB" ;;
+                    *) echo "$db: $out"; exit 1 ;;
+                  esac
+                fi
+              done
+          env:
+            - name: PGHOST
+              value: {{ include "quench-common.fullname" . }}
+            - name: PGPORT
+              value: {{ .Values.service.port | quote }}
+            - name: PGUSER
+              value: {{ .Values.auth.username | quote }}
+            {{- if .Values.auth.enabled }}
+            - name: PGPASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "timescaledb.secretName" . }}
+                  key: {{ include "timescaledb.secretPasswordKey" . }}
+            {{- end }}
+          resources:
+            requests: { cpu: 10m, memory: 32Mi }
+            limits: { cpu: 200m, memory: 128Mi }
+          volumeMounts:
+            - { name: tmp, mountPath: /tmp }
+      volumes:
+        - name: tmp
+          emptyDir: {}
