@@ -74,6 +74,41 @@ jobs:
           kubectl exec rtest-openldap-0 -- sh -c 'LDAPTLS_CACERT=/tls/ca.crt ldapsearch -x -ZZ -LLL -H ldap://localhost:1389 -b "dc=example,dc=org" -s base dn' \
             | >/dev/null grep '^dn: dc=example,dc=org$'
 
+      # A 2.6 directory with data must survive the upgrade, and an interrupted load must recover.
+      - name: Upgrade gate (OpenLDAP 2.6 chart to this one, with data)
+        run: |
+          set -euo pipefail
+          helm uninstall rtest --wait
+          P=(-f "${CHART_DIR}/ci/default-values.yaml" --set persistence.enabled=true --set persistence.size=1Gi --set auth.adminPassword=quench-ci-ldap)
+          # the last chart on 2.6: the conversion must keep working from it
+          helm install up oci://ghcr.io/quenchworks/charts/openldap --version 1.0.2026122000 "${P[@]}" --wait --timeout 5m
+          A=(-x -H ldap://127.0.0.1:1389 -D "cn=admin,dc=example,dc=org" -w quench-ci-ldap)
+          ld() { kubectl exec -i up-openldap-0 -c openldap -- "$@"; }
+          printf 'dn: ou=people,dc=example,dc=org\nobjectClass: organizationalUnit\nou: people\n\ndn: uid=kept,ou=people,dc=example,dc=org\nobjectClass: inetOrgPerson\nuid: kept\ncn: Kept User\nsn: User\nuserPassword: kept-secret\n' | ld ldapadd "${A[@]}"
+          uuid="$(ld ldapsearch "${A[@]}" -LLL -b uid=kept,ou=people,dc=example,dc=org entryUUID | grep '^entryUUID:')"; echo "$uuid"
+          check() {
+            kubectl rollout status statefulset/up-openldap --timeout=300s
+            ld ldapsearch -VV 2>&1 | grep -F "OpenLDAP: ldapsearch 2.7"
+            # the same entry, and its own password still logs in
+            test "$(ld ldapsearch "${A[@]}" -LLL -b uid=kept,ou=people,dc=example,dc=org entryUUID | grep '^entryUUID:')" = "$uuid"
+            ld ldapwhoami -x -H ldap://127.0.0.1:1389 -D uid=kept,ou=people,dc=example,dc=org -w kept-secret
+          }
+          helm upgrade up "${CHART_DIR}" "${P[@]}" --wait --timeout 10m
+          kubectl logs up-openldap-0 -c export-2-6; kubectl logs up-openldap-0 -c bootstrap
+          check
+          # no marker = the load was cut off: the next start must load again
+          ld rm /var/lib/openldap/.lmdb-1.0
+          kubectl delete pod up-openldap-0 --wait=true
+          check
+          grep -q 'loading the entries' <<<"$(kubectl logs up-openldap-0 -c bootstrap)"
+          printf 'dn: ou=new,dc=example,dc=org\nobjectClass: organizationalUnit\nou: new\n' | ld ldapadd "${A[@]}"
+          # a normal restart converts nothing and keeps new writes
+          kubectl delete pod up-openldap-0 --wait=true
+          check
+          grep -q 'nothing to do' <<<"$(kubectl logs up-openldap-0 -c export-2-6)"
+          grep -q '^dn: ou=new,dc=example,dc=org$' <<<"$(ld ldapsearch "${A[@]}" -LLL -b ou=new,dc=example,dc=org dn)"
+          echo "openldap: 2.6 data converted to 2.7, also after an interrupted load"
+
       # A failed install gate otherwise reports only "Progress deadline exceeded",
       # which says a pod never became ready and nothing about why: helm --wait
       # aborts before the smoke checks, so no logs are kept. Per container, not

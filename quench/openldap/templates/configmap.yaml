@@ -73,6 +73,29 @@ data:
 
 {{ .Values.ldap.extraLdif | indent 4 }}
 {{- end }}
+  export.sh: |
+    #!/bin/sh
+    # Runs in the 2.6 image. Exports a 2.6 database for bootstrap.sh to load with 2.7.
+    # Safe to interrupt at any point: the old directory is only renamed after a complete export.
+    set -eu
+    ROOT=/var/lib/openldap
+    # .lmdb-1.0 = the database is in the 2.7 format; openldap-data-2.6 = exported already
+    if [ ! -f "$ROOT/openldap-data/data.mdb" ] || [ -f "$ROOT/.lmdb-1.0" ] || [ -d "$ROOT/openldap-data-2.6" ]; then
+      echo "export: nothing to do"
+      exit 0
+    fi
+    mkdir -p "$ROOT/run"
+    umask 077
+    # no password needed to read the files; the rest of the config is the same
+    conf=/opt/quench/openldap/slapd-2.6.conf
+    sed 's|__ROOTPW__|{SSHA}unused|' /bootstrap/slapd.conf.tmpl > "$conf"
+    slapcat -f "$conf" -b '{{ .Values.ldap.baseDN }}' -l "$ROOT/upgrade-2.6.ldif.part"
+    grep -q '^dn:' "$ROOT/upgrade-2.6.ldif.part" || { echo "export: no entries found, stopping"; exit 1; }
+    sync
+    mv "$ROOT/upgrade-2.6.ldif.part" "$ROOT/upgrade-2.6.ldif"
+    mv "$ROOT/openldap-data" "$ROOT/openldap-data-2.6"
+    rm -f "$conf"
+    echo "export: $(grep -c '^dn:' "$ROOT/upgrade-2.6.ldif") entries exported, old database kept in openldap-data-2.6"
   bootstrap.sh: |
     #!/bin/sh
     # First-boot bootstrap, idempotent: safe on every restart and rescheduling.
@@ -89,9 +112,18 @@ data:
     sed "s|__ROOTPW__|${hash}|" /bootstrap/slapd.conf.tmpl > {{ include "openldap.configFile" . }}
     chmod 0600 {{ include "openldap.configFile" . }}
 
-    if [ -f "$DATA/data.mdb" ]; then
+    MARK=/var/lib/openldap/.lmdb-1.0
+    OLD=/var/lib/openldap/upgrade-2.6.ldif
+    if [ ! -f "$MARK" ] && [ -f "$OLD" ] && [ -d "$DATA-2.6" ]; then
+      echo "bootstrap: loading the entries exported from OpenLDAP 2.6"
+      rm -f "$DATA"/*.mdb   # left by an interrupted load
+      slapadd -q -f {{ include "openldap.configFile" . }} -b '{{ .Values.ldap.baseDN }}' -l "$OLD"
+      sync
+      touch "$MARK"
+    elif [ -f "$DATA/data.mdb" ]; then
       echo "bootstrap: database already present, leaving it alone"
     else
+      touch "$MARK"
       echo "bootstrap: seeding {{ .Values.ldap.baseDN }}"
       slapadd -q -f {{ include "openldap.configFile" . }} -l /bootstrap/bootstrap.ldif
     fi

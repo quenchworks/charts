@@ -64,6 +64,26 @@ That is deliberate: a declarative file rendered from values is reproducible and
 diffable, whereas a `cn=config` tree is mutable runtime state that would drift
 away from the chart on every `ldapmodify`.
 
+## Upgrading to OpenLDAP 2.7 (chart 1.1)
+
+OpenLDAP 2.7 cannot open a 2.6 database, because the file format changed. The chart converts it
+for you on the first start:
+
+1. An init container with the OpenLDAP 2.6 image exports every entry to `upgrade-2.6.ldif`.
+2. It renames the old database folder to `openldap-data-2.6` and keeps it.
+3. OpenLDAP 2.7 loads the exported entries into a new database.
+
+**Before you upgrade:** back up the volume, and make sure it has free space for a second copy of
+your data. The directory is offline during the conversion.
+
+- **Only the database at `ldap.baseDN` is converted.** If `ldap.extraConfig` adds another
+  database, export that one yourself first.
+- **To go back to 2.6**, install the older chart version and rename `openldap-data-2.6` back to
+  `openldap-data`. Changes made after the upgrade are lost.
+- **When you are happy with the result**, delete `openldap-data-2.6` and `upgrade-2.6.ldif` from
+  `/var/lib/openldap`. The export holds password hashes. Keep the `.lmdb-1.0` file.
+- `back-sql` and `back-perl` no longer exist in 2.7.
+
 ## Seeding entries
 
 Only the base entry is created, and only on first boot. Seed the rest at that
