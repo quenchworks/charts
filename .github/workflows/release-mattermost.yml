@@ -78,6 +78,35 @@ jobs:
           grep -q '"status":"OK"' /tmp/ping.json
           echo "Mattermost: HTTPS on Service port 443 verified against the chart CA"
 
+      # Real data written by the last published chart must survive a helm upgrade to this one.
+      - name: Upgrade gate (published chart to this one, with data)
+        run: |
+          set -euo pipefail
+          helm uninstall rtest -n mm --wait
+          kubectl delete pvc --all -n mm --wait=false
+          helm install up oci://ghcr.io/quenchworks/charts/mattermost -n mm -f "${CHART_DIR}/ci/default-values.yaml" --wait --timeout 10m
+          B=http://127.0.0.1:18065/api/v4; PW=Quench-CI-mm-2026
+          fwd() { kubectl port-forward -n mm svc/up-mattermost 18065:8065 >/tmp/pf-up.log 2>&1 & pf=$!; sleep 5; }
+          trap 'kill $pf 2>/dev/null || true' EXIT
+          mm() { curl -fsS -H "Authorization: Bearer $T" -H 'Content-Type: application/json' "$@"; }
+          login() { T="$(curl -fsS -D - -o /dev/null -d "{\"login_id\":\"boss\",\"password\":\"$PW\"}" "$B/users/login" | tr -d '\r' | sed -n 's/^[Tt]oken: //p')"; test -n "$T"; }
+          fwd
+          curl -fsS -d "{\"email\":\"boss@example.test\",\"username\":\"boss\",\"password\":\"$PW\"}" "$B/users" >/dev/null
+          login
+          team="$(mm -d '{"name":"crew","display_name":"Crew","type":"O"}' "$B/teams" | jq -r .id)"
+          ch="$(mm "$B/teams/$team/channels/name/town-square" | jq -r .id)"
+          mm -d "{\"channel_id\":\"$ch\",\"message\":\"kept message\"}" "$B/posts" >/dev/null
+          kill $pf
+          helm upgrade up "${CHART_DIR}" -n mm -f "${CHART_DIR}/ci/default-values.yaml" --wait --timeout 12m
+          kubectl rollout status statefulset/up-mattermost -n mm --timeout=600s
+          fwd
+          login
+          mm -d "{\"channel_id\":\"$ch\",\"message\":\"new message\"}" "$B/posts" >/dev/null
+          mm "$B/channels/$ch/posts" | jq -e '[.posts[].message] | (index("kept message") != null) and (index("new message") != null)'
+          want="$(sed -n 's/^appVersion: "\{0,1\}\([^"]*\).*/\1/p' "${CHART_DIR}/Chart.yaml")"
+          test "$(mm "$B/config/client?format=old" | jq -r .Version)" = "$want"
+          echo "mattermost: the message posted before the upgrade is still there, posting works after it"
+
       # A failed install gate otherwise reports only "Progress deadline exceeded",
       # which says a pod never became ready and nothing about why: helm --wait
       # aborts before the smoke checks, so no logs are kept. Per container, not

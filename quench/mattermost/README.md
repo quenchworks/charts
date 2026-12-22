@@ -110,6 +110,19 @@ siteUrl: https://chat.example.com
 | `ingress.hosts`                                | `[]`                                    | e.g. `[{host: app.example.com}]`. A host with no `paths` gets a single `/` `Prefix` path. |
 | `ingress.tls`                                  | `[]`                                    | Standard Ingress TLS list, e.g. `[{hosts: [app.example.com], secretName: app-tls}]`.      |
 
+## Upgrading to Mattermost 12 (chart 1.4)
+
+Back up the database first. Check these before you upgrade:
+
+- **PostgreSQL 15 or newer is required.** The bundled database is new enough. An external one
+  may not be.
+- **The `atmos/camo` image proxy is gone.** Mattermost does not start while
+  `ImageProxySettings.ImageProxyType` is set to it.
+- **OpenSearch 1.x is not supported** as a search backend. Use 2.x or newer.
+- **Plugins:** web plugins now run on React 19, and plugins signed with SHA-1, or with a DSA or
+  short RSA key, are rejected.
+- **Bots and scripts** that post with a user token can no longer change the shown name or icon.
+
 ## Verify the image
 
 ```bash

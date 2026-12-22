@@ -96,7 +96,24 @@ spec:
 
               # Install once. config.php is the install marker.
               if [ -f /var/www/html/config/config.php ]; then
-                echo "config.php present; instance already installed"
+                # A new image needs its database migrations, or every page says "update needed".
+                # The bundled MariaDB may restart in the same rollout: wait for it first, because
+                # an upgrade that dies halfway leaves the instance in maintenance mode.
+                n=0
+                until php -r 'new PDO("mysql:host=".getenv("NC_DB_HOST").";port=".getenv("NC_DB_PORT").";dbname=".getenv("NC_DB_NAME"), getenv("NC_DB_USER"), getenv("NC_DB_PASS"));' >/dev/null 2>&1; do
+                  n=$((n + 1))
+                  if [ "$n" -ge 60 ]; then echo "database not reachable after $n attempts"; exit 1; fi
+                  sleep 5
+                done
+                # Read the field, not `status --exit-code`: that reports maintenance mode first and
+                # would skip an upgrade that was interrupted.
+                st="$(php /var/www/html/occ status --output=json)"
+                case "$st" in
+                  *'"needsDbUpgrade":true'*)
+                    php /var/www/html/occ upgrade --no-interaction
+                    case "$st" in *'"maintenance":true'*) echo "maintenance mode was on before the upgrade and stays on: occ maintenance:mode --off";; esac
+                    ;;
+                esac
                 exit 0
               fi
               n=0

@@ -44,6 +44,10 @@ kubectl get secret cloud-nextcloud -o jsonpath='{.data.admin-password}' | base64
 
 ## Upgrading to Nextcloud 35 (chart 1.3)
 
+The chart now runs Nextcloud's database upgrade (`occ upgrade`) by itself, before the new
+version starts. Older charts did not, and left the site on "update needed" after a version
+change. The site is offline while it runs.
+
 Back up the database and both volumes first: Nextcloud does not support going back. Upgrade
 one major version at a time, so an install on 33 must go through 34. With an external
 database, Nextcloud 35 needs MariaDB 10.11 or newer, or MySQL 8.4 or newer.
