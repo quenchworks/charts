@@ -79,6 +79,30 @@ jobs:
           pf=$!; trap 'kill $pf' EXIT; sleep 5
           curl -fsS --cacert /tmp/zt-ca.crt https://localhost:8080/debug/ready
 
+      # From the published 4.22 chart: the new version migrates the database that 4.22 made.
+      - name: Upgrade gate (4.22 to the current version, the organization kept)
+        run: |
+          set -o pipefail
+          helm uninstall rtest -n zt --wait
+          V=(-n up --create-namespace -f "${CHART_DIR}/ci/default-values.yaml")
+          ver() { kubectl exec -n up deployment/up-zitadel -c zitadel -- /usr/bin/zitadel --version 2>&1 | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -1; }
+          org() { kubectl exec -n up up-postgresql-0 -- env PGPASSWORD="$(kubectl get secret -n up up-postgresql -o jsonpath='{.data.postgres-password}' | base64 -d)" \
+            psql -X -h 127.0.0.1 -U zitadeluser -d zitadel -tAc "select aggregate_id from eventstore.events2 where event_type = 'org.added' order by 1"; }
+          helm install up "${OCI_REPO}/zitadel" --version 1.4.2026122202 "${V[@]}" --wait --timeout 10m
+          old="$(ver)"; o="$(org)"; echo "old: $old, organization $o"
+          case "$old" in 4.22.*) ;; *) echo "expected 4.22, the gate would prove nothing"; exit 1 ;; esac
+          test -n "$o"
+          helm upgrade up "${CHART_DIR}" "${V[@]}" --wait --timeout 15m
+          kubectl rollout status deployment/up-zitadel -n up --timeout=600s
+          want="$(awk -F'"' '/^appVersion:/{print $2}' "${CHART_DIR}/Chart.yaml")"
+          new="$(ver)"; echo "new: $new, organization $(org)"
+          test "$new" = "$want"; test "$(org)" = "$o"
+          kubectl port-forward -n up svc/up-zitadel 8081:8080 >/tmp/pf-up.log 2>&1 &
+          pf=$!; trap 'kill $pf' EXIT; sleep 5
+          curl -fsS http://127.0.0.1:8081/debug/ready
+          curl -fsS -H 'Host: localhost' http://127.0.0.1:8081/.well-known/openid-configuration | jq -e .issuer
+          echo "upgrade gate OK: $old -> $new, database migrated, organization kept"
+
       # A failed install gate otherwise reports only "Progress deadline exceeded",
       # which says a pod never became ready and nothing about why: helm --wait
       # aborts before the smoke checks, so no logs are kept. Per container, not

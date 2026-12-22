@@ -18,6 +18,11 @@ kubectl port-forward svc/ocis 9200
 Open https://localhost:9200 and sign in as `admin`. The password is in the `ocis` Secret, key `admin-password`.
 oCIS reads it on the first start only: changing the Secret later does not change the admin password.
 
+## Upgrading to oCIS 9 (chart 1.1)
+
+Back up the volume first. oCIS 9 removes the `posix` and `owncloudsql` storage drivers. The chart uses neither, but if
+you set `STORAGE_USERS_DRIVER` to one of them, stay on chart 1.0 until you have moved your files.
+
 ## Behind an Ingress
 
 `ocisUrl` must be the https address in the browser: the built-in identity provider refuses an http URL, and sign-in

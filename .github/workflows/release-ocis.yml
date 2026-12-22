@@ -75,6 +75,28 @@ jobs:
           fwd kept
           echo "ocis: uid 1001, version $WANT, status.php, web UI, WebDAV upload and read-back, wrong password refused, file and admin kept across an upgrade: ok"
 
+      # From the published 8.2 chart: the config and the file it wrote are what version 9 must read.
+      - name: Upgrade gate (8.2 to the current version, a file kept)
+        run: |
+          set -o pipefail
+          helm uninstall rtest --wait
+          ver() { { kubectl exec deploy/up-ocis -c ocis -- /usr/bin/ocis version 2>&1 || true; } | sed -n 's/^Version: //p'; }
+          # call <curl args>: retries while the storage services register, prints the status
+          call() { local c; for _ in $(seq 1 60); do c="$(curl -ks -o /tmp/body -w '%{http_code}' -u 'admin:Gate-oCIS-2026!' "$@" https://127.0.0.1:19200/remote.php/webdav/kept.txt)"; case "$c" in 000|50?) sleep 2 ;; *) echo "$c"; return ;; esac; done; echo "$c"; }
+          open() { kubectl port-forward svc/up-ocis 19200:9200 >/tmp/pf-up.log 2>&1 & pf=$!; sleep 4; }
+          helm install up "${OCI_REPO}/ocis" --version 1.0.2026122200 -f "${CHART_DIR}/ci/default-values.yaml" --wait --timeout 15m
+          old="$(ver)"; echo "old: $old"
+          case "$old" in 8.2.*) ;; *) echo "expected 8.2, the gate would prove nothing"; exit 1 ;; esac
+          printf 'written by 8.2' > /tmp/kept.txt
+          open; c="$(call -T /tmp/kept.txt)"; echo "upload: $c"; test "$c" = 201; kill $pf
+          helm upgrade up "${CHART_DIR}" -f "${CHART_DIR}/ci/default-values.yaml" --wait --timeout 15m
+          kubectl rollout status deployment/up-ocis --timeout=600s
+          want="$(awk -F'"' '/^appVersion:/{print $2}' "${CHART_DIR}/Chart.yaml")"
+          new="$(ver)"; echo "new: $new"; test "$new" = "$want"
+          open; trap 'kill $pf' EXIT
+          c="$(call)"; echo "read back: $c $(cat /tmp/body)"; test "$c" = 200; test "$(cat /tmp/body)" = 'written by 8.2'
+          echo "upgrade gate OK: $old -> $new, the file and the admin password are kept"
+
       - name: Why the install gate failed
         if: failure()
         run: |
