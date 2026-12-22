@@ -100,6 +100,23 @@ jobs:
           done
           grep -qx quench-tls <<<"$out" || { echo "::error::TLS replication round-trip failed: $out"; exit 1; }
 
+      # Real data written by the last published chart must survive a helm upgrade to this one.
+      - name: Upgrade gate (published chart to this one, with data)
+        run: |
+          set -euo pipefail
+          helm uninstall rtest --wait; helm uninstall rtls --wait
+          P=(--set auth.enabled=true --set primary.persistence.enabled=true --set primary.persistence.size=1Gi --set config.threads=2 --set config.maxmemory=512mb --set config.forceEpoll=true)
+          helm install up oci://ghcr.io/quenchworks/charts/dragonfly "${P[@]}" --wait --timeout 6m
+          PW="$(kubectl get secret up-dragonfly -o jsonpath='{.data.dragonfly-password}' | base64 -d)"
+          rc() { kubectl run "up$RANDOM" --rm -i --restart=Never --image=redis:7-alpine --command -- redis-cli --no-auth-warning -h up-dragonfly -a "$PW" "$@"; }
+          rc SET kept quench; rc HSET keptmap a 1 b 2
+          helm upgrade up "${CHART_DIR}" "${P[@]}" --wait --timeout 6m
+          want="$(sed -n 's/^appVersion: "\{0,1\}\([^"]*\).*/\1/p' "${CHART_DIR}/Chart.yaml")"
+          grep -F "$want" <<<"$(rc INFO server)"
+          grep -q quench <<<"$(rc GET kept)" || { echo "the key is gone after the upgrade"; exit 1; }
+          grep -q 2 <<<"$(rc HGET keptmap b)" || { echo "the hash is gone after the upgrade"; exit 1; }
+          echo "dragonfly: keys written before the upgrade are still there"
+
       # A failed install gate otherwise reports only "Progress deadline exceeded",
       # which says a pod never became ready and nothing about why: helm --wait
       # aborts before the smoke checks, so no logs are kept. Per container, not

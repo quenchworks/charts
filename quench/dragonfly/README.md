@@ -99,6 +99,17 @@ Replicas statically `REPLICAOF` the bootstrap primary (`…-primary-0`). There i
 automatic promotion**: to fail over, an operator issues `REPLICAOF NO ONE` against the chosen
 replica and repoints the others.
 
+## Upgrading to Dragonfly 2 (chart 1.1)
+
+Back up the volume first. Dragonfly 2.2 loads a snapshot written by 1.40, but do not expect 1.40
+to load one written by 2.2.
+
+- **Without persistence, an upgrade empties the cache**, like every restart.
+- **Replicas no longer delete expired keys themselves.** Set `replica_delete_expired` to get the
+  old behavior.
+- **`SLOWLOG GET` returns 10 entries** unless you ask for more.
+- **ACL rules now also cover `FT.*` and `SORT`.** Check users with limited rights.
+
 ## Verify the image
 
 ```bash
