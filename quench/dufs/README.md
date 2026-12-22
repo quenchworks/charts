@@ -26,6 +26,12 @@ across upgrades. Anonymous requests are refused. WebDAV clients use the same URL
 | `tls.enabled` | `false` | dufs serves HTTPS on port 5000 (existing Secret, cert-manager or a Helm-made CA) |
 | `settings` | `{}` | More `DUFS_*` environment variables |
 
+## Upgrading to 1.1 (dufs 0.48)
+
+`--allow-symlink` is now `--external-symlinks` (`DUFS_EXTERNAL_SYMLINKS`), with no alias for the
+old name, and `--allow-all` does not turn it on. If you serve symlinks that point outside the
+data directory, set the new option.
+
 ## Verify the image
 
 ```bash

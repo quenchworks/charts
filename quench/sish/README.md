@@ -28,6 +28,11 @@ clients keep trusting the server.
 | `randomSubdomains` | `false` | Hand out random subdomains instead of the requested one |
 | `extraArgs` | `[]` | More `sish` flags (`--idle-connection-timeout`, `--tcp-aliases`) |
 
+## Upgrading to 1.2 (sish 4.2)
+
+sish no longer offers the `diffie-hellman-group14-sha1` key exchange. SSH clients that
+support nothing newer can no longer connect; upgrade them first.
+
 ## Verify the image
 
 ```bash

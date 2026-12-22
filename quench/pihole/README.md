@@ -37,6 +37,12 @@ What differs from upstream's container:
 | `persistence.size` | `2Gi` | `/etc/pihole`: config, gravity and query databases |
 | `ingress.*` | off | The web UI with TLS |
 
+## Upgrading to 1.1 (Pi-hole 2026.12)
+
+Upstream's release addresses 21 security advisories in FTL, Core, Web and its own image,
+including an FTL crash that needs no login (GHSA-x9cg-8x46-m9cp). A timed disable of blocking
+now lives in memory only: restarting the pod during the timer turns blocking back on.
+
 ## Release gate
 
 Every release installs the chart on kind and, from a pod in the cluster, resolves `pi.hole` over UDP and TCP

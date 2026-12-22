@@ -27,6 +27,12 @@ sign in through your identity provider (`SSO_MODE=oidc` and the `OIDC_*` setting
 
 One replica per volume: Jotty keeps everything as files there.
 
+## Upgrading to 1.2 (Jotty 1.32)
+
+Usernames are checked more strictly. An account with a backslash in its name (such as
+`DOMAIN\john`), or a name that starts with a dot, no longer sees its notes and checklists
+after the upgrade. Rename those accounts first.
+
 ## Verify the image
 
 ```bash
