@@ -3,7 +3,7 @@
 [Apache Camel K](https://camel.apache.org/camel-k/) builds and runs Apache Camel
 integrations on Kubernetes from custom resources: `Integration`, `Pipe`,
 `Kamelet`, `IntegrationKit`, `Build` and `IntegrationPlatform`. This chart
-installs the Camel K 2.11.0 operator and its CRDs (in `crds/`). The operator
+installs the Camel K 2.12.0 operator and its CRDs (in `crds/`). The operator
 image is nonroot, CVE-gated at build, pinned by digest and cosign-signed. It is
 `kamel` built from source on Wolfi OpenJDK 17 and Maven 3.9: integration builds
 run inside the operator pod (Maven, then Jib), so the toolchain that compiles
@@ -69,3 +69,12 @@ into the operator's local repository (an `emptyDir`), so it takes a few minutes.
   registry reached by a Service name works for the push, not for the pull.
 - Helm installs CRDs from `crds/` but never upgrades them. Apply the new
   `crds/camel-k-crds.yaml` by hand when you upgrade the chart.
+
+## Upgrading to 1.2 (Camel K 2.12)
+
+1. Apply the new CRDs first; Helm never upgrades files in `crds/`:
+   `helm pull oci://ghcr.io/quenchworks/charts/camel-k --untar && kubectl apply --server-side --force-conflicts -f camel-k/crds/`
+2. Camel K 2.12 removes the `logging`, `master` and `telemetry` traits and synthetic
+   integrations. Drop them from your Integrations before upgrading.
+3. The chart now creates a ClusterRole that reads Namespaces and StorageClasses, also
+   when `watchAnyNamespace` is false, so the installer needs rights to create one.

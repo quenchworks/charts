@@ -1,6 +1,6 @@
 {{/*
-The operator's RBAC, rules as upstream Camel K 2.11.0 publishes them (operator, events,
-leases, keda, knative, openshift, podmonitors, strimzi), merged into one role. A Role in
+The operator's RBAC, rules as upstream Camel K 2.12.0 publishes them (operator, events,
+leases, keda, knative, openshift, podmonitors, strimzi, cert-manager, arkmq), merged into one role. A Role in
 the release namespace, or a ClusterRole when watchAnyNamespace is true. The operator
 creates the camel-k-builder ServiceAccount and Role itself when a build needs them.
 */}}
@@ -19,6 +19,9 @@ rules:
   - apiGroups: [camel.apache.org]
     resources: [builds, camelcatalogs, integrationkits, integrationplatforms, integrationprofiles, integrations, pipes, kamelets]
     verbs: [create, get, list, patch, update, watch]
+  - apiGroups: [camel.apache.org]
+    resources: [camelmonitors]
+    verbs: [get, list, watch]
   - apiGroups: [camel.apache.org]
     resources: [builds, integrations]
     verbs: [delete]
@@ -64,15 +67,15 @@ rules:
   - apiGroups: [batch]
     resources: [cronjobs, jobs]
     verbs: [create, delete, get, list, patch, watch]
-  - apiGroups: [storage.k8s.io]
-    resources: [storageclasses]
-    verbs: [get, list]
   - apiGroups: [policy]
     resources: [poddisruptionbudgets]
     verbs: [create, delete, list, patch]
   - apiGroups: [networking.k8s.io]
     resources: [ingresses]
     verbs: [create, delete, get, list, patch]
+  - apiGroups: [networking.k8s.io]
+    resources: [networkpolicies]
+    verbs: [create, delete, get, list, patch, watch]
   - apiGroups: [gateway.networking.k8s.io]
     resources: [gateways, httproutes]
     verbs: [create, delete, get, list, patch]
@@ -121,6 +124,12 @@ rules:
   - apiGroups: [kafka.strimzi.io]
     resources: [kafkatopics, kafkatopics/status, kafkas]
     verbs: [get, list]
+  - apiGroups: [cert-manager.io]
+    resources: [issuers, clusterissuers]
+    verbs: [get, list, watch]
+  - apiGroups: [broker.amq.io]
+    resources: [activemqartemises, activemqartemisaddresses]
+    verbs: [get, list, watch]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: {{ $kind }}Binding
@@ -135,6 +144,36 @@ roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: {{ $kind }}
   name: {{ $fullName }}
+subjects:
+  - kind: ServiceAccount
+    name: {{ include "quench-common.serviceAccountName" . }}
+    namespace: {{ .Release.Namespace }}
+---
+# Namespaces and StorageClasses are cluster-scoped, so upstream grants these reads by ClusterRole in both modes.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: {{ printf "%s-%s-cluster-read" .Release.Namespace $fullName | trunc 63 | trimSuffix "-" }}
+  labels:
+    {{- include "quench-common.labels" . | nindent 4 }}
+rules:
+  - apiGroups: [""]
+    resources: [namespaces]
+    verbs: [get]
+  - apiGroups: [storage.k8s.io]
+    resources: [storageclasses]
+    verbs: [get, list]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: {{ printf "%s-%s-cluster-read" .Release.Namespace $fullName | trunc 63 | trimSuffix "-" }}
+  labels:
+    {{- include "quench-common.labels" . | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: {{ printf "%s-%s-cluster-read" .Release.Namespace $fullName | trunc 63 | trimSuffix "-" }}
 subjects:
   - kind: ServiceAccount
     name: {{ include "quench-common.serviceAccountName" . }}
