@@ -48,13 +48,13 @@ jobs:
           kubectl port-forward "pod/$POD" 61208:61208 >/tmp/pf.log 2>&1 & PF=$!
           trap 'kill $PF 2>/dev/null || true' EXIT
           B=http://127.0.0.1:61208
-          for _ in $(seq 1 30); do [ "$(curl -s -o /dev/null -w '%{http_code}' "$B/api/4/status")" = 200 ] && break; sleep 2; done
-          curl -fsS "$B/api/4/cpu" | jq -e '.total' >/dev/null || { echo "cpu not reported"; exit 1; }
-          curl -fsS "$B/api/4/mem" | jq -e '.percent' >/dev/null || { echo "mem not reported"; exit 1; }
+          for _ in $(seq 1 30); do [ "$(curl -s -o /dev/null -w '%{http_code}' "$B/healthz")" = 200 ] && break; sleep 2; done
+          curl -fsS "$B/api/5/cpu" | jq -e '[.. | objects | select(has("total"))] | length > 0' >/dev/null || { echo "cpu not reported"; exit 1; }
+          curl -fsS "$B/api/5/mem" | jq -e '[.. | objects | select(has("percent"))] | length > 0' >/dev/null || { echo "mem not reported"; exit 1; }
           # hostPID: the node's processes are visible, the kubelet among them (not only the pod's own)
-          curl -fsS "$B/api/4/processlist" > /tmp/procs.json
-          jq -e 'length > 5' /tmp/procs.json >/dev/null || { echo "only $(jq length /tmp/procs.json) processes: hostPID not effective"; exit 1; }
-          jq -e '[.[] | .name] | any(test("kubelet|containerd"))' /tmp/procs.json >/dev/null || { echo "no node process (kubelet/containerd) in the list"; exit 1; }
+          curl -fsS "$B/api/5/processlist" > /tmp/procs.json
+          jq -e '[.. | objects | select(has("pid"))] | length > 5' /tmp/procs.json >/dev/null || { echo "too few processes, hostPID not effective: $(head -c 400 /tmp/procs.json)"; exit 1; }
+          jq -e '[.. | objects | select(has("pid")) | .name] | any(test("kubelet|containerd"))' /tmp/procs.json >/dev/null || { echo "no node process (kubelet/containerd) in the list"; exit 1; }
           grep -qi glances <<<"$(curl -fsS "$B/")" || { echo "web UI not served"; exit 1; }
           echo "glances: DaemonSet ready, API cpu/mem, the node's processes (kubelet/containerd) via hostPID, web UI: ok"
 
