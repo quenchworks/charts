@@ -11,8 +11,8 @@ filesystem. This chart bundles the Quenchworks PostgreSQL chart by default and c
 also point at an external database.
 
 Temporal uses **two databases**: the main store and the visibility store. A
-schema-setup Job (a Helm pre-install/pre-upgrade hook) creates both and brings their
-schema to the latest version with `temporal-sql-tool` before the server boots.
+schema-setup init container creates both and brings their schema to the latest version
+with `temporal-sql-tool` each time a pod starts, before the server boots.
 
 ## Install
 
@@ -71,14 +71,14 @@ with `gh attestation verify oci://ghcr.io/quenchworks/images/temporal --owner qu
 | `postgresql.auth.database`                   | `temporal`                            | Main store database, created by the bundled PG at init.                                   |
 | `postgresql.primary.persistence.size`        | `8Gi`                                 | Bundled PG data volume.                                                                   |
 | `databases.main`                             | `temporal`                            | Main store database name.                                                                 |
-| `databases.visibility`                       | `temporal_visibility`                 | Visibility store; created by the schema-setup Job.                                        |
+| `databases.visibility`                       | `temporal_visibility`                 | Visibility store; created by the schema-setup init container.                                        |
 | `externalDatabase.host`                      | `""`                                  | Used when `postgresql.enabled=false`.                                                     |
 | `externalDatabase.port`                      | `5432`                                |                                                                                           |
 | `externalDatabase.user`                      | `temporal_user`                       | Must be able to create databases and schemas.                                             |
 | `externalDatabase.password`                  | `""`                                  | Inline password, or use `existingSecret`.                                                 |
 | `externalDatabase.existingSecret`            | `""`                                  | Secret holding the DB password.                                                           |
 | `externalDatabase.existingSecretPasswordKey` | `password`                            | Key within `existingSecret`.                                                              |
-| `schemaSetup.enabled`                        | `true`                                | Run the schema-setup Job (pre-install/pre-upgrade hook).                                  |
+| `schemaSetup.enabled`                        | `true`                                | Run the schema-setup init container.                                  |
 | `schemaSetup.retries`                        | `60`                                  | Attempts while waiting for PostgreSQL to accept connections.                              |
 | `schemaSetup.retryInterval`                  | `5`                                   | Seconds slept between attempts.                                                           |
 | `temporalConfig`                             | (Postgres-backed default)             | Server config rendered through `tpl`, mounted at `/etc/temporal/config/production.yaml`.  |
@@ -116,14 +116,23 @@ Plus the shared `quench-common` knobs: `podLabels`, `podAnnotations`,
 `readinessProbe`,
 `customLivenessProbe`/`customReadinessProbe`/`customStartupProbe`).
 
+## Upgrading to Temporal 1.33
+
+1.33 needs visibility schema 1.15. The init container applies it when the new pod starts, from
+1.32 included. With `schemaSetup.enabled=false`, run `temporal-sql-tool update-schema` on the
+visibility database yourself before upgrading.
+
+If you set dynamic config, remove `system.visibilityEnableUnifiedQueryConverter` (the old
+converter is gone) and note that `system.visibilityAllowList` now defaults to `false`.
+
 ## Database
 
 By default the chart bundles PostgreSQL with deterministic credentials shared by
-Temporal, the schema-setup Job, and the bundled PG (`postgresql.auth`). Because the
+Temporal, the schema-setup init container, and the bundled PG (`postgresql.auth`). Because the
 bundled PG only creates its application database when the database name differs from
 both `postgres` and the superuser name, the defaults use a **distinct** user/db
 (`temporal_user` / `temporal`). The bundled PG seeds the main store; the
-schema-setup Job creates the visibility store (`temporal_visibility`).
+schema-setup init container creates the visibility store (`temporal_visibility`).
 
 Use an external database instead:
 
@@ -157,7 +166,7 @@ either and `helm upgrade`, the pod checksum annotation rolls the Deployment.
 | `postgresql.auth.{username,password,database}` | `temporal_user` / `temporal` / `temporal` | Deterministic shared DB creds.                     |
 | `databases.{main,visibility}`                  | `temporal` / `temporal_visibility`        | Store database names.                              |
 | `externalDatabase.*`                           |,                                        | Used when `postgresql.enabled=false`.              |
-| `schemaSetup.enabled`                          | `true`                                    | Run the schema-setup Job hook.                     |
+| `schemaSetup.enabled`                          | `true`                                    | Run the schema-setup init container.                     |
 | `service.{grpcPort,httpPort,metricsPort}`      | `7233` / `7243` / `8000`                  | Service ports.                                     |
 | `networkPolicy.allowExternal`                  | `false`                                   | Allow frontend ingress from outside the namespace. |
 | `podDisruptionBudget.enabled`                  | `true`                                    | PDB (`minAvailable: 1`).                           |

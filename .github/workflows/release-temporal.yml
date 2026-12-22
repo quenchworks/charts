@@ -82,6 +82,15 @@ jobs:
           kubectl logs deployment/rtest-temporal --tail=400 >/tmp/temporal.log 2>&1
           grep -qiE 'frontend started|Service resources started|Starting to serve' /tmp/temporal.log
 
+          # both databases are on the newest schema the image ships
+          pg() { kubectl exec rtest-postgresql-0 -- psql -h 127.0.0.1 -U temporal_user -d "$1" -tAc 'select curr_version from schema_version'; }
+          for d in temporal:temporal temporal_visibility:visibility; do
+            want="$(kubectl exec deployment/rtest-temporal -- ls "/etc/temporal/schema/postgresql/v12/${d#*:}/versioned" | sed 's/^v//' | sort -V | tail -1)"
+            have="$(pg "${d%:*}")"
+            echo "schema ${d%:*}: have $have want $want"
+            test -n "$want"; test "$have" = "$want"
+          done
+
           # TLS: frontend gRPC and HTTP API serve TLS only. The health probe and the HTTP API
           # pass with the chart CA, and a plaintext gRPC probe must fail.
           helm upgrade rtest "${CHART_DIR}" -f "${CHART_DIR}/ci/default-values.yaml" --set tls.enabled=true --wait --timeout 10m
