@@ -145,8 +145,19 @@ spec:
   volumeClaimTemplates:
     - metadata:
         name: data
+        # Kubernetes refuses any change here. Older charts put the version labels in, so every
+        # helm upgrade failed: keep the labels an existing StatefulSet has, use stable ones else.
+        {{- $sts := lookup "apps/v1" "StatefulSet" .Release.Namespace (include "quench-common.fullname" .) }}
+        {{- $old := dict }}
+        {{- range (dig "spec" "volumeClaimTemplates" list ($sts | default dict)) }}
+        {{- if eq .metadata.name "data" }}{{- $old = .metadata.labels | default dict }}{{- end }}
+        {{- end }}
         labels:
-          {{- include "quench-common.labels" . | nindent 10 }}
+          {{- if $old }}
+          {{- toYaml $old | nindent 10 }}
+          {{- else }}
+          {{- include "quench-common.selectorLabels" . | nindent 10 }}
+          {{- end }}
         {{- with .Values.persistence.annotations }}
         annotations:
           {{- toYaml . | nindent 10 }}

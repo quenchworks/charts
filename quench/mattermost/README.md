@@ -114,6 +114,10 @@ siteUrl: https://chat.example.com
 
 Back up the database first. Check these before you upgrade:
 
+- **`helm upgrade` works now.** Older charts failed with `spec.volumeClaimTemplates: Invalid
+  value`. This one keeps the labels of your existing install. Tools that render without the
+  cluster (Argo CD, `helm template`) need one step first, which keeps the data and the pod:
+  `kubectl delete statefulset <release>-mattermost --cascade=orphan`.
 - **PostgreSQL 15 or newer is required.** The bundled database is new enough. An external one
   may not be.
 - **The `atmos/camo` image proxy is gone.** Mattermost does not start while
