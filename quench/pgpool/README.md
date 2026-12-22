@@ -148,6 +148,12 @@ the job, it detaches a node that fails `health_check` and re-detects the primary
 `sr_check`, so traffic follows the new primary once it is promoted. `pgpool_status` lives on
 an emptyDir, so node up/down state is rebuilt from health checks after a restart.
 
+## Upgrading to 4.8
+
+- Clients that speak PostgreSQL protocol version 2 can no longer connect.
+- `pcp_promote_node -s` and `pcp_detach_node` now wait for the failover commands to finish and
+  report their errors, so scripts that call them may need a longer timeout.
+
 ## Verify the image
 
 ```bash

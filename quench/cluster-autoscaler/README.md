@@ -51,6 +51,19 @@ Node objects; the provider rejects a single bare Node document. Each template's
 node group. `.github/workflows/release-cluster-autoscaler.yml` in the charts repo
 has a working pair.
 
+## Upgrading to 1.37
+
+This chart does not install the optional `autoscaling.x-k8s.io` CRDs. If you use
+`CapacityQuota`, apply the 1.37.0 CRD before you upgrade and move your manifests to
+`v1beta1`; `v1alpha1` is still served but deprecated:
+
+```bash
+kubectl apply --server-side -f https://raw.githubusercontent.com/kubernetes/autoscaler/cluster-autoscaler-1.37.0/cluster-autoscaler/apis/config/crd/autoscaling.x-k8s.io_capacityquotas.yaml
+```
+
+If you override `rbac.clusterRules`, add the rules for `capacitybuffers` and
+`capacityquotas` from `values.yaml`.
+
 ## Verify the image
 
 ```bash
