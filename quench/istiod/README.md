@@ -25,10 +25,12 @@ curl http://127.0.0.1:15014/metrics   # pilot_* and istiod_* metrics
 
 ## What this chart deliberately does NOT ship
 
-**No Istio CRDs.** VirtualService, DestinationRule, Gateway and friends are a
-large bundle, and Helm stores the whole rendered release in one Secret capped at
-1 MiB. Install the CRD bundle once per cluster from upstream's `istioctl`/base
-manifest instead.
+**No Istio CRDs.** VirtualService, DestinationRule, PeerAuthentication and the others come from the
+`istio-crds` chart, installed once per cluster:
+
+```sh
+helm install istio-crds oci://ghcr.io/quenchworks/charts/istio-crds -n istio-system --create-namespace
+```
 
 Waypoints, gateways and sidecar injection are included but off by default (below).
 
@@ -112,7 +114,7 @@ gateway to a meshed pod is mutual TLS under the gateway's own identity, and it s
 waypoint unless the Service carries `istio.io/ingress-use-waypoint=true`. The pod binds ports 80 and 443
 as a nonroot user through the safe sysctl `net.ipv4.ip_unprivileged_port_start`.
 
-`AuthorizationPolicy` and the other Istio policies need Istio's CRDs, which this chart does not ship.
+`AuthorizationPolicy` and the other Istio policies need Istio's CRDs: install the `istio-crds` chart.
 
 ## Sidecar mode
 
@@ -131,7 +133,7 @@ kubectl -n my-app rollout restart deployment     # only new pods get a sidecar
 - One pod out: label it `sidecar.istio.io/inject=false`. One pod in, without the namespace label:
   `sidecar.istio.io/inject=true`.
 - Traffic between two pods with sidecars is mutual TLS. Pods without one can still connect in plain
-  text; refusing that takes a `PeerAuthentication`, which needs Istio's CRDs.
+  text; refusing that takes a `PeerAuthentication`, which needs the `istio-crds` chart.
 - The webhook fails closed: while istiod is down, new pods in labelled namespaces are not created.
   Run more than one replica if that matters to you.
 - Revision labels (`istio.io/rev`) do not select pods for injection.
