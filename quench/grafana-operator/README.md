@@ -7,7 +7,7 @@ datasources, folders, library panels, alert rule groups, contact points,
 notification policies and service accounts from Kubernetes resources. It can
 also manage a Grafana it does not run (`spec.external` on a Grafana resource).
 
-The chart installs the 13 `grafana.integreatly.org` CRDs, the operator
+The chart installs the 14 `grafana.integreatly.org` CRDs, the operator
 Deployment and upstream's RBAC from the release tag.
 
 ## Install
