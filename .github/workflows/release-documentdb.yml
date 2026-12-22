@@ -80,6 +80,38 @@ jobs:
           done
           go -C tools/qw run . mongo-roundtrip --uri 'mongodb://default_user:gatepw@localhost:10260/?tls=true&tlsCAFile=/tmp/documentdb-ca.crt&authMechanism=SCRAM-SHA-256&directConnection=true'
 
+      # 1.0.2026122000 is the last chart with DocumentDB 0.114.
+      - name: Upgrade gate (0.114 to this chart, with a document)
+        run: |
+          set -euo pipefail
+          helm uninstall rtest --wait
+          set_=(--set auth.password=gatepw --set primary.persistence.size=2Gi)
+          ext() { kubectl exec up-documentdb-0 -c documentdb -- psql -X -h /var/run/postgresql -p 9712 -U postgres -d postgres -tA \
+                    -c "SELECT string_agg(extname || '=' || extversion, ' ' ORDER BY extname) FROM pg_extension WHERE extname LIKE 'documentdb%'"; }
+          mongo() { kubectl run "m$RANDOM" --rm -i --restart=Never --image=mongo:7 --command -- mongosh --quiet \
+                    'mongodb://default_user:gatepw@up-documentdb:10260/shop?tls=true&tlsAllowInvalidCertificates=true&authSource=admin&authMechanism=SCRAM-SHA-256&directConnection=true' --eval "$1"; }
+          helm install up oci://ghcr.io/quenchworks/charts/documentdb --version 1.0.2026122000 "${set_[@]}" --wait --timeout 8m
+          old="$(ext)"; echo "before: $old"
+          test "$old" = "documentdb=0.114-0 documentdb_core=0.114-0"
+          mongo 'db.orders.insertMany([{_id: 1, item: "before"}, {_id: 2, item: "second"}]); db.orders.createIndex({item: 1})'
+          helm upgrade up "${CHART_DIR}" "${set_[@]}" --wait --timeout 10m
+          want="$(sed -n 's/^appVersion: *"\{0,1\}\([0-9]*\.[0-9]*\)\.\([0-9]*\).*$/\1-\2/p' "${CHART_DIR}/Chart.yaml")"
+          new="$(ext)"; echo "after: $new"
+          test "$new" = "documentdb=$want documentdb_core=$want"
+          grep -F 'item=before n=2' <<<"$(mongo 'print("item=" + db.orders.findOne({item: "before"}).item + " n=" + db.orders.countDocuments({}))')"
+          mongo 'db.orders.insertOne({_id: 3, item: "after"})'
+          kubectl delete pod up-documentdb-0 --wait
+          kubectl rollout status statefulset/up-documentdb --timeout=420s
+          grep -F 'n=3' <<<"$(mongo 'print("n=" + db.orders.countDocuments({}))')"
+          echo "documentdb: a 0.114 volume works on $want, also after a restart"
+
+      - name: Why the upgrade gate failed
+        if: failure()
+        run: |
+          kubectl get pods -o wide || true
+          kubectl logs up-documentdb-0 --tail=200 || true
+          kubectl logs up-documentdb-0 --previous --tail=200 || true
+
       # A push that edits this workflow re-runs the whole release, including for a
       # chart whose version is already published (one bulk edit once fired 161
       # releases). The gate above still runs, which is what a workflow edit needs;

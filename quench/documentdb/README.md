@@ -62,6 +62,15 @@ with `gh attestation verify oci://ghcr.io/quenchworks/images/documentdb --owner 
 Plus the shared `quench-common` knobs (scheduling, probes, sidecars, extra
 env/volumes, security contexts).
 
+## Upgrading to DocumentDB 1.3 (chart 1.1)
+
+Back up first, for example with `mongodump`. On its first start the new image updates the
+DocumentDB extensions inside your database, and an older image cannot be used afterwards.
+Upgrading from 0.114 is tested on each release.
+
+The pod is not ready until the update is done. If the update fails, the pod stops with
+`cannot update the DocumentDB extensions on this volume` and the data is unchanged.
+
 ## Security
 
 Runs nonroot (uid 1001) on a read-only root filesystem with all capabilities
