@@ -1,0 +1,112 @@
+{{- if .Values.waypoint.enabled }}
+{{- $name := include "quench-common.fullname" . }}
+{{- if or (ne $name "istiod") (ne .Release.Namespace "istio-system") }}
+{{- fail (printf "waypoint.enabled needs istiod named istiod in istio-system: waypoints dial istiod.istio-system.svc. Got %s in %s. Set fullnameOverride=istiod and install into istio-system." $name .Release.Namespace) }}
+{{- end }}
+{{- $w := .Values.waypoint }}
+{{- $image := include "quench-common.image" (dict "Values" (dict "image" $w.image) "Chart" .Chart "Release" .Release) | trimAll "\"" }}
+# istiod renders this template for every Gateway of class istio-waypoint and creates the
+# ServiceAccount, Deployment and Service from it. No webhook: sidecars are not injected.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: istio-sidecar-injector
+  labels:
+    {{- include "quench-common.labels" . | nindent 4 }}
+data:
+  values: |-
+    {{- dict
+      "revision" ""
+      "gateways" (dict "seccompProfile" (dict "type" "RuntimeDefault"))
+      "pilot" (dict "env" dict "cni" dict)
+      "sidecarInjectorWebhook" dict
+      "global" (dict
+        "istioNamespace" .Release.Namespace
+        "caAddress" ""
+        "pilotCertProvider" "istiod"
+        "imagePullPolicy" ($w.image.pullPolicy | default "IfNotPresent")
+        "imagePullSecrets" ($w.image.pullSecrets | default list)
+        "platform" ""
+        "network" ""
+        "meshID" ""
+        "trustDomain" ""
+        "logAsJson" false
+        "logging" (dict "level" "default:info")
+        "multiCluster" (dict "clusterName" "")
+        "proxy" (dict "image" $image "clusterDomain" "cluster.local" "logLevel" "warning" "componentLogLevel" "misc:error" "outlierLogPath" "")
+        "waypoint" (dict "resources" $w.resources "affinity" $w.affinity "nodeSelector" $w.nodeSelector "tolerations" $w.tolerations "topologySpreadConstraints" $w.topologySpreadConstraints)
+      ) | toPrettyJson | nindent 4 }}
+  config: |-
+    policy: disabled
+    defaultTemplates: []
+    templates:
+      waypoint: |
+{{ .Files.Get "files/waypoint.yaml" | trim | indent 8 }}
+{{- if .Values.rbac.create }}
+---
+# What istiod needs on top of its own ClusterRole to run waypoints: read the Gateway API, report
+# status, own the istio-* GatewayClasses, publish its CA root to every namespace, and manage the
+# objects behind each waypoint.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: {{ $name }}-waypoint
+  labels:
+    {{- include "quench-common.labels" . | nindent 4 }}
+rules:
+  - apiGroups: [gateway.networking.k8s.io, gateway.networking.x-k8s.io, inference.networking.k8s.io]
+    resources: ["*"]
+    verbs: [get, list, watch]
+  - apiGroups: [gateway.networking.k8s.io]
+    resources:
+      - backendtlspolicies/status
+      - gatewayclasses/status
+      - gateways/status
+      - grpcroutes/status
+      - httproutes/status
+      - listenersets/status
+      - tcproutes/status
+      - tlsroutes/status
+    verbs: [update, patch]
+  - apiGroups: [gateway.networking.k8s.io]
+    resources: [gatewayclasses]
+    verbs: [create, update, patch, delete]
+  - apiGroups: [""]
+    resources: [configmaps]
+    verbs: [create, update]
+  - apiGroups: [""]
+    resources: [services, serviceaccounts]
+    verbs: [get, list, watch, create, update, patch, delete]
+  # the istio.io/WaypointBound condition on each Service a waypoint serves
+  - apiGroups: [""]
+    resources: [services/status]
+    verbs: [get, update, patch]
+  - apiGroups: [networking.istio.io]
+    resources: [serviceentries/status]
+    verbs: [get, update, patch]
+  - apiGroups: [apps]
+    resources: [deployments]
+    verbs: [get, list, watch, create, update, patch, delete]
+  - apiGroups: [autoscaling]
+    resources: [horizontalpodautoscalers]
+    verbs: [get, list, watch, create, update, patch, delete]
+  - apiGroups: [policy]
+    resources: [poddisruptionbudgets]
+    verbs: [get, list, watch, create, update, patch, delete]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: {{ $name }}-waypoint
+  labels:
+    {{- include "quench-common.labels" . | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: {{ $name }}-waypoint
+subjects:
+  - kind: ServiceAccount
+    name: {{ include "istiod.serviceAccountName" . }}
+    namespace: {{ .Release.Namespace }}
+{{- end }}
+{{- end }}

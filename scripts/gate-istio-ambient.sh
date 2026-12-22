@@ -16,6 +16,10 @@ for c in istio-cni ztunnel; do
 done
 echo "Istio $v"
 
+# the waypoint half needs the Gateway API types before istiod starts
+helm dependency build quench/gateway-api-crds >/dev/null
+helm install gateway-api-crds quench/gateway-api-crds --wait --timeout 3m >/dev/null
+
 if [ "${1:-}" = stack ]; then
   # mesh-stack: one install, the ambient wiring comes from the stack's own values
   [ "$(ver mesh-stack)" = "$v" ] || { echo "mesh-stack is $(ver mesh-stack), istiod is $v"; exit 1; }
@@ -23,7 +27,7 @@ if [ "${1:-}" = stack ]; then
   helm install mesh quench/mesh-stack -n "$ns" --create-namespace -f quench/mesh-stack/ci/default-values.yaml --wait --timeout 8m
 else
   for c in istiod istio-cni ztunnel; do helm dependency build "quench/$c" >/dev/null; done
-  helm install istiod quench/istiod -n "$ns" --create-namespace --set fullnameOverride=istiod \
+  helm install istiod quench/istiod -n "$ns" --create-namespace --set fullnameOverride=istiod --set waypoint.enabled=true \
     --set 'extraEnvVars[0].name=PILOT_ENABLE_AMBIENT' --set-string 'extraEnvVars[0].value=true' \
     --set 'extraEnvVars[1].name=CA_TRUSTED_NODE_ACCOUNTS' --set "extraEnvVars[1].value=$ns/ztunnel" \
     --wait --timeout 5m
@@ -70,3 +74,59 @@ grep 'connection complete' <<<"$logs" | tail -4 || true
 [ -n "$line" ] || { echo "ztunnel logged no HBONE connection with SPIFFE identities on both ends"; exit 1; }
 echo "$line"
 echo "Istio ambient: istiod, istio-cni and ztunnel $v, request carried over HBONE mTLS ($id on both ends): ok"
+
+# L7. A stack whose istiod predates waypoints has no `waypoint:` in its values and stops here.
+if [ "${1:-}" = stack ] && ! grep -q 'waypoint:' quench/mesh-stack/values.yaml; then echo "stack without waypoints: L4 only"; exit 0; fi
+kubectl apply -f - <<'EOF'
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata:
+  name: waypoint
+  namespace: amb
+  labels: {istio.io/waypoint-for: service}
+spec:
+  gatewayClassName: istio-waypoint
+  listeners:
+    - {name: mesh, port: 15008, protocol: HBONE}
+---
+# GET passes and is marked by the waypoint; any other method has no route, which only an L7 proxy can tell
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: server
+  namespace: amb
+spec:
+  parentRefs:
+    - {group: "", kind: Service, name: server, port: 80}
+  rules:
+    - matches:
+        - method: GET
+      filters:
+        - type: ResponseHeaderModifier
+          responseHeaderModifier:
+            set:
+              - {name: x-gate-waypoint, value: "yes"}
+      backendRefs:
+        - {name: server, port: 80}
+EOF
+kubectl -n amb wait --for=condition=Programmed gateway/waypoint --timeout=180s
+kubectl -n amb rollout status deploy/waypoint --timeout=180s
+want="$(awk '/repository: .*istio-proxyv2/{f=1} f&&/digest:/{gsub(/"/,"",$2); print $2; exit}' quench/istiod/values.yaml)"
+got="$(kubectl -n amb get pods -l gateway.networking.k8s.io/gateway-name=waypoint -o jsonpath='{.items[0].spec.containers[0].image}')"
+echo "waypoint image: $got"
+case "$got" in ghcr.io/quenchworks/images/istio-proxyv2@sha256:*) ;; *) echo "waypoint does not run our image"; exit 1 ;; esac
+[ "${1:-}" = stack ] || [ "${got#*@}" = "$want" ] || { echo "expected $want"; exit 1; }
+kubectl label namespace amb istio.io/use-waypoint=waypoint
+ok=""
+for i in $(seq 1 30); do
+  get="$(kubectl -n amb exec client -- wget -S -qO- -T 5 http://server.amb.svc.cluster.local/ 2>&1 || true)"
+  post="$(kubectl -n amb exec client -- wget -S -qO- -T 5 --post-data=x http://server.amb.svc.cluster.local/ 2>&1 || true)"
+  grep -qi 'x-gate-waypoint: yes' <<<"$get" && grep -q ' 404 ' <<<"$post" && ! grep -qi 'x-gate-waypoint' <<<"$post" && { ok=1; break; }
+  sleep 3
+done
+[ -n "$ok" ] || { echo "GET said: $get"; echo "POST said: $post"; exit 1; }
+bound="$(kubectl -n amb get svc server -o jsonpath='{.status.conditions[?(@.type=="istio.io/WaypointBound")].status}')"
+[ "$bound" = True ] || { echo "istiod did not report the Service as bound to its waypoint (got '$bound')"; exit 1; }
+logs="$(kubectl -n "$ns" logs deploy/istiod --tail=-1)"
+if grep -i forbidden <<<"$logs"; then echo "istiod was denied an API call"; exit 1; fi
+echo "Istio waypoint: GET routed and marked by the waypoint, POST refused with 404: ok"

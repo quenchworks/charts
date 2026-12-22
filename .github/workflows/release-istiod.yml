@@ -6,6 +6,7 @@ on:
     paths:
       - "quench/istiod/**"
       - ".github/workflows/release-istiod.yml"
+      - "scripts/gate-istio-ambient.sh"
   workflow_dispatch:
 
 permissions:
@@ -87,6 +88,13 @@ jobs:
           echo "restartCount=${restarts}"
           test "${restarts}" = "0"
 
+      # The defaults above, then a whole ambient mesh with a waypoint that must decide on the HTTP method.
+      - name: Mesh gate (ambient and waypoint)
+        if: steps.gate.outputs.ready == 'true'
+        run: |
+          helm uninstall rtest --wait
+          bash scripts/gate-istio-ambient.sh
+
       # A failed install gate otherwise reports only "Progress deadline exceeded",
       # which says a pod never became ready and nothing about why: helm --wait
       # aborts before the smoke checks, so no logs are kept. The ready condition
@@ -98,6 +106,10 @@ jobs:
         run: |
           kubectl get pods -o wide || true
           kubectl describe pods || true
+          # the mesh gate's namespaces
+          kubectl get pods,gateways,httproutes -A -o wide || true
+          for d in deploy/istiod ds/ztunnel ds/istio-cni-node; do kubectl -n istio-system logs "$d" --tail=200 || true; done
+          kubectl -n amb logs deploy/waypoint --tail=200 || true
           kubectl get events --sort-by=.lastTimestamp | tail -40 || true
           for p in $(kubectl get pods -o name); do
             for c in $(kubectl get "$p" -o jsonpath='{.spec.containers[*].name}'); do
