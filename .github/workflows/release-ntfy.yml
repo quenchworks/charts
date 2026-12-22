@@ -79,6 +79,29 @@ jobs:
           curl -fsS --cacert /tmp/ca.crt "https://localhost:8443/citopic/json?poll=1&since=all" | >/dev/null grep '"message":"ci tls"'
           echo "ntfy: HTTPS on Service port 443 verified against the chart CA"
 
+          # upgrade gate: the published 2.38.4 chart with a message in a cache file on a volume, then this chart
+          kill $pf 2>/dev/null || true; trap - EXIT
+          helm uninstall rtest --wait
+          args=(-f "${CHART_DIR}/ci/default-values.yaml" --set serviceAccount.create=false --set serviceAccount.name=ntfy-puller
+            --set persistence.enabled=true --set-string 'config.yaml=cache-file: /var/cache/ntfy/cache.db')
+          img() { kubectl get deploy up-ntfy -o jsonpath='{.spec.template.spec.containers[0].image}'; }
+          connect() {
+            kubectl rollout status deployment/up-ntfy --timeout=600s
+            kubectl port-forward deployment/up-ntfy 8080:8080 >/tmp/pf.log 2>&1 & pf=$!; trap 'kill $pf 2>/dev/null || true' EXIT; sleep 5
+          }
+          helm install up "${OCI_REPO}/ntfy" --version 1.1.2026121400 "${args[@]}" --wait --timeout 5m
+          connect
+          old="$(img)"
+          curl -fsS -d "kept message" http://127.0.0.1:8080/uptopic >/dev/null
+          sleep 3
+          kill $pf 2>/dev/null || true
+          helm upgrade up "${CHART_DIR}" "${args[@]}" --wait --timeout 10m
+          connect
+          new="$(img)"; [ "$old" != "$new" ] || { echo "the image did not change: the gate would prove nothing"; exit 1; }
+          got="$(curl -fsS "http://127.0.0.1:8080/uptopic/json?poll=1&since=all")"
+          grep -q '"message":"kept message"' <<<"$got" || { echo "message gone: $got"; exit 1; }
+          echo "upgrade gate OK: ${old#*@} -> ${new#*@}, message kept"
+
       # A failed install gate otherwise reports only "Progress deadline exceeded",
       # which says a pod never became ready and nothing about why: helm --wait
       # aborts before the smoke checks, so no logs are kept. Per container, not

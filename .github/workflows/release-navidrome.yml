@@ -78,6 +78,37 @@ jobs:
           curl -fsS --cacert /tmp/ca.crt https://localhost:8443/ping >/dev/null
           echo "Navidrome: HTTPS on Service port 443 verified against the chart CA"
 
+          # upgrade gate: the published 0.65.0 chart with an account and a playlist, then this chart on
+          # the same volume. 0.66 rewrites every date in the database on its first start.
+          kill $pf 2>/dev/null || true; trap - EXIT
+          helm uninstall rtest --wait
+          sa=(--set serviceAccount.create=false --set serviceAccount.name=navidrome-puller)
+          c() { curl -sS -m 10 "$@"; }
+          b=http://127.0.0.1:8080 cred='{"username":"gate","password":"gate-pass-1"}'
+          connect() {
+            kubectl rollout status statefulset/up-navidrome --timeout=600s
+            kubectl port-forward svc/up-navidrome 8080:80 >/tmp/pf.log 2>&1 & pf=$!; trap 'kill $pf 2>/dev/null || true' EXIT; sleep 5
+          }
+          auth() {
+            local j; j="$(c -X POST "$b/auth/login" -H 'Content-Type: application/json' -d "$cred")"
+            q="u=gate&t=$(jq -r .subsonicToken <<<"$j")&s=$(jq -r .subsonicSalt <<<"$j")&v=1.16.1&c=gate&f=json"
+            ver="$(c "$b/rest/ping.view?$q" | jq -r '."subsonic-response".serverVersion' | cut -d' ' -f1)"
+          }
+          helm install up "${OCI_REPO}/navidrome" --version 1.1.2026121400 -f "${CHART_DIR}/ci/default-values.yaml" "${sa[@]}" --wait --timeout 5m
+          connect
+          c -X POST "$b/auth/createAdmin" -H 'Content-Type: application/json' -d "$cred" >/dev/null
+          auth; old="$ver"
+          [ "$old" = 0.65.0 ] || { echo "expected 0.65.0, got $old: the gate would prove nothing"; exit 1; }
+          c "$b/rest/createPlaylist.view?$q&name=gate-playlist" >/dev/null
+          kill $pf 2>/dev/null || true
+          helm upgrade up "${CHART_DIR}" -f "${CHART_DIR}/ci/default-values.yaml" "${sa[@]}" --wait --timeout 10m
+          connect
+          auth
+          [ "$ver" = "$(awk -F'"' '/^appVersion:/{print $2}' "${CHART_DIR}/Chart.yaml")" ] || { echo "still on $ver"; exit 1; }
+          lists="$(c "$b/rest/getPlaylists.view?$q")"
+          jq -e '."subsonic-response".playlists.playlist[]|select(.name=="gate-playlist" and .owner=="gate")' <<<"$lists" >/dev/null || { echo "playlist gone: $lists"; exit 1; }
+          echo "upgrade gate OK: $old -> $ver, login and playlist kept"
+
       # A failed install gate otherwise reports only "Progress deadline exceeded",
       # which says a pod never became ready and nothing about why: helm --wait
       # aborts before the smoke checks, so no logs are kept. Per container, not
