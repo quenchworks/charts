@@ -80,6 +80,18 @@ jobs:
           }
           CURL="--cacert /tmp/sh-ca.crt --resolve rtest-shaarli:8080:127.0.0.1" fwd tlsgate
           echo "shaarli: wrong API secret refused, bookmark created and listed, data/ not served, kept across a pod restart, native TLS: ok"
+          # upgrade gate: the published 0.16.12 chart with a bookmark, then this chart on the same volume
+          helm uninstall rtest --wait
+          helm install up "${OCI_REPO}/shaarli" --version 1.1.2026122200 -f "${CHART_DIR}/ci/default-values.yaml" --wait --timeout 10m
+          ver() { kubectl exec deploy/up-shaarli -- cat /var/www/shaarli/shaarli_version.php | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -1; }
+          fwdup() { kubectl port-forward svc/up-shaarli 8080:8080 >/tmp/pf.log 2>&1 & local pf=$!; sleep 3; local rc=0; "$@" || rc=$?; kill $pf 2>/dev/null || true; return $rc; }
+          old="$(ver)"; [ "$old" = 0.16.12 ] || { echo "expected 0.16.12, got $old: the gate would prove nothing"; exit 1; }
+          CURL="" fwdup add http://127.0.0.1:8080
+          helm upgrade up "${CHART_DIR}" -f "${CHART_DIR}/ci/default-values.yaml" --wait --timeout 10m
+          kubectl rollout status deployment/up-shaarli --timeout=600s
+          new="$(ver)"; [ "$new" = "$(awk -F'"' '/^appVersion:/{print $2}' "${CHART_DIR}/Chart.yaml")" ] || { echo "still on $new"; exit 1; }
+          CURL="" fwdup check http://127.0.0.1:8080
+          echo "upgrade gate OK: $old -> $new, bookmark and API secret kept"
 
       - name: Why the install gate failed
         if: failure()
