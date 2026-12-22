@@ -30,7 +30,7 @@ it generates a CA, stores it in the Secret `<release>-webhook-ca`, and serves TL
 The **cainjector** copies that CA into the `caBundle` of the Validating and Mutating
 webhook configurations (they carry the `cert-manager.io/inject-ca-from-secret`
 annotation). So **no external cert-manager / no self-dependency** is required. The
-v1.20 CRDs are conversion-webhook-free, so no CA injection on the CRDs is needed;
+CRDs are conversion-webhook-free, so no CA injection on the CRDs is needed;
 they install from the chart's `crds/` directory (Helm applies them before templates).
 
 ## Smoke test (SelfSigned)
@@ -72,6 +72,25 @@ kubectl get secret example-tls -n cert-manager   # populated tls.crt / tls.key
 | `cainjector.replicaCount` | `1` | |
 | `rbac.create` | `true` | required: cluster-wide cert-management + webhook injection |
 | `serviceAccount.create` | `true` | one SA per component |
+
+## Upgrading to cert-manager 1.22
+
+Helm never updates CRDs that already exist. Apply them before `helm upgrade`; earlier versions of
+this chart carried the 1.20.3 CRDs, so fields added since then were dropped:
+
+```sh
+helm show crds oci://ghcr.io/quenchworks/charts/cert-manager | kubectl apply --server-side --force-conflicts -f -
+```
+
+- ECDSA certificates with no `spec.privateKey.size` get a P-384 key instead of P-256 the next time
+  they are issued. Set `size: 256` to keep P-256.
+- ECDSA and Ed25519 certificates with no `spec.usages` ask for `digital signature` only. An external
+  issuer that has not been updated for this can refuse them; set `spec.usages` there.
+- The webhook refuses duplicate `dnsNames` and `ipAddresses`, and `spec.literalSubject` is parsed
+  more strictly: a certificate whose subject no longer parses fails to renew.
+- `cnameStrategy: Follow` ignores a CNAME that comes from a wildcard record.
+
+Upstream's guide: https://cert-manager.io/docs/releases/upgrading/upgrading-1.21-1.22/
 
 ## Verify the image
 
