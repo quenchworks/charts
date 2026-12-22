@@ -4,7 +4,7 @@
 CVE-gated, cosign-signed and pinned by digest: `linkerd viz stat`, `top`, `routes`, `edges` and `tap`
 against your own Prometheus.
 
-Tracks Linkerd's EDGE releases (this is edge-26.8.4), like the QuenchWorks linkerd chart it runs on.
+Tracks Linkerd's EDGE releases (this is edge-26.12.4), like the QuenchWorks linkerd chart it runs on.
 
 | Component | Deployment | What it does |
 |---|---|---|
@@ -38,7 +38,7 @@ helm install linkerd-viz oci://ghcr.io/quenchworks/charts/linkerd-viz \
 ```
 
 Pods meshed before this install have no tap until they are restarted
-(`kubectl -n <ns> rollout restart deploy`). Then, with the linkerd CLI edge-26.8.4:
+(`kubectl -n <ns> rollout restart deploy`). Then, with the linkerd CLI edge-26.12.4:
 
 ```bash
 linkerd viz stat deploy -n <ns>

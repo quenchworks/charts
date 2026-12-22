@@ -4,7 +4,7 @@
 pinned by digest: the control plane AND the data plane. Annotated workloads get the
 linkerd-proxy sidecar and talk mutual TLS with a certificate for their ServiceAccount.
 
-Tracks Linkerd's EDGE releases (this is edge-26.8.4 with linkerd2-proxy v2.366.0): upstream has
+Tracks Linkerd's EDGE releases (this is edge-26.12.4 with linkerd2-proxy v2.380.0): upstream has
 not cut an open stable release since stable-2.14.10 and gates stable builds commercially.
 
 | Component | Pod | Mesh identity |
