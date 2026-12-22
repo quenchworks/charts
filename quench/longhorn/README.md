@@ -1,6 +1,6 @@
 # Quenchworks longhorn
 
-[Longhorn](https://longhorn.io) 1.13.0: replicated block storage for Kubernetes, with snapshots,
+[Longhorn](https://longhorn.io) 1.13.1: replicated block storage for Kubernetes, with snapshots,
 backups to S3 or NFS, and `ReadWriteMany` volumes over NFSv4. All 13 images are built from source by
 QuenchWorks on Wolfi, CVE-gated, cosign-signed, and pinned by digest.
 
@@ -26,13 +26,13 @@ On a cluster with fewer than three nodes, add `--set storageClass.replicas=1` (o
 
 | Key | Default | Notes |
 |---|---|---|
-| `defaultSettings` | `priority-class` | Any [Longhorn setting](https://longhorn.io/docs/1.13.0/references/settings/) by its own name, e.g. `default-data-path` |
+| `defaultSettings` | `priority-class` | Any [Longhorn setting](https://longhorn.io/docs/1.13.1/references/settings/) by its own name, e.g. `default-data-path` |
 | `backupTarget.url` / `.credentialSecret` | `""` | `s3://bucket@region/` or `nfs://server:/path` |
 | `storageClass.replicas` | `3` | Copies of each volume, on different nodes |
 | `storageClass.defaultClass` | `false` | Make `longhorn` the cluster default |
 | `storageClass.parameters` | `{}` | Extra parameters, e.g. `nfsOptions` |
 | `networkPolicy.enabled` | `true` | Upstream's ingress rules for the manager, engines and webhook |
-| `networkPolicy.nodeCIDRs` | `[]` | Limits iSCSI logins on 3260 to your nodes; empty allows any source |
+| `networkPolicy.nodeCIDRs` | `[]` | Node ranges to allow on the iSCSI port (3260), for a CNI that filters traffic from the node itself |
 | `networkPolicy.metricsFrom` | `[]` | NetworkPolicy peers that may scrape the manager; Prometheus needs an entry here |
 | `csi.kubeletDir` | `""` | Set it if Longhorn cannot detect the kubelet's root directory |
 | `metrics.serviceMonitor.enabled` | `false` | Needs the Prometheus Operator CRDs |
