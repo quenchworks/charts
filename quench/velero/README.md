@@ -69,7 +69,7 @@ attached as attestations, not as a separate SBOM artifact.
 | `nameOverride` | `""` | Override the chart name in resource names. |
 | `replicaCount` | `1` | The server is a singleton controller with no leader election. Keep at 1. |
 | `extraArgs` | `[]` | Extra flags appended to `velero server` (e.g. `--log-level=debug`). |
-| `uploaderType` | `kopia` | Data mover for filesystem/CSI backups. `restic` only for legacy setups. |
+| `uploaderType` | `kopia` | Data mover for filesystem/CSI backups. Velero 1.19 supports `kopia` only. |
 | `features` | `""` | Comma-separated Velero feature gates, passed as `--features` when set. |
 | `backupStorageLocation.create` | `false` | Create a BSL. When false the server boots idle. |
 | `backupStorageLocation.name` | `default` | BSL name; also the server's default target. |
@@ -125,7 +125,7 @@ initContainer mounts the same volume at `/target`:
 ```yaml
 initContainers:
   - name: velero-plugin-for-aws
-    image: velero/velero-plugin-for-aws:v1.12.0
+    image: ghcr.io/quenchworks/images/velero-plugin-for-aws:1.15.0
     imagePullPolicy: IfNotPresent
     volumeMounts:
       - name: plugins
@@ -190,7 +190,7 @@ credentials:
 
 initContainers:
   - name: velero-plugin-for-aws
-    image: velero/velero-plugin-for-aws:v1.12.0
+    image: ghcr.io/quenchworks/images/velero-plugin-for-aws:1.15.0
     imagePullPolicy: IfNotPresent
     volumeMounts:
       - name: plugins
@@ -229,6 +229,17 @@ Velero, delete the CRDs by hand once you are sure you no longer need those recor
 kubectl get crd -o name | grep velero.io | xargs kubectl delete
 ```
 
+## Upgrading to Velero 1.19
+
+Apply the new CRDs first, with the `helm show crds` command under [Install](#install), and move the
+AWS plugin to the 1.15 line in the same upgrade. Check these before you start:
+
+- Restic is gone. Restores from restic backups fail validation, and `uploaderType: restic` is no
+  longer accepted. Take a new kopia backup of anything that exists only as restic.
+- `credentialsFile` in a BackupStorageLocation or VolumeSnapshotLocation is ignored. Use
+  `spec.credential` with a Secret name and key.
+- Data movers prepare at most 5 volumes at a time by default. Earlier versions had no limit.
+
 ## Notes
 
 The chart depends on the `quench-common` library chart, pulled from
@@ -236,9 +247,9 @@ The chart depends on the `quench-common` library chart, pulled from
 on a read-only root filesystem with all capabilities dropped, and the image is
 pinned by digest.
 
-Keep the plugin version compatible with the server version. The `velero/velero-plugin-for-aws`
-tag tracks Velero minor releases, so match it to the app version this chart pins
-(`v1.18.x` server pairs with the `v1.12.x` AWS plugin line). The `velero` CLI you
+Keep the plugin version compatible with the server version. Each AWS plugin
+line pairs with one Velero minor, so match it to the app version this chart pins
+(a `v1.19.x` server pairs with the `v1.15.x` AWS plugin line). The `velero` CLI you
 run locally should match the server version too.
 
 `terminationGracePeriodSeconds` defaults to 3600 so an in-flight backup or restore
