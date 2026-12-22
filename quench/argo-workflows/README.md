@@ -111,13 +111,31 @@ The eight `argoproj.io` CRDs (`Workflow`, `WorkflowTemplate`,
 `WorkflowTaskSet`, `WorkflowTaskResult`, `WorkflowArtifactGCTask`) ship in
 `crds/`, so Helm installs them once and never templates or deletes them.
 
-These are the project's **minimal** CRDs, which is what upstream's own install
-manifests use. The "full" variants carry the complete pod-spec schema inline and
-are 7.4 MB, with `workflows.argoproj.io` alone at 3.2 MB, past etcd's per-object
-limit, never mind Helm's 1 MiB release Secret. The minimal set is 110 KB total;
-the packaged chart is 27 KB and its rendered manifest 15 KB, so the release
-Secret has essentially the whole 1 MiB to spare. Validation of the omitted
-fields is done by the controller and the server when a Workflow is submitted.
+These are the project's **minimal** CRDs. The "full" set carries the whole pod-spec schema
+inline: `workflows.argoproj.io` alone is 2.8 MB, too large for a Helm release Secret.
+Validation of the omitted fields is done by the controller and the server when a Workflow
+is submitted.
+
+## Upgrading to Argo Workflows 4.1 (chart 1.1)
+
+Helm does not update CRDs on `helm upgrade`. Apply the new ones first:
+
+```bash
+helm pull oci://ghcr.io/quenchworks/charts/argo-workflows --untar
+kubectl apply --server-side --force-conflicts -f argo-workflows/crds
+```
+
+Then check your workflows for what 4.x removed or changed:
+
+- `schedule` in CronWorkflows is now `schedules`; `mutex` and `semaphore` are `mutexes` and
+  `semaphores`; `podPriority` is gone.
+- A `valueFrom.expression` output that evaluates to `nil` now fails the step instead of
+  giving the text `<nil>`. Set `valueFrom.default` or use `??`.
+- A reference to the output of a skipped step fails unless a default exists.
+
+The server's new sync-limit editor writes ConfigMaps. This chart does not give the server
+that right, because it would cover every ConfigMap in its scope. Add your own Role with `create`
+and `update` on `configmaps` if you use it.
 
 ## Verify the image
 
