@@ -77,3 +77,38 @@ done
 logs="$(kubectl -n "$ns" logs deploy/istiod --tail=-1)"
 if grep -i forbidden <<<"$logs"; then echo "istiod was denied an API call"; exit 1; fi
 echo "Istio sidecars: request carried over mutual TLS as $id, plain client seen as plain: ok"
+
+[ "${1:-}" = crds ] || exit 0
+# the CRDs arrive while istiod runs, then two policies must change what the server accepts
+helm install istio-crds quench/istio-crds -n "$ns" --wait --timeout 3m
+kubectl wait --for=condition=Established crd/peerauthentications.security.istio.io crd/authorizationpolicies.security.istio.io --timeout=60s
+kubectl apply -f - <<'YAML'
+apiVersion: security.istio.io/v1
+kind: PeerAuthentication
+metadata: {name: default, namespace: side}
+spec: {mtls: {mode: STRICT}}
+---
+apiVersion: security.istio.io/v1
+kind: AuthorizationPolicy
+metadata: {name: no-post, namespace: side}
+spec:
+  selector: {matchLabels: {run: server}}
+  action: DENY
+  rules: [{to: [{operation: {methods: [POST]}}]}]
+YAML
+url=http://server.side.svc.cluster.local/ ok=""
+for i in $(seq 1 30); do
+  plain="$(kubectl -n side exec plain -- wget -qO- -T 5 "$url" 2>&1 || true)"
+  get="$(kubectl -n side exec client -c client -- wget -qO- -T 5 "$url" 2>&1 || true)"
+  post="$(kubectl -n side exec client -c client -- wget -S -qO- -T 5 --post-data=x "$url" 2>&1 || true)"
+  ! grep -qi 'nginx' <<<"$plain" && grep -qi nginx <<<"$get" && grep -q ' 403 ' <<<"$post" && { ok=1; break; }
+  sleep 3
+done
+[ -n "$ok" ] || { echo "plain client: $plain"; echo "GET: $get"; echo "POST: $post"; exit 1; }
+if kubectl -n "$ns" logs deploy/istiod --tail=-1 | grep -i forbidden; then echo "istiod was denied an API call"; exit 1; fi
+sz="$(kubectl -n "$ns" get secret -l owner=helm,name=istio-crds -o json | jq '[.items[].data.release|length]|max')"
+echo "release Secret: $sz of 1048576 bytes"
+[ "$sz" -lt 900000 ] || { echo "the release is close to the 1 MiB limit"; exit 1; }
+helm uninstall istio-crds -n "$ns" --wait
+kubectl -n side get peerauthentication default
+echo "Istio CRDs: STRICT refuses the plain client ($(head -1 <<<"$plain")), POST gets 403, CRDs outlive the release: ok"
