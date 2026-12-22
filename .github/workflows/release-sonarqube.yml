@@ -67,6 +67,36 @@ jobs:
           grep -q '"key":"gate"' <<<"$(curl -fsS -u "admin:$pw" "$B/api/projects/search?projects=gate")"
           echo "install gate OK: $want, admin password replaced, health GREEN, project stored"
 
+      # From the published 26.11 chart: SonarQube waits for an admin to start the database migration,
+      # and that is only possible while the pod is ready behind its Service.
+      - name: Upgrade gate (26.11 to the current version, a project kept)
+        run: |
+          set -o pipefail
+          helm uninstall rtest --wait
+          V=(-f "${CHART_DIR}/ci/default-values.yaml")
+          B=http://127.0.0.1:9000
+          open() { kubectl port-forward svc/up-sonarqube 9000:9000 >/tmp/pf-up.log 2>&1 & pf=$!; sleep 5; }
+          status() { curl -fsS "$B/api/system/status" | jq -r .status; }
+          helm install up "${OCI_REPO}/sonarqube" --version 1.1.2026121000 "${V[@]}" --wait --timeout 25m
+          open
+          old="$(curl -fsS "$B/api/server/version")"; echo "old: $old"
+          case "$old" in 26.11.*) ;; *) echo "expected 26.11, the gate would prove nothing"; exit 1 ;; esac
+          pw="$(kubectl get secret up-sonarqube-admin -o jsonpath='{.data.password}' | base64 -d)"
+          curl -fsS -o /dev/null -u "admin:$pw" -X POST "$B/api/projects/create" --data-urlencode project=kept --data-urlencode name=kept
+          kill $pf
+          helm upgrade up "${CHART_DIR}" "${V[@]}" --wait --timeout 25m
+          kubectl rollout status deployment/up-sonarqube --timeout=600s
+          open; trap 'kill $pf' EXIT
+          s="$(status)"; echo "after the upgrade: $s"
+          test "$s" = DB_MIGRATION_NEEDED
+          curl -fsS -X POST "$B/api/system/migrate_db"; echo
+          for i in $(seq 1 90); do s="$(status || true)"; [ "$s" = UP ] && break; sleep 5; done
+          test "$s" = UP
+          want="$(helm show chart "${CHART_DIR}" | awk '/^appVersion:/ {gsub(/"/,"",$2); print $2}')"
+          test "$(curl -fsS "$B/api/server/version")" = "$want"
+          grep -q '"key":"kept"' <<<"$(curl -fsS -u "admin:$pw" "$B/api/projects/search?projects=kept")"
+          echo "upgrade gate OK: $old -> $want, migrated through the Service, project kept"
+
       - name: Why the install gate failed
         if: failure()
         run: |

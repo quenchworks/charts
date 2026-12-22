@@ -18,6 +18,18 @@ User `admin`. SonarQube starts with admin/admin; a post-install Job replaces it 
 kubectl get secret sonarqube-admin -o jsonpath='{.data.password}' | base64 -d
 ```
 
+## Upgrading
+
+A new SonarQube version does not change its database by itself. After `helm upgrade` the pod runs and waits:
+
+1. Back up the database before the upgrade. The migration cannot be undone.
+2. Upgrade the chart.
+3. Open `/setup` and start the migration, or run `curl -X POST http://127.0.0.1:9000/api/system/migrate_db`
+   through a port-forward. `GET /api/system/status` answers `UP` when it is done.
+
+Until then SonarQube serves only the setup page. In charts 1.0 to 1.3.2026122200 the pod did not become ready while
+it waited and was restarted after 10 minutes, so `/setup` was not reachable through the Service.
+
 ## Scanners need their own Java
 
 SonarQube normally hands scanners a JRE to download. This image does not carry those JRE archives (the CVE scan

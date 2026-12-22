@@ -59,7 +59,9 @@ spec:
                   "$1" "$2" "$H" "$auth" "${#body}" "$body" >&3
                 cat <&3; exec 3<&-
               }
-              until req GET /api/system/status 2>/dev/null | grep -q '"status":"UP"'; do sleep 5; done
+              until s="$(req GET /api/system/status 2>/dev/null)" && grep -Eq '"status":"(UP|DB_MIGRATION_NEEDED|DB_MIGRATION_RUNNING)"' <<<"$s"; do sleep 5; done
+              # after an upgrade the database waits for the admin at /setup, and the password is set already
+              if ! grep -q '"status":"UP"' <<<"$s"; then echo "database migration pending: open /setup"; exit 0; fi
               if req GET /api/authentication/validate "admin:$PW" | grep -q '"valid":true'; then
                 echo "admin password already set"; exit 0
               fi

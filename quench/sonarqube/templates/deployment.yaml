@@ -75,16 +75,17 @@ spec:
             - name: http
               containerPort: 9000
           # the image has no wget or curl (Wolfi's busybox lacks wget); bash's /dev/tcp speaks HTTP.
-          # status answers 200 in every state (STARTING, DB_MIGRATION_NEEDED, UP), so read the body;
+          # status answers 200 in every state (STARTING, DB_MIGRATION_NEEDED, UP), so read the body.
+          # A pending migration counts as ready: it is started at /setup, through the Service;
           # the first start creates the schema and the Elasticsearch indexes
           startupProbe:
             exec:
-              command: ["/bin/bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/9000 && printf 'GET /api/system/status HTTP/1.0\\r\\n\\r\\n' >&3 && grep -q '\"status\":\"UP\"' <&3"]
+              command: ["/bin/bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/9000 && printf 'GET /api/system/status HTTP/1.0\\r\\n\\r\\n' >&3 && grep -Eq '\"status\":\"(UP|DB_MIGRATION_NEEDED|DB_MIGRATION_RUNNING)\"' <&3"]
             periodSeconds: 10
             failureThreshold: 60
           readinessProbe:
             exec:
-              command: ["/bin/bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/9000 && printf 'GET /api/system/status HTTP/1.0\\r\\n\\r\\n' >&3 && grep -q '\"status\":\"UP\"' <&3"]
+              command: ["/bin/bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/9000 && printf 'GET /api/system/status HTTP/1.0\\r\\n\\r\\n' >&3 && grep -Eq '\"status\":\"(UP|DB_MIGRATION_NEEDED|DB_MIGRATION_RUNNING)\"' <&3"]
             periodSeconds: 15
             timeoutSeconds: 5
           livenessProbe:
