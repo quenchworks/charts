@@ -87,6 +87,24 @@ jobs:
           kubectl exec deployment/mtest-mastodon-web -c web -- ruby launch.rb rails runner 'exit(Account.find_local("gateadmin") ? 0 : 1)'
           echo "install gate OK: web, sidekiq and streaming up; secrets kept across upgrade; data kept across restart"
 
+      # A server set up by the last published chart must keep its accounts and posts.
+      - name: Upgrade gate (published chart to this one, with a post)
+        run: |
+          set -euo pipefail
+          helm uninstall mtest --wait
+          kubectl delete pvc --all --wait=true --timeout=3m
+          run() { kubectl exec deployment/up-mastodon-web -c web -- ruby launch.rb "$@"; }
+          helm install up oci://ghcr.io/quenchworks/charts/mastodon -f "${CHART_DIR}/ci/default-values.yaml" --wait --timeout 15m
+          run tootctl accounts create upgradeuser --email quench-gate@gmail.com --confirmed --role Owner >/dev/null
+          run rails runner 'PostStatusService.new.call(Account.find_local("upgradeuser"), text: "written before the upgrade")'
+          helm upgrade up "${CHART_DIR}" -f "${CHART_DIR}/ci/default-values.yaml" --wait --timeout 20m
+          want="$(sed -n 's/^appVersion: *"\{0,1\}\([^"]*\)"\{0,1\}$/\1/p' "${CHART_DIR}/Chart.yaml")"
+          run rails runner "abort(Mastodon::Version.to_s) unless Mastodon::Version.to_s == '${want}'"
+          run rails runner 'abort("migrations pending") if ActiveRecord::Base.connection_pool.migration_context.needs_migration?'
+          run rails runner 'abort("the post is gone") unless Account.find_local("upgradeuser").statuses.first&.text == "written before the upgrade"'
+          run rails runner 'PostStatusService.new.call(Account.find_local("upgradeuser"), text: "written after the upgrade")'
+          echo "mastodon: the account and its post survived, no migration is pending, and a new post works"
+
       - name: Why the install gate failed
         if: failure()
         run: |

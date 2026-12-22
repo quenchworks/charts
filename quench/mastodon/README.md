@@ -26,6 +26,19 @@ kubectl exec deploy/mastodon-web -c web -- ruby launch.rb tootctl accounts creat
 
 The email domain must be able to receive mail: Mastodon checks its MX record.
 
+## Upgrading to Mastodon 5 (chart 1.8)
+
+Back up the database first, and upgrade from Mastodon 4.7.
+
+- **The migrations run by themselves** before the new web pod starts. They run in one step, so the
+  old pods may return errors until they are replaced. Plan a short window on a busy server.
+- **An external Redis or Valkey must match Redis 7.2 or newer**, and an external PostgreSQL must be
+  14 or newer. The bundled ones are.
+- **Failed logins now return HTTP 422**, not 200. Check scripts that log in.
+- **The web interface has a new design**, so custom CSS may need work.
+
+Read the [release notes](https://github.com/mastodon/mastodon/releases/tag/v5.0.0) for the rest.
+
 ## Values
 
 | Key | Default | Meaning |
