@@ -190,6 +190,10 @@ for i in $(seq 1 15); do
 done
 grep -qi nginx <<<"$tls" || { echo "HTTPS said: $tls"; cat "$tmp/pf.log"; exit 1; }
 # the hop from the gateway to the pod is mesh mTLS under the gateway's own identity
+# ztunnel logs a connection when it closes and Envoy keeps its own open, so stop the gateway first
+kill $pf 2>/dev/null || true
+kubectl -n edge delete gateway edge --wait
+kubectl -n edge wait --for=delete pod -l gateway.networking.k8s.io/gateway-name=edge --timeout=120s
 gid="spiffe://cluster.local/ns/edge/sa/edge-istio"
 line=""
 for i in $(seq 1 20); do
