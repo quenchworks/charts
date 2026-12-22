@@ -10,7 +10,7 @@ cosign-signed.
 | istiod (control plane, CA) | Deployment and Service `istiod` |
 | Istio CNI node agent | DaemonSet `istio-cni-node` |
 | ztunnel (L4 proxy) | DaemonSet `ztunnel` |
-| istio-proxyv2 (L7 waypoint, only where you ask for one) | a Deployment per Gateway of class `istio-waypoint` |
+| istio-proxyv2 (waypoint or gateway, only where you ask for one) | a Deployment per Gateway of class `istio-waypoint` or `istio` |
 
 All four run the same Istio version, the chart's `appVersion`.
 
@@ -53,18 +53,38 @@ kubectl label namespace <ns> istio.io/use-waypoint=waypoint
 
 HTTPRoutes whose `parentRefs` name a Service in that namespace now apply. Waypoints need RBAC that lets
 istiod create Deployments, Services and ServiceAccounts in any namespace; set
-`istiod.waypoint.enabled=false` if you only use L4.
+`istiod.waypoint.enabled=false` and `istiod.gateway.enabled=false` if you only use L4.
+
+## Gateways (ingress and egress)
+
+With the Gateway API CRDs installed, a Gateway of class `istio` gets its own Envoy and a LoadBalancer
+Service named `<gateway>-istio`. Attach HTTPRoutes to it; traffic to meshed pods continues as mutual TLS.
+
+```yaml
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata:
+  name: edge
+  namespace: edge
+spec:
+  gatewayClassName: istio
+  listeners:
+    - {name: http, port: 80, protocol: HTTP, allowedRoutes: {namespaces: {from: All}}}
+```
+
+No load balancer in the cluster? Annotate the Gateway with `networking.istio.io/service-type: ClusterIP`.
 
 ## Not included
 
-Sidecar injection, ingress and egress gateways, and Istio's CRDs (PeerAuthentication,
+Sidecar injection and Istio's CRDs (PeerAuthentication,
 AuthorizationPolicy, ...). Values for each component go under `istiod`, `istio-cni` and `ztunnel`.
 
 ## Release gate
 
 The gate installs this stack into kind and meshes a namespace. It passes only when ztunnel logs a
 client's request over HBONE with SPIFFE identities on both ends, and a waypoint then routes a GET,
-refuses a POST and is reported as bound to the Service.
+refuses a POST and is reported as bound to the Service. A client outside the mesh then reaches the pod
+through a gateway over HTTP and HTTPS, and a host with no route gets a 404.
 
 The chart depends on the `quench-common`, `istiod`, `istio-cni` and `ztunnel` charts from
 `oci://ghcr.io/quenchworks/charts`.
