@@ -88,6 +88,34 @@ jobs:
             --data-urlencode "password=$ADMINPW" --data-urlencode "_xsrf=$x" "$B/hub/login")"
           [ "$code" = 302 ] || { echo "admin login over HTTPS answered $code"; exit 1; }
 
+      # From the published 6.1 chart with its database on a volume: the hub migrates it at startup.
+      - name: Upgrade gate (6.1 to the current version, a user kept)
+        run: |
+          set -o pipefail
+          helm uninstall rtest --wait
+          V=(-f "${CHART_DIR}/ci/default-values.yaml" --set hub.persistence.enabled=true)
+          B=http://127.0.0.1:8000
+          open() { kubectl port-forward svc/up-jupyterhub-proxy-public 8000:80 >/tmp/pf-up.log 2>&1 & pf=$!; sleep 8; }
+          version() { curl -fsS "$B/hub/api/" | jq -r .version; }
+          helm install up "${OCI_REPO}/jupyterhub" --version 1.0.2026121300 "${V[@]}" --wait --timeout 8m
+          open
+          old="$(version)"; echo "old: $old"
+          case "$old" in 6.1.*) ;; *) echo "expected 6.1, the gate would prove nothing"; exit 1 ;; esac
+          jar="$(mktemp)"; curl -fsS -c "$jar" "$B/hub/login" >/dev/null
+          x="$(awk '$6 == "_xsrf" { print $7 }' "$jar")"
+          code="$(curl -s -o /dev/null -w '%{http_code}' -b "$jar" -c "$jar" --data-urlencode username=kept --data-urlencode password=quench-ci-password --data-urlencode "_xsrf=$x" "$B/hub/login")"
+          test "$code" = 302
+          kill $pf
+          helm upgrade up "${CHART_DIR}" "${V[@]}" --wait --timeout 10m
+          kubectl rollout status deployment/up-jupyterhub-hub --timeout=300s
+          kubectl rollout status deployment/up-jupyterhub-proxy --timeout=300s
+          open; trap 'kill $pf' EXIT
+          want="$(helm show chart "${CHART_DIR}" | awk '/^appVersion:/ {gsub(/"/,"",$2); print $2}')"
+          new="$(version)"; echo "new: $new"; test "$new" = "$want"
+          tok="$(kubectl get secret up-jupyterhub-secrets -o jsonpath='{.data.api-token}' | base64 -d)"
+          curl -fsS -H "Authorization: token $tok" "$B/hub/api/users" | jq -e 'any(.[]; .name == "kept")'
+          echo "upgrade gate OK: $old -> $new, database migrated, user kept"
+
       # A failed install gate otherwise reports only "Progress deadline exceeded",
       # which says a pod never became ready and nothing about why: helm --wait
       # aborts before the smoke checks, so no logs are kept. Per container, not

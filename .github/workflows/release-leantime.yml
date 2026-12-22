@@ -73,6 +73,32 @@ jobs:
           fwd kept
           echo "leantime: schema installed and admin created at install, wrong password refused, admin signs in, kept across a pod restart (PostgreSQL) and an upgrade (secrets): ok"
 
+      # From the published 3.15 chart: its volume and database are what a new install cannot show.
+      - name: Upgrade gate (3.15 to the current version, the admin kept)
+        run: |
+          set -o pipefail
+          helm uninstall rtest --wait
+          ver() { kubectl exec deployment/up-leantime -c leantime -- sed -n "s/.*appVersion = '\([^']*\)'.*/\1/p" /var/www/leantime/app/Core/Configuration/AppSettings.php; }
+          helm install up "${OCI_REPO}/leantime" --version 1.0.2026121300 -f "${CHART_DIR}/ci/default-values.yaml" --wait --timeout 15m
+          old="$(ver)"; echo "old: $old"
+          case "$old" in 3.15.*) ;; *) echo "expected 3.15, the gate would prove nothing"; exit 1 ;; esac
+          PW=$(kubectl get secret up-leantime -o jsonpath='{.data.admin-password}' | base64 -d)
+          B=http://127.0.0.1:8080
+          signin() {
+            kubectl port-forward svc/up-leantime 8080:8080 >/tmp/pf-up.log 2>&1 & local pf=$! j tok r; sleep 5; j=$(mktemp)
+            tok=$(curl -s -c "$j" "$B/auth/login" | sed -n 's/.*name="_token" value="\([^"]*\)".*/\1/p' | head -1)
+            r=$(curl -s -o /dev/null -w '%{redirect_url}' -b "$j" -H "Origin: $B" --data-urlencode "_token=$tok" --data-urlencode username=admin@quench.test \
+              --data-urlencode "password=$PW" --data-urlencode redirectUrl= "$B/auth/login"); kill $pf
+            echo "signed in, sent to: $r"; case "$r" in ""|*auth/login*) return 1 ;; esac
+          }
+          signin
+          helm upgrade up "${CHART_DIR}" -f "${CHART_DIR}/ci/default-values.yaml" --wait --timeout 15m
+          kubectl rollout status deployment/up-leantime --timeout=600s
+          want="$(helm show chart "${CHART_DIR}" | awk '/^appVersion:/ {gsub(/"/,"",$2); print $2}')"
+          new="$(ver)"; echo "new: $new"; test "$new" = "$want"
+          signin
+          echo "upgrade gate OK: $old -> $new, the admin still signs in"
+
       - name: Why the install gate failed
         if: failure()
         run: |
