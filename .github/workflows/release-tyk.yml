@@ -66,6 +66,12 @@ jobs:
           pf=$!; trap 'kill $pf' EXIT; sleep 5
           # /hello returns 200 with a JSON status document once the gateway is up
           curl -fsS http://127.0.0.1:8080/hello | >/dev/null grep '"status"'
+          # the core job: an API defined over the control API is proxied, here to the gateway's own /hello
+          H=(-H 'x-tyk-authorization: quench-ci-tyk-secret' -H 'Content-Type: application/json')
+          curl -fsS "${H[@]}" http://127.0.0.1:8080/tyk/apis -d '{"name":"gate","api_id":"gate","org_id":"default","active":true,"use_keyless":true,"version_data":{"not_versioned":true,"versions":{"Default":{"name":"Default"}}},"proxy":{"listen_path":"/gate/","target_url":"http://127.0.0.1:8080/","strip_listen_path":true}}'
+          curl -fsS "${H[@]}" 'http://127.0.0.1:8080/tyk/reload?block=true'
+          for _ in $(seq 1 20); do curl -fsS -o /tmp/gate.json http://127.0.0.1:8080/gate/hello && break; sleep 2; done
+          grep -q '"status"' /tmp/gate.json
           # native TLS: the gateway turns HTTPS-only (probes follow); /hello over it verifies the
           # chart CA and the Service name
           kill $pf; trap - EXIT

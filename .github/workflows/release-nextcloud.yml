@@ -96,6 +96,31 @@ jobs:
           grep -q '"installed":true' /tmp/status-tls.json || { echo "not installed over HTTPS"; exit 1; }
           test "$(curl -s -m 10 -o /dev/null -w '%{http_code}' http://127.0.0.1:8443/status.php || true)" != 200
 
+      # Real data written by the last published chart must survive a helm upgrade to this one.
+      - name: Upgrade gate (published chart to this one, with data)
+        run: |
+          set -euo pipefail
+          helm uninstall rtest -n cloud --wait
+          kubectl delete pvc --all -n cloud --wait=false
+          helm install up oci://ghcr.io/quenchworks/charts/nextcloud -n cloud -f "${CHART_DIR}/ci/default-values.yaml" --wait --timeout 10m
+          kubectl port-forward -n cloud svc/up-nextcloud 18080:8080 >/tmp/pf-up.log 2>&1 &
+          pf=$!; trap 'kill $pf 2>/dev/null || true' EXIT; sleep 5
+          B=http://127.0.0.1:18080
+          DAV=$B/remote.php/dav/files/admin; U=admin:ci-test-admin-password
+          echo kept > /tmp/kept.txt
+          curl -fsS -u "$U" -T /tmp/kept.txt "$DAV/kept.txt"
+          kill $pf
+          helm upgrade up "${CHART_DIR}" -n cloud -f "${CHART_DIR}/ci/default-values.yaml" --wait --timeout 12m
+          kubectl port-forward -n cloud svc/up-nextcloud 18080:8080 >/tmp/pf-up.log 2>&1 &
+          pf=$!; sleep 5
+          curl -fsS "$B/status.php" | tee /tmp/up.json; echo
+          want="$(sed -n 's/^appVersion: "\{0,1\}\([^"]*\).*/\1/p' "${CHART_DIR}/Chart.yaml")"
+          grep -qF "\"versionstring\":\"$want" /tmp/up.json
+          grep -q '"needsDbUpgrade":false' /tmp/up.json
+          test "$(curl -fsS -u "$U" "$DAV/kept.txt")" = kept
+          curl -fsS -u "$U" -T /tmp/kept.txt "$DAV/new.txt"
+          echo "nextcloud: a file uploaded before the upgrade is still there, uploads work after it"
+
       # A failed install gate otherwise reports only "Progress deadline exceeded",
       # which says a pod never became ready and nothing about why: helm --wait
       # aborts before the smoke checks, so no logs are kept. Per container, not

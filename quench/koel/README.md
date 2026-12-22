@@ -29,6 +29,11 @@ upload through the web player).
 
 No transcoding: ffmpeg is not in the image, so play formats the browser supports.
 
+## Upgrading to Koel 10 (chart 1.1)
+
+Back up the volume first. Koel 10 creates covers with GD instead of Imagick; the image ships
+GD, so there is nothing to change. Listening statistics start from the day you upgrade.
+
 ## Verify the image
 
 ```bash

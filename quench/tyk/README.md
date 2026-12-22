@@ -90,6 +90,22 @@ externalRedis:
   existingSecretPasswordKey: redis-password
 ```
 
+## Upgrading from Tyk 5.14 (chart 1.4 or older)
+
+Check these before you upgrade. They come from Tyk 5.15 to 5.17:
+
+- **Tyk OAS APIs match paths strictly.** An allow list or "ignore authentication" entry for
+  `/users` no longer covers `/users/123`: use `/users/*`. Paths that repeat the API's listen
+  path must drop it. `TYK_GW_ALLOWUNSAFELISTENPATHMATCHING=true` brings the old, less safe
+  matching back while you fix your definitions. Classic APIs are not affected.
+- **URL rewrites are sent exactly as written.** The listen path is no longer stripped from a
+  rewrite target.
+- **Body transform templates in file mode** must be inside the gateway's `template_path`.
+- **Authorization headers are hidden** in detailed analytics logs.
+- **Custom Go plugins must be rebuilt**, because Tyk now builds with a newer Go.
+- **Tyk refuses to start with a default or empty `secret`.** The chart generates a random one,
+  so this only matters if you set `gateway.secret` to a value from Tyk's sample files.
+
 ## Verify the image
 
 ```bash

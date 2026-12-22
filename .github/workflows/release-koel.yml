@@ -73,6 +73,28 @@ jobs:
           CURL="--cacert /tmp/ko-ca.crt --resolve rtest-koel:8080:127.0.0.1" fwd tlsgate
           echo "koel: admin API login, wrong password refused, token opens /api/me, kept across a pod restart, native TLS: ok"
 
+      # Real data written by the last published chart must survive a helm upgrade to this one.
+      - name: Upgrade gate (published chart to this one, with data)
+        run: |
+          set -euo pipefail
+          helm uninstall rtest --wait
+          kubectl delete pvc --all --wait=false
+          helm install up oci://ghcr.io/quenchworks/charts/koel -f "${CHART_DIR}/ci/default-values.yaml" --wait --timeout 10m
+          kubectl port-forward svc/up-koel 18080:8080 >/tmp/pf-up.log 2>&1 &
+          pf=$!; trap 'kill $pf 2>/dev/null || true' EXIT; sleep 5
+          B=http://127.0.0.1:18080
+          J=(-H 'Content-Type: application/json' -H 'Accept: application/json')
+          tok() { curl -fsS "${J[@]}" -d '{"email":"gate@quench-works.com","password":"quench-ci-koel-admin"}' "$B/api/me" | jq -r .token; }
+          T=$(tok)
+          curl -fsS "${J[@]}" -H "Authorization: Bearer $T" -d '{"name":"Kept list","songs":[],"rules":null}' "$B/api/playlists" >/dev/null
+          kill $pf
+          helm upgrade up "${CHART_DIR}" -f "${CHART_DIR}/ci/default-values.yaml" --wait --timeout 12m
+          kubectl port-forward svc/up-koel 18080:8080 >/tmp/pf-up.log 2>&1 &
+          pf=$!; sleep 5
+          T=$(tok)
+          curl -fsS "${J[@]}" -H "Authorization: Bearer $T" "$B/api/data" | jq -e '[.playlists[].name] | index("Kept list") != null'
+          echo "koel: the playlist made before the upgrade is still there"
+
       - name: Why the install gate failed
         if: failure()
         run: |
