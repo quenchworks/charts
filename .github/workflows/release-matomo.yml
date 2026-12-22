@@ -83,6 +83,55 @@ jobs:
 
           helm uninstall rtest --wait
 
+      # Matomo 5.12, set up through its web installer, then this chart: the config volume and the
+      # database are what a new install cannot show. The old chart mounted a claim that it never
+      # created, so it gets one here.
+      - name: Upgrade gate (5.12 to the current version, a site and its visits kept)
+        run: |
+          set -o pipefail
+          helm install db "${OCI_REPO}/mariadb" --set auth.database=matomo --set auth.username=matomo --set auth.password=gate-db --wait --timeout 8m
+          kubectl apply -f - <<'YAML'
+          apiVersion: v1
+          kind: PersistentVolumeClaim
+          metadata: { name: kept }
+          spec: { accessModes: [ReadWriteOnce], resources: { requests: { storage: 1Gi } } }
+          YAML
+          V=(-f "${CHART_DIR}/ci/default-values.yaml" --set persistence.enabled=true --set persistence.existingClaim=kept)
+          H=http://127.0.0.1:8081; J=/tmp/mj; UA='Mozilla/5.0 (X11; Linux x86_64) Firefox/140.0'
+          open() { kubectl port-forward svc/up-matomo 8081:8080 >/tmp/pf-up.log 2>&1 & pf=$!; sleep 5; }
+          sql() { kubectl exec db-mariadb-0 -- mariadb -h 127.0.0.1 -umatomo -pgate-db matomo -N -B -e "$1"; }
+          ver() { sql "select option_value from matomo_option where option_name='version_core'"; }
+          visit() { curl -fsS -o /dev/null -A "$UA" "$H/matomo.php?idsite=1&rec=1&new_visit=1&action_name=$1&url=http%3A%2F%2Fkept.test%2F$1"; }
+          # step <action> <expected status> [curl args]: one page of the installer
+          step() { local a=$1 w=$2 c; shift 2; c="$(curl -s -c $J -b $J -o /tmp/step.html -w '%{http_code}' "$H/index.php?action=$a" "$@")"
+            echo "installer $a: $c"; [ "$c" = "$w" ] || { grep -oiE 'alert[^>]*>[^<]{3,200}' /tmp/step.html | head -3; return 1; }; }
+          helm install up "${OCI_REPO}/matomo" --version 0.0.20 "${V[@]}" --wait --timeout 8m
+          open
+          step welcome 200; step systemCheck 200
+          step databaseSetup 302 -d type=InnoDB -d host=db-mariadb -d username=matomo -d password=gate-db -d dbname=matomo -d tables_prefix=matomo_ --data-urlencode 'adapter=PDO\MYSQL' -d schema=Mariadb -d submit=Next
+          step tablesCreation 200
+          step setupSuperUser 302 -d login=gate -d password=Gate-Matomo-2026 -d password_bis=Gate-Matomo-2026 --data-urlencode email=gate@quench.test -d submit=Next
+          step firstWebsiteSetup 302 -d siteName=kept --data-urlencode url=http://kept.test -d timezone=UTC -d ecommerce=0 -d submit=Next
+          step finished 302 -d anonymise_ip=1 -d submit=Continue
+          visit before
+          old="$(ver)"; echo "old: $old, visits $(sql 'select count(*) from matomo_log_visit')"
+          case "$old" in 5.12.*) ;; *) echo "expected 5.12, the gate would prove nothing"; exit 1 ;; esac
+          test "$(sql 'select count(*) from matomo_log_visit')" = 1
+          kill $pf
+          helm upgrade up "${CHART_DIR}" "${V[@]}" --wait --timeout 8m
+          kubectl rollout status deployment/up-matomo --timeout=300s
+          # the step that the README asks for
+          kubectl exec deploy/up-matomo -c matomo -- php console core:update --yes | tail -3
+          open; trap 'kill $pf 2>/dev/null || true' EXIT
+          visit after
+          want="$(awk -F'"' '/^appVersion:/{print $2}' "${CHART_DIR}/Chart.yaml")"
+          new="$(ver)"; echo "new: $new, visits $(sql 'select count(*) from matomo_log_visit')"
+          test "$new" = "$want"
+          test "$(sql 'select name from matomo_site')" = kept
+          test "$(sql 'select count(*) from matomo_log_visit')" = 2
+          curl -fsSL "$H/" -o /tmp/login.html; grep -q 'login_form_nonce' /tmp/login.html
+          echo "upgrade gate OK: $old -> $new, site and visits kept, still tracking, sign-in page served"
+
       # A failed install gate otherwise reports only "Progress deadline exceeded",
       # which says a pod never became ready and nothing about why: helm --wait
       # aborts before the smoke checks, so no logs are kept. Per container, not
