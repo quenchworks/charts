@@ -55,6 +55,27 @@ git clone http://127.0.0.1:3000/gitea_admin/<repo>.git
 git clone ssh://git@<host>:2222/gitea_admin/<repo>.git
 ```
 
+## Upgrading to Gitea 28 (chart 1.3)
+
+Back up the database and the `/data` volume first: the database is migrated on start and
+Gitea does not support going back. Two defaults changed:
+
+- **Old Actions runs are deleted.** Runs older than 400 days are removed with their logs and
+  artifacts. Set `RUN_RETENTION_DAYS` to `0` to keep them all.
+- **Private addresses are blocked for webhooks, OAuth and mirrors.** This includes services in
+  your own cluster. Allow them with `ALLOWED_HOST_LIST`: `security` covers webhooks and
+  OAuth, `migrations` covers migrations and mirrors.
+
+```yaml
+config:
+  actions: { RUN_RETENTION_DAYS: "0" }
+  security: { ALLOWED_HOST_LIST: "private" }
+  migrations: { ALLOWED_HOST_LIST: "private" }
+```
+
+`config` takes any [app.ini](https://docs.gitea.com/administration/config-cheat-sheet) section.
+It is stored in a ConfigMap, so never put a secret in it.
+
 ## Database
 
 ### Bundled (default)
