@@ -51,14 +51,13 @@ func Run(args []string) int {
 		}
 		n++
 		if runDrift {
-			ann := map[string]string{}
+			// A chart may list its own image twice (openldap keeps 2.6 to export the old data).
+			ann := map[string][]string{}
 			for _, m := range annRe.FindAllStringSubmatch(ctext, -1) {
-				ann[m[1]] = m[2]
+				ann[m[1]] = append(ann[m[1]], m[2])
 			}
-			if a, ok := ann[slug]; ok {
-				if want := ownDigest(slug, vtext); want != "" && a != want {
-					drift = append(drift, [3]string{slug, a, want})
-				}
+			if want := ownDigest(slug, vtext); want != "" && len(ann[slug]) > 0 && !common.Contains(ann[slug], want) {
+				drift = append(drift, [3]string{slug, ann[slug][0], want})
 			}
 		}
 		if runStale {
