@@ -39,7 +39,8 @@ spec:
 EOF
 
 helm dependency build "$C" >/dev/null
-helm install "$REL" "$C" -n "$NS" -f "$C/ci/default-values.yaml" --wait --timeout 15m
+# SRC=<published chart> turns the TLS step below into a real version upgrade with a stored API
+helm install "$REL" "${SRC:-$C}" -n "$NS" -f "$C/ci/default-values.yaml" --wait --timeout 15m
 kubectl rollout status -n "$NS" deploy/echo --timeout=3m
 
 for d in gateway api console; do

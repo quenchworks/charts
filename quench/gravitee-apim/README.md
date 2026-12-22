@@ -54,6 +54,22 @@ APIs you deploy are served by the gateway Service on port 8082.
 The management API reads a gravitee.yml from this chart (ConfigMap), not the image's stock
 file, which defines four demo users with published passwords. Only `admin` exists.
 
+## Upgrading to API Management 4.14 (chart 1.2)
+
+Back up MongoDB first. The management API changes the data on its first start, and an older
+version cannot read it afterwards. The upgrade goes from 4.12 straight to 4.14. Check these
+before you upgrade:
+
+- **Elasticsearch over HTTPS:** the certificate is now checked. For a self-signed cluster, set
+  `ssl.truststore` in your configuration, or analytics stop.
+- **Path mappings** of v4 APIs may only hold letters, digits and `: / . _ -`. An API with
+  another one, such as `/users/*`, cannot be saved until you fix it.
+- **Kafka clients** older than 2.1 are refused by the Kafka gateway.
+- **Data logging masking** rules with a `path` now mask each event of a stream.
+
+The full list is in
+[Gravitee's breaking changes](https://documentation.gravitee.io/apim/release-information/breaking-changes-and-deprecations).
+
 ## Not included
 
 - Elasticsearch: analytics and request logs are off (`repositories.analytics.type: none`)
