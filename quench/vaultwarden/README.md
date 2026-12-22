@@ -47,6 +47,9 @@ Secret `<fullname>-tls`).
 Update the Bitwarden clients first: accounts created on 1.38 use the new V2 encryption, which
 clients older than 2026.10.1 cannot read. Clients from 2026.12.0 on need 1.38.
 
+Logins without a `Bitwarden-Client-Version` header are refused. The official clients send it; add
+it to any script that calls `/identity/connect/token` directly.
+
 `ENFORCE_SINGLE_ORG_WITH_RESET_PW_POLICY` now defaults to `true`, as in Bitwarden. To keep the old
 behaviour, set it to `"false"` in `extraEnvVars`.
 

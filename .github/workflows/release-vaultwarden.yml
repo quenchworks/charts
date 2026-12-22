@@ -51,7 +51,7 @@ jobs:
             for i in $(seq 1 30); do grep -q 'Forwarding from 127.0.0.1:18443' /tmp/pf.log && break; sleep 1; done; }
           fwd; trap 'kill $pf 2>/dev/null || true' EXIT
           H=https://rtest-vaultwarden:18443
-          C=(-sS -m 30 --cacert /tmp/ca.crt --resolve rtest-vaultwarden:18443:127.0.0.1 -H 'Accept: application/json')
+          C=(-sS -m 30 --cacert /tmp/ca.crt --resolve rtest-vaultwarden:18443:127.0.0.1 -H 'Accept: application/json' -H 'Bitwarden-Client-Version: 2026.12.0')
           EMAIL=gate@quench.test
           # what a Bitwarden client sends: PBKDF2(PBKDF2(password, email, 600000), password, 1)
           # Bitwarden's master password hash: PBKDF2-SHA256(PBKDF2-SHA256(password, email, 600000), password, 1)
@@ -74,7 +74,8 @@ jobs:
           curl -f "${C[@]}" -H 'Content-Type: application/json' "$H/identity/accounts/register/finish" -d "{\"email\":\"$EMAIL\",\"name\":\"Gate\",\"masterPasswordHash\":\"$(mhash gate-master-pass-2026)\",\"key\":\"$ENC\",\"kdf\":0,\"kdfIterations\":600000,\"keys\":{\"publicKey\":\"Z2F0ZQ==\",\"encryptedPrivateKey\":\"$ENC\"},\"emailVerificationToken\":\"$vt\"}" >/dev/null
 
           # 3. A wrong password is refused; the right one logs in and stores a cipher.
-          code="$(token wrong-pass | tail -1)"; echo "wrong password: $code"; test "$code" = 400
+          out="$(token wrong-pass)"; code="$(tail -1 <<<"$out")"; echo "wrong password: $code"; test "$code" = 400
+          grep -qi 'username or password is incorrect' <<<"$out" || { echo "refused for another reason: $out"; exit 1; }
           tok="$(token gate-master-pass-2026 | head -1 | jq -er '.access_token')"
           sub="$(cut -d. -f2 <<<"$tok" | tr '_-' '/+' | awk '{l=length($0)%4; if(l) $0=$0 substr("===",1,4-l); print}' | base64 -d | jq -er .sub)"
           curl -f "${C[@]}" -H "Authorization: Bearer $tok" -H 'Content-Type: application/json' "$H/api/ciphers" \
