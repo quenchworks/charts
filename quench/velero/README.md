@@ -69,7 +69,7 @@ attached as attestations, not as a separate SBOM artifact.
 | `nameOverride` | `""` | Override the chart name in resource names. |
 | `replicaCount` | `1` | The server is a singleton controller with no leader election. Keep at 1. |
 | `extraArgs` | `[]` | Extra flags appended to `velero server` (e.g. `--log-level=debug`). |
-| `uploaderType` | `kopia` | Data mover for filesystem/CSI backups. Velero 1.19 supports `kopia` only. |
+| `uploaderType` | `kopia` | Data mover for filesystem/CSI backups. `kopia` or `velero-block`, the block data mover new in 1.19. |
 | `features` | `""` | Comma-separated Velero feature gates, passed as `--features` when set. |
 | `backupStorageLocation.create` | `false` | Create a BSL. When false the server boots idle. |
 | `backupStorageLocation.name` | `default` | BSL name; also the server's default target. |
