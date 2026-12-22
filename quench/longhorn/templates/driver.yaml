@@ -1,0 +1,68 @@
+{{- $d := .Values.csi -}}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: longhorn-driver-deployer
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "quench-common.labels" . | nindent 4 }}
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: longhorn-driver-deployer
+  template:
+    metadata:
+      labels:
+        {{- include "quench-common.selectorLabels" . | nindent 8 }}
+        {{- include "quench-common.podLabels" . | nindent 8 }}
+        app: longhorn-driver-deployer
+    spec:
+      serviceAccountName: longhorn-service-account
+      {{- include "longhorn.pod" (list . $d) | nindent 6 }}
+      initContainers:
+        - name: wait-longhorn-manager
+          image: {{ include "longhorn.ref" .Values.image | quote }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: ["sh", "-c", 'while [ "$(curl -m 1 -s -o /dev/null -w "%{http_code}" http://longhorn-backend:9500/v1)" != 200 ]; do echo waiting; sleep 2; done']
+          securityContext: &locked
+            allowPrivilegeEscalation: false
+            capabilities: { drop: [ALL] }
+      containers:
+        - name: longhorn-driver-deployer
+          image: {{ include "longhorn.ref" .Values.image | quote }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          securityContext: *locked
+          command:
+            - longhorn-manager
+            - -d
+            {{- if eq .Values.logFormat "json" }}
+            - -j
+            {{- end }}
+            - deploy-driver
+            - --manager-image
+            - {{ include "longhorn.ref" .Values.image | quote }}
+            - --manager-url
+            - http://longhorn-backend:9500/v1
+          env:
+            - name: POD_NAMESPACE
+              valueFrom: { fieldRef: { fieldPath: metadata.namespace } }
+            - name: NODE_NAME
+              valueFrom: { fieldRef: { fieldPath: spec.nodeName } }
+            - name: SERVICE_ACCOUNT
+              valueFrom: { fieldRef: { fieldPath: spec.serviceAccountName } }
+            {{- with $d.kubeletDir }}
+            - { name: KUBELET_ROOT_DIR, value: {{ . | quote }} }
+            {{- end }}
+            - { name: CSI_ATTACHER_IMAGE, value: {{ include "longhorn.ref" .Values.attacher | quote }} }
+            - { name: CSI_PROVISIONER_IMAGE, value: {{ include "longhorn.ref" .Values.provisioner | quote }} }
+            - { name: CSI_RESIZER_IMAGE, value: {{ include "longhorn.ref" .Values.resizer | quote }} }
+            - { name: CSI_SNAPSHOTTER_IMAGE, value: {{ include "longhorn.ref" .Values.snapshotter | quote }} }
+            - { name: CSI_NODE_DRIVER_REGISTRAR_IMAGE, value: {{ include "longhorn.ref" .Values.registrar | quote }} }
+            - { name: CSI_LIVENESS_PROBE_IMAGE, value: {{ include "longhorn.ref" .Values.livenessProbe | quote }} }
+            {{- range list "ATTACHER" "PROVISIONER" "RESIZER" "SNAPSHOTTER" }}
+            - { name: CSI_{{ . }}_REPLICA_COUNT, value: {{ $d.replicas | quote }} }
+            {{- end }}
+            {{- if $d.volumeGroupSnapshotEnabled }}
+            - { name: CSI_VOLUME_GROUP_SNAPSHOT_ENABLED, value: "true" }
+            {{- end }}

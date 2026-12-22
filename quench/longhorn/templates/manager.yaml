@@ -1,0 +1,154 @@
+{{- $m := .Values.manager -}}
+{{- $manager := include "longhorn.ref" .Values.image -}}
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: longhorn-manager
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "quench-common.labels" . | nindent 4 }}
+    app: longhorn-manager
+spec:
+  selector:
+    matchLabels:
+      app: longhorn-manager
+  # Longhorn's upgrade path stops every old manager before a new one starts.
+  updateStrategy:
+    rollingUpdate:
+      maxUnavailable: "100%"
+  template:
+    metadata:
+      {{- with .Values.podAnnotations }}
+      annotations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      labels:
+        {{- include "quench-common.selectorLabels" . | nindent 8 }}
+        {{- include "quench-common.podLabels" . | nindent 8 }}
+        app: longhorn-manager
+    spec:
+      serviceAccountName: longhorn-service-account
+      {{- include "longhorn.pod" (list . $m) | nindent 6 }}
+      containers:
+        - name: longhorn-manager
+          image: {{ $manager | quote }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          # Reads host devices and mounts volumes on the node.
+          securityContext:
+            privileged: true
+          command:
+            - longhorn-manager
+            - -d
+            {{- if eq .Values.logFormat "json" }}
+            - -j
+            {{- end }}
+            - daemon
+            - --engine-image
+            - {{ include "longhorn.ref" .Values.engine | quote }}
+            - --instance-manager-image
+            - {{ include "longhorn.ref" .Values.instanceManager | quote }}
+            - --share-manager-image
+            - {{ include "longhorn.ref" .Values.shareManager | quote }}
+            - --backing-image-manager-image
+            - {{ include "longhorn.ref" .Values.backingImageManager | quote }}
+            - --support-bundle-manager-image
+            - {{ include "longhorn.ref" .Values.supportBundleKit | quote }}
+            - --manager-image
+            - {{ $manager | quote }}
+            - --service-account
+            - longhorn-service-account
+            - --upgrade-version-check
+          ports:
+            - { name: manager, containerPort: 9500 }
+            - { name: admission-wh, containerPort: 9502 }
+            - { name: recov-backend, containerPort: 9503 }
+          readinessProbe:
+            httpGet: { path: /v1/healthz, port: 9502, scheme: HTTPS }
+          env:
+            - name: POD_NAME
+              valueFrom: { fieldRef: { fieldPath: metadata.name } }
+            - name: POD_NAMESPACE
+              valueFrom: { fieldRef: { fieldPath: metadata.namespace } }
+            - name: POD_IP
+              valueFrom: { fieldRef: { fieldPath: status.podIP } }
+            - name: NODE_NAME
+              valueFrom: { fieldRef: { fieldPath: spec.nodeName } }
+          volumeMounts:
+            - { name: boot, mountPath: /host/boot/, readOnly: true }
+            - { name: dev, mountPath: /host/dev/ }
+            - { name: proc, mountPath: /host/proc/, readOnly: true }
+            - { name: etc, mountPath: /host/etc/, readOnly: true }
+            - { name: longhorn, mountPath: /var/lib/longhorn/, mountPropagation: Bidirectional }
+            - { name: longhorn-grpc-tls, mountPath: /tls-files/ }
+          resources:
+            {{- toYaml $m.resources | nindent 12 }}
+        # Keeps the share manager image on every node, so an RWX volume fails over without a pull.
+        - name: pre-pull-share-manager-image
+          image: {{ include "longhorn.ref" .Values.shareManager | quote }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: ["sh", "-c", "echo share-manager image pulled && sleep infinity"]
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+      volumes:
+        - { name: boot, hostPath: { path: /boot/ } }
+        - { name: dev, hostPath: { path: /dev/ } }
+        - { name: proc, hostPath: { path: /proc/ } }
+        - { name: etc, hostPath: { path: /etc/ } }
+        - { name: longhorn, hostPath: { path: /var/lib/longhorn/ } }
+        - { name: longhorn-grpc-tls, secret: { secretName: longhorn-grpc-tls, optional: true } }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: longhorn-global-manager
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "quench-common.labels" . | nindent 4 }}
+    app: longhorn-global-manager
+spec:
+  replicas: {{ .Values.globalManager.replicas }}
+  selector:
+    matchLabels:
+      app: longhorn-global-manager
+  template:
+    metadata:
+      {{- with .Values.podAnnotations }}
+      annotations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      labels:
+        {{- include "quench-common.selectorLabels" . | nindent 8 }}
+        {{- include "quench-common.podLabels" . | nindent 8 }}
+        app: longhorn-global-manager
+    spec:
+      serviceAccountName: longhorn-service-account
+      {{- include "longhorn.pod" (list . .Values.globalManager) | nindent 6 }}
+      containers:
+        - name: longhorn-global-manager
+          image: {{ $manager | quote }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: { drop: [ALL] }
+          command:
+            - longhorn-manager
+            - -d
+            {{- if eq .Values.logFormat "json" }}
+            - -j
+            {{- end }}
+            - global
+          ports:
+            - { name: healthz, containerPort: 9505 }
+          readinessProbe:
+            httpGet: { path: /v1/healthz, port: healthz }
+          livenessProbe:
+            httpGet: { path: /v1/healthz, port: healthz }
+          env:
+            - name: POD_NAME
+              valueFrom: { fieldRef: { fieldPath: metadata.name } }
+            - name: POD_NAMESPACE
+              valueFrom: { fieldRef: { fieldPath: metadata.namespace } }
+          resources:
+            {{- toYaml .Values.globalManager.resources | nindent 12 }}

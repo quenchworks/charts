@@ -1,0 +1,48 @@
+{{- /* Longhorn's own upgrade and uninstall steps. pre-upgrade refuses an unsupported version jump;
+       uninstall refuses to run until the deleting-confirmation-flag setting is true. */ -}}
+{{- range list
+  (dict "name" "longhorn-pre-upgrade" "hook" "pre-upgrade" "policy" "hook-succeeded,before-hook-creation,hook-failed" "args" (list "pre-upgrade") "ns" "POD_NAMESPACE" "restart" "OnFailure" "host" true)
+  (dict "name" "longhorn-post-upgrade" "hook" "post-upgrade" "policy" "hook-succeeded,before-hook-creation" "args" (list "post-upgrade") "ns" "POD_NAMESPACE" "restart" "OnFailure")
+  (dict "name" "longhorn-uninstall" "hook" "pre-delete" "policy" "before-hook-creation,hook-succeeded" "args" (list "uninstall" "--force") "ns" "LONGHORN_NAMESPACE" "restart" "Never") }}
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ .name }}
+  namespace: {{ $.Release.Namespace }}
+  annotations:
+    helm.sh/hook: {{ .hook }}
+    helm.sh/hook-delete-policy: {{ .policy }}
+  labels:
+    {{- include "quench-common.labels" $ | nindent 4 }}
+spec:
+  activeDeadlineSeconds: 900
+  backoffLimit: 1
+  template:
+    metadata:
+      labels:
+        {{- include "quench-common.selectorLabels" $ | nindent 8 }}
+    spec:
+      serviceAccountName: longhorn-service-account
+      restartPolicy: {{ .restart }}
+      {{- include "longhorn.pod" (list $ $.Values.manager) | nindent 6 }}
+      containers:
+        - name: {{ .name }}
+          image: {{ include "longhorn.ref" $.Values.image | quote }}
+          imagePullPolicy: {{ $.Values.image.pullPolicy }}
+          command: {{ prepend .args "longhorn-manager" | toJson }}
+          env:
+            - name: {{ .ns }}
+              valueFrom: { fieldRef: { fieldPath: metadata.namespace } }
+          {{- if .host }}
+          securityContext: { privileged: true }
+          volumeMounts:
+            - { name: proc, mountPath: /host/proc/ }
+      volumes:
+        - { name: proc, hostPath: { path: /proc/ } }
+          {{- else }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: { drop: [ALL] }
+          {{- end }}
+{{- end }}

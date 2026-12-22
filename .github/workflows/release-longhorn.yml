@@ -1,0 +1,229 @@
+name: release-longhorn
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "quench/longhorn/**"
+      - ".github/workflows/release-longhorn.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write        # push the OCI chart to GHCR
+  id-token: write
+
+env:
+  CHART_DIR: quench/longhorn
+  OCI_REPO: oci://ghcr.io/quenchworks/charts
+  KUBECONFIG: /tmp/k3s.yaml
+  BB: ghcr.io/quenchworks/images/busybox@sha256:2353d488624b6ffd6d1e9730a3b0ce23cd1bc61d5e8a07e7fa26c41badd4c004
+
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: azure/setup-helm@9bc31f4ebc9c6b171d7bfbaa5d006ae7abdb4310 # v5.0.1
+      - uses: sigstore/cosign-installer@7e8b541eb2e61bf99390e1afd4be13a184e9ebc5 # v3.10.1
+
+      # cosign signs by pushing to GHCR and reads ~/.docker/config.json for creds.
+      # docker/login-action writes there (helm/oras logins do not).
+      - name: Log in to GHCR (for cosign)
+        uses: docker/login-action@81c6f93d4bc991e510b342a00b419b3bb4efc5c6 # v4.7.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Lint and template
+        run: |
+          helm dependency build "${CHART_DIR}"
+          helm lint "${CHART_DIR}" -f "${CHART_DIR}/ci/default-values.yaml"
+          helm template "${CHART_DIR}" -f "${CHART_DIR}/ci/default-values.yaml" >/dev/null
+
+      # kind cannot run this gate: iscsid needs the host's initial network namespace for the iSCSI
+      # login, so k3s runs straight on the runner VM.
+      - name: Node prerequisites and k3s
+        run: |
+          set -euo pipefail
+          sudo apt-get update -q && sudo apt-get install -y -q open-iscsi nfs-common
+          sudo modprobe iscsi_tcp
+          sudo systemctl enable --now iscsid
+          sudo systemctl disable --now multipathd.socket multipathd.service || true
+          curl -sfL https://get.k3s.io | INSTALL_K3S_VERSION=v1.35.12+k3s1 sh -s - --disable traefik --disable metrics-server
+          sudo install -m 0600 -o "$USER" /etc/rancher/k3s/k3s.yaml "$KUBECONFIG"
+          timeout 120 bash -c 'until kubectl get nodes 2>/dev/null | grep -w Ready; do sleep 3; done'
+
+      - name: Install gate (k3s)
+        run: |
+          set -euo pipefail
+          NS=longhorn-system
+          helm install longhorn "$CHART_DIR" -n $NS --create-namespace -f "$CHART_DIR/ci/default-values.yaml" --wait --timeout 12m
+          timeout 420 bash -c "until kubectl -n $NS get ds longhorn-csi-plugin >/dev/null 2>&1; do sleep 5; done"
+          kubectl -n $NS rollout status ds/longhorn-csi-plugin --timeout=300s
+          kubectl get csidriver driver.longhorn.io
+          kubectl get storageclass longhorn
+
+          # pod NAME CLAIM COMMAND: a nonroot pod with the claim at /data
+          pod() {
+          kubectl apply -f - <<YAML
+          apiVersion: v1
+          kind: Pod
+          metadata: { name: $1 }
+          spec:
+            restartPolicy: Never
+            terminationGracePeriodSeconds: 1
+            securityContext: { runAsUser: 1001, runAsGroup: 1001, fsGroup: 1001, runAsNonRoot: true, seccompProfile: { type: RuntimeDefault } }
+            containers:
+              - name: c
+                image: $BB
+                command: ["sh", "-ec", "$3"]
+                securityContext: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
+                volumeMounts: [{ name: d, mountPath: /data }]
+            volumes: [{ name: d, persistentVolumeClaim: { claimName: $2 } }]
+          YAML
+          }
+          done_() { kubectl wait --for=jsonpath='{.status.phase}'=Succeeded pod/$1 --timeout=420s; }
+          for mode in ReadWriteOnce ReadWriteMany; do
+          c=${mode,,}
+          kubectl apply -f - <<YAML
+          apiVersion: v1
+          kind: PersistentVolumeClaim
+          metadata: { name: $c }
+          spec:
+            storageClassName: longhorn
+            accessModes: [$mode]
+            resources: { requests: { storage: 1Gi } }
+          YAML
+          pod w-$c $c 'dd if=/dev/urandom of=/data/f bs=1M count=64 2>/dev/null; sync; sha256sum /data/f'
+          done_ w-$c
+          want=$(kubectl logs w-$c | awk '{print $1}'); test "${#want}" = 64
+          # The volume detaches and attaches again: the second pod reads the replica, not a page cache.
+          kubectl delete pod w-$c --wait
+          pod r-$c $c 'sha256sum /data/f'
+          done_ r-$c
+          got=$(kubectl logs r-$c | awk '{print $1}')
+          echo "  $mode wrote $want read $got"; test "$want" = "$got"
+          kubectl delete pod r-$c --wait
+          done
+
+          # Expansion with the volume in use: the filesystem grows, not only the claim.
+          pod grow readwriteonce 'sleep 900'
+          kubectl wait --for=condition=Ready pod/grow --timeout=300s
+          before=$(kubectl exec grow -- df -kP /data | awk 'NR==2{print $2}')
+          kubectl patch pvc readwriteonce --type merge -p '{"spec":{"resources":{"requests":{"storage":"2Gi"}}}}'
+          kubectl wait --for=jsonpath='{.status.capacity.storage}'=2Gi pvc/readwriteonce --timeout=420s
+          after=$(kubectl exec grow -- df -kP /data | awk 'NR==2{print $2}')
+          echo "  filesystem $before KiB, then $after KiB"; test "$after" -gt $((before * 3 / 2))
+
+          # k3s enforces NetworkPolicy: a stranger reaches the UI and not the manager API.
+          kubectl exec grow -- wget -q -T 10 -O /dev/null http://longhorn-frontend.$NS
+          if kubectl exec grow -- wget -q -T 10 -O /dev/null http://longhorn-backend.$NS:9500/v1; then
+            echo "::error::an unrelated pod reached longhorn-manager"; exit 1
+          fi
+          # ... and the UI reaches the manager through its proxy.
+          kubectl exec grow -- wget -q -T 10 -O - http://longhorn-frontend.$NS/v1/settings | grep -c default-replica-count
+          kubectl delete pod grow --wait
+
+          # The support bundle manager is a newer major than the one Longhorn 1.13 pins, so run one.
+          kubectl -n $NS apply -f - <<'YAML'
+          apiVersion: longhorn.io/v1beta2
+          kind: SupportBundle
+          metadata: { name: gate }
+          spec: { description: release gate, issueURL: "", nodeID: "" }
+          YAML
+          kubectl -n $NS wait --for=jsonpath='{.status.state}'=ReadyForDownload supportbundle.longhorn.io/gate --timeout=300s
+          kubectl -n $NS get supportbundle.longhorn.io gate -o jsonpath='  support bundle: {.status.filename}, {.status.filesize} bytes{"\n"}'
+
+          # Every container Longhorn started, not only the chart's own, runs a catalog image.
+          ran=$(kubectl -n $NS get pods -o jsonpath='{range .items[*].spec.containers[*]}{.image}{"\n"}{end}' | sort -u); test -n "$ran"
+          if grep -v '^ghcr.io/quenchworks/images/.*@sha256:' <<<"$ran"; then echo "::error::unpinned or foreign image"; exit 1; fi
+          kubectl -n $NS delete supportbundle.longhorn.io gate
+
+          # The upgrade hooks run, and the data is still there.
+          helm upgrade longhorn "$CHART_DIR" -n $NS -f "$CHART_DIR/ci/default-values.yaml" --set logFormat=json --wait --timeout 12m
+          pod after readwriteonce 'sha256sum /data/f; df -kP /data'
+          done_ after; kubectl logs after
+          kubectl delete pod after --wait
+          kubectl delete pvc readwriteonce readwritemany
+          timeout 180 bash -c "while [ -n \"\$(kubectl -n $NS get volumes.longhorn.io -o name)\" ]; do sleep 3; done"
+
+          helm uninstall longhorn -n $NS --wait --timeout 10m
+          left=$(kubectl get crd -o name | grep -c 'longhorn\.io' || true); echo "  $left Longhorn CRDs left"; test "$left" = 0
+          echo "install gate OK: RWO and RWX written and read back after a re-attach, grown in use, policies enforced, support bundle, upgrade and uninstall"
+
+      - name: Why the install gate failed
+        if: failure()
+        run: |
+          kubectl get pods,pvc,pv -A -o wide || true
+          kubectl get volumes.longhorn.io,engines.longhorn.io,replicas.longhorn.io,supportbundles.longhorn.io -A || true
+          for d in ds/longhorn-manager ds/longhorn-csi-plugin deploy/longhorn-driver-deployer deploy/longhorn-ui; do
+            echo "=== $d"; kubectl -n longhorn-system logs $d --tail=2000 2>/dev/null | grep -vE 'level=(debug|info)' | tail -60 || true
+          done
+          for l in longhorn.io/component=instance-manager longhorn.io/component=share-manager app=longhorn-support-bundle-manager; do
+            echo "=== $l"; kubectl -n longhorn-system logs -l $l --tail=60 || true
+          done
+          sudo journalctl -u iscsid --no-pager | tail -20 || true
+          kubectl get events -A --sort-by=.lastTimestamp | tail -50 || true
+
+      # A push that edits this workflow re-runs the whole release, including for a
+      # chart whose version is already published (one bulk edit once fired 161
+      # releases). The gate above still runs, which is what a workflow edit needs;
+      # an existing version is never re-pushed, re-signed or overwritten. Manual
+      # dispatch always publishes: that is an explicit operator decision.
+      - name: Skip a version that is already published
+        id: published
+        run: |
+          name="$(awk '/^name:/{print $2; exit}' "${CHART_DIR}/Chart.yaml")"
+          ver="$(awk '/^version:/{print $2; exit}' "${CHART_DIR}/Chart.yaml")"
+          if [ "$GITHUB_REF" != refs/heads/main ]; then
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          elif [ "${{ github.event_name }}" = push ] && helm show chart "${OCI_REPO}/${name}" --version "${ver}" >/dev/null 2>&1; then
+            echo "::notice::${name} ${ver} is already on GHCR; gate ran, nothing re-published. Bump the chart version to release."
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Package and push (OCI)
+        if: steps.published.outputs.skip != 'true'
+        id: push
+        run: |
+          set -o pipefail
+          echo "${{ secrets.GITHUB_TOKEN }}" | helm registry login ghcr.io -u "${{ github.actor }}" --password-stdin
+          helm package "${CHART_DIR}" -d ./dist
+          # GHCR sometimes answers "failed to perform Tag on destination: not found" right after the upload; retry
+          for try in 1 2 3; do
+            helm push ./dist/longhorn-*.tgz "${OCI_REPO}" 2>&1 | tee push.txt && break
+            test "$try" -lt 3 || exit 1
+            sleep 20
+          done
+          digest="$(awk '/Digest:/ {print $2}' push.txt)"
+          test -n "$digest"
+          echo "digest=${digest}" >> "$GITHUB_OUTPUT"
+
+      - name: Sign chart (cosign keyless)
+        if: steps.published.outputs.skip != 'true'
+        env:
+          COSIGN_YES: "true"
+        run: |
+          cosign sign "ghcr.io/quenchworks/charts/longhorn@${{ steps.push.outputs.digest }}"
+
+      - name: Set up oras
+        if: steps.published.outputs.skip != 'true'
+        uses: oras-project/setup-oras@5e2f2482b30b0cb3e14e67f89a80c88c659a7c63 # v2.0.3
+
+      - name: Publish ArtifactHub metadata (verified publisher)
+        if: steps.published.outputs.skip != 'true'
+        run: |
+          if grep -qE '^repositoryID:[[:space:]]*REPLACE_WITH' "${CHART_DIR}/artifacthub-repo.yml"; then
+            echo "::warning::artifacthub-repo.yml has a placeholder repositoryID; skipping metadata push."
+            exit 0
+          fi
+          echo "${{ secrets.GITHUB_TOKEN }}" | oras login ghcr.io -u "${{ github.actor }}" --password-stdin
+          cd "${CHART_DIR}"
+          oras push ghcr.io/quenchworks/charts/longhorn:artifacthub.io \
+            --config /dev/null:application/vnd.cncf.artifacthub.config.v1+yaml \
+            "artifacthub-repo.yml:application/vnd.cncf.artifacthub.repository-metadata.layer.v1.yaml"

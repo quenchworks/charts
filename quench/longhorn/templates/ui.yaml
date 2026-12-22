@@ -1,0 +1,59 @@
+{{- if .Values.ui.enabled }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: longhorn-ui
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "quench-common.labels" . | nindent 4 }}
+    app: longhorn-ui
+spec:
+  replicas: {{ .Values.ui.replicas }}
+  selector:
+    matchLabels:
+      app: longhorn-ui
+  template:
+    metadata:
+      {{- with .Values.podAnnotations }}
+      annotations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      labels:
+        {{- include "quench-common.selectorLabels" . | nindent 8 }}
+        {{- include "quench-common.podLabels" . | nindent 8 }}
+        app: longhorn-ui
+    spec:
+      serviceAccountName: longhorn-ui-service-account
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 499
+        runAsGroup: 499
+        fsGroup: 499
+        seccompProfile: { type: RuntimeDefault }
+      {{- include "longhorn.pod" (list . .Values.ui) | nindent 6 }}
+      containers:
+        - name: longhorn-ui
+          image: {{ include "longhorn.ref" .Values.ui.image | quote }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: { drop: [ALL] }
+          ports:
+            - { name: http, containerPort: 8000 }
+          readinessProbe:
+            httpGet: { path: /, port: http }
+          env:
+            - { name: LONGHORN_MANAGER_IP, value: "http://longhorn-backend:9500" }
+            - { name: LONGHORN_UI_PORT, value: "8000" }
+          volumeMounts:
+            - { name: nginx-cache, mountPath: /var/cache/nginx/ }
+            - { name: nginx-config, mountPath: /var/config/nginx/ }
+            - { name: var-run, mountPath: /var/run/ }
+          resources:
+            {{- toYaml .Values.ui.resources | nindent 12 }}
+      volumes:
+        - { name: nginx-cache, emptyDir: {} }
+        - { name: nginx-config, emptyDir: {} }
+        - { name: var-run, emptyDir: {} }
+{{- end }}
