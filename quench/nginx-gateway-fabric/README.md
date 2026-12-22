@@ -147,29 +147,29 @@ together by construction, and the image runs as uid 101 / gid 1001, not the usua
 
 ## Gateway API version skew
 
-NGF 2.6.7 is built against Gateway API **v1.5.x**; the `gateway-api-crds` chart
-currently ships **v1.6.1**. NGF reads the CRDs' `bundle-version` annotation and grades
+NGF 2.9.2 is built against Gateway API **v1.7.0**, and the `gateway-api-crds` chart
+ships **v1.7.1**, so the minors match. NGF reads the CRDs' `bundle-version` annotation and grades
 the result:
 
 | skew | GatewayClass conditions |
 | --- | --- |
 | exact minor | `Accepted=True`, `SupportedVersion=True` |
-| minor differs | `Accepted=True`, `SupportedVersion=False`: best effort, which is what you get today |
+| minor differs | `Accepted=True`, `SupportedVersion=False`: best effort |
 | major differs | `Accepted=False`: unusable |
 
-So a `SupportedVersion=False` condition on an otherwise healthy install is expected, not
-a misconfiguration.
+A `SupportedVersion=False` condition means the cluster still has an older CRD bundle:
+upgrade `gateway-api-crds` first.
 
 ## CRDs
 
-The eleven `gateway.nginx.org` CRDs ship in `crds/`, vendored byte for byte from the
-upstream v2.6.7 chart: `NginxProxy`, `NginxGateway`, `ClientSettingsPolicy`,
+The `gateway.nginx.org` CRDs ship in `crds/`, vendored byte for byte from the
+upstream v2.9.2 release: `NginxProxy`, `NginxGateway`, `ClientSettingsPolicy`,
 `ObservabilityPolicy`, `UpstreamSettingsPolicy`, `ProxySettingsPolicy`,
-`RateLimitPolicy`, `AuthenticationFilter`, `SnippetsFilter`, `SnippetsPolicy`,
+`RateLimitPolicy`, `AccessPolicy`, `AuthenticationFilter`, `SnippetsFilter`, `SnippetsPolicy`,
 `WAFPolicy`.
 
 They are in `crds/` rather than `templates/` for a measured reason. The bundle is
-**909,971 bytes** of source, and Helm stores each release in a Secret capped at
+**909,971 bytes** of source at v2.6.7, and Helm stores each release in a Secret capped at
 **1,048,576 bytes**. Measured on a real install from `crds/`:
 
 ```
@@ -191,6 +191,16 @@ kubectl apply --server-side -f \
 `--server-side` is not optional here: the `NginxProxy` CRD alone is 664,168 bytes, well
 past the 262,144-byte limit on the `kubectl.kubernetes.io/last-applied-configuration`
 annotation a client-side apply writes, so `kubectl apply -f` is rejected outright.
+
+## Upgrading to 2.9
+
+1. Upgrade `gateway-api-crds` to Gateway API 1.7 first.
+2. Re-apply this chart's CRDs with the server-side command above. The control plane watches
+   the new `AccessPolicy` kind and needs its CRD.
+3. Upgrade this chart.
+
+An `NginxProxy` patch can no longer change the name or namespace of the resources NGF
+provisions (CVE-2026-144316). Such a patch is rejected and the resource is created without it.
 
 ## Certificates
 

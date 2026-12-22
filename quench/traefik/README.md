@@ -92,6 +92,22 @@ writable `emptyDir` is mounted at the parent of `acme.storagePath` so `acme.json
 is writable under the read-only rootfs; mount a PVC there via
 `extraVolumes`/`extraVolumeMounts` for durable certificates.
 
+## Upgrading to Traefik 3.8
+
+Helm never upgrades CRDs. If you use `providers.kubernetesCRD`, apply the new ones first:
+
+```bash
+kubectl apply --server-side -f \
+  https://raw.githubusercontent.com/quenchworks/charts/main/quench/traefik/crds/traefik.io_crds.yaml
+```
+
+- `peerCertURI` on `ServersTransport` and `ServersTransportTCP` is deprecated: use `peerCertSANs`.
+- BasicAuth answers 401 to passwords longer than 1024 bytes.
+- `/foo/..;bar/baz` is now resolved like a plain dot-segment, so the backend gets `/baz`.
+- If you turn on the Gateway API provider through `extraArgs`, it needs Gateway API 1.7 CRDs.
+
+See the [upstream migration guide](https://doc.traefik.io/traefik/v3.8/migrate/v3/).
+
 ## Verify the image
 
 ```bash

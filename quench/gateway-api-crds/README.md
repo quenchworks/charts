@@ -35,23 +35,24 @@ re-installed per implementation release, which is the same collision with extra 
 ### Which implementations this bundle actually serves
 
 Read from each implementation's `go.mod` at the pinned tag, and checked against what a
-v1.6.1 standard install really serves. **The v1.6.1 bundle serves only `v1` and `v1beta1`.**
+v1.7.1 standard install really serves. **The v1.7.1 bundle serves only `v1` and `v1beta1`.**
 The `v1alpha2` / `v1alpha3` entries are retained in the CRDs but marked
 `served: false, deprecated: true`, so requests to those API versions 404, verified on a
 kind v1.36.1 cluster with `kubectl api-versions`.
 
-| Implementation | built against | v1.6.1 standard? |
+| Implementation | built against | v1.7.1 standard? |
 |---|---|---|
-| `envoy-gateway` v1.9.0 | gateway-api v1.6.1 | yes: exact match |
-| `kgateway` v2.4.2 | gateway-api v1.6.1 | yes: exact match |
-| `nginx-gateway-fabric` v2.6.7 | gateway-api v1.5.1 | yes: the v1.5.1 standard kinds are a subset of v1.6.1's at the same `v1` versions |
-| `istio` 1.30.3 | gateway-api v1.5.1 | yes: same |
+| `envoy-gateway` v1.10.1 | gateway-api v1.6.1 | yes: v1.7.1 serves the same kinds at the same versions |
+| `kgateway` v2.5.3 | gateway-api v1.7.0 | yes |
+| `nginx-gateway-fabric` v2.9.2 | gateway-api v1.7.0 | yes |
+| `istio` 1.32.2 | gateway-api v1.7.0 | yes |
+| `apisix-ingress-controller` v2.2.0 | gateway-api v1.6.0 | yes: v1.7.1 serves the same kinds at the same versions |
 | `contour` v1.33.6 | gateway-api v1.3.0 | **partially: see below** |
 
 **Contour v1.33.6 is only partially compatible.** It pins gateway-api v1.3.0 and ships the
 v1.3.0 **experimental** bundle in `examples/gateway/00-crds.yaml`. In v1.3.0, TCPRoute,
 UDPRoute and TLSRoute were `v1alpha2` and BackendTLSPolicy was `v1alpha3`, none of which
-v1.6.1 serves. So against this chart:
+v1.7.1 serves. So against this chart:
 
 * Gateway, GatewayClass, HTTPRoute, GRPCRoute and ReferenceGrant work (all `v1`, plus
   `v1beta1` still served for the first three and ReferenceGrant);
@@ -60,7 +61,7 @@ v1.6.1 serves. So against this chart:
 
 Do not assume tier 0.1 unblocks Contour outright. Either restrict Contour to HTTP/GRPC
 routing on this bundle, or wait for a Contour release built against gateway-api v1.5+.
-The other four are clean.
+The others are clean.
 
 The forward direction is the general failure mode: a controller that needs a field only a
 *newer* bundle defines, or an API version an older one still served. That is why the bundle
@@ -73,7 +74,7 @@ Gateway API cuts two release channels. They are **alternatives, not layers**: bo
 the same ten `gateway.networking.k8s.io` CRD names, and the experimental copies of those ten
 carry extra fields on top of the standard schemas. There is no "install both".
 
-Contents of v1.6.1, read from the release assets rather than the docs:
+Contents of v1.7.1, read from the release assets rather than the docs:
 
 | CRD | standard | experimental | served versions (storage in bold) |
 |---|---|---|---|
@@ -133,7 +134,7 @@ version-pinning chart a no-op on upgrade, see below.
 
 842 KiB of 1 MiB is **80% of the cap, with roughly one Gateway API minor release of
 headroom.** The standard bundle has grown 617 KB → 696 KB → 1024 KB → 1171 KB across v1.3,
-v1.4.1, v1.5.1 and v1.6.1. When it stops fitting, the fix is the schema-aware
+v1.4.1, v1.5.1 and v1.6.1, and 1188 KB in v1.7.1. When it stops fitting, the fix is the schema-aware
 `description` strip described above (keeping the two real `description` *properties*), which
 buys roughly a 3x reduction. The release workflow asserts the release-Secret size on every
 run, so this surfaces as a clear CI failure at our end rather than an opaque
@@ -148,7 +149,7 @@ documents. Delete the safe-upgrades policy first or the crossover is denied:
 kubectl delete validatingadmissionpolicybinding safe-upgrades.gateway.networking.k8s.io
 kubectl delete validatingadmissionpolicy safe-upgrades.gateway.networking.k8s.io
 kubectl apply --server-side -f \
-  https://github.com/kubernetes-sigs/gateway-api/releases/download/v1.6.1/experimental-install.yaml
+  https://github.com/kubernetes-sigs/gateway-api/releases/download/v1.7.1/experimental-install.yaml
 ```
 
 Do not do that on top of this chart's release: Helm would then own CRDs whose schemas no
@@ -166,7 +167,7 @@ wide:
   experimental one, and
 * any bundle older than v1.5. This copy's regex is stricter than its own message and rejects
   `v1.5.x` too (the experimental-channel copy gets this right), an upstream quirk,
-  irrelevant at v1.6.1, but it will bite a downgrade.
+  irrelevant at v1.7.1, but it will bite a downgrade.
 
 It gates **every** CRD create/update in the cluster whose `spec.group` is
 `gateway.networking.k8s.io`, including writes from tools other than this chart. That is the
@@ -223,11 +224,11 @@ order, comments and whitespace are untouched and nothing is re-serialised.
 
 | File | Upstream URL | sha256 |
 |---|---|---|
-| `templates/crds-standard.yaml` | <https://github.com/kubernetes-sigs/gateway-api/releases/download/v1.6.1/standard-install.yaml> | `24d931f22abd8e40c973264319ead7cfa09d0fb7716b7ab1ee2ff174cb063a73` |
+| `templates/crds-standard.yaml` | <https://github.com/kubernetes-sigs/gateway-api/releases/download/v1.7.1/standard-install.yaml> | `cf9ea2a1d53aec68bacc6cc47985cdd8143b6fb217ef6e6944693555acb67f54` |
 
 For reference, the experimental asset this chart does **not** ship:
 `experimental-install.yaml` sha256
-`d7fa77650e4ef28fca0411536fcb5e237deb4d50301cfded3be49d9a1b7bbd02`.
+`4ad1573922c39c36a5806212862d913729b7d7d2c99fad09966ccfad5505da4a`.
 
 Every inserted line is either at column 0 and starts with `{{- `, or is one of three lines
 indented by four spaces, so the upstream bytes can be recovered mechanically. Auditing the
@@ -235,7 +236,7 @@ shipped template, this must print nothing and exit 0:
 
 ```sh
 curl -fsSL -o up.yaml \
-  https://github.com/kubernetes-sigs/gateway-api/releases/download/v1.6.1/standard-install.yaml
+  https://github.com/kubernetes-sigs/gateway-api/releases/download/v1.7.1/standard-install.yaml
 sha256sum up.yaml                            # compare with the table above
 sed -e '1,2d' \
     -e '/^{{- if /d' \
@@ -268,7 +269,7 @@ implementations' `go.mod` table above, and watch the workflow's release-Secret s
 | `crds.keep` | `true` | stamp `helm.sh/resource-policy: keep`; `false` lets `helm uninstall` cascade-delete every Gateway API object in the cluster |
 | `safeUpgradePolicy.enabled` | `true` | upstream's `safe-upgrades` ValidatingAdmissionPolicy; self-skips below Kubernetes 1.30 |
 
-`kubeVersion` is `>=1.29.0-0`: the v1.6.1 CRDs use CEL `x-kubernetes-validations` rules
+`kubeVersion` is `>=1.29.0-0`: the v1.7.1 CRDs use CEL `x-kubernetes-validations` rules
 throughout.
 
 ## Smoke test
