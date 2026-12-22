@@ -42,6 +42,14 @@ With `tls.enabled` Vaultwarden serves HTTPS on its one port (8080) from a certif
 `tls.existingSecret`, else a cert-manager `Certificate`, else a Helm-generated CA (`ca.crt` in the
 Secret `<fullname>-tls`).
 
+## Upgrading to Vaultwarden 1.38
+
+Update the Bitwarden clients first: accounts created on 1.38 use the new V2 encryption, which
+clients older than 2026.10.1 cannot read. Clients from 2026.12.0 on need 1.38.
+
+`ENFORCE_SINGLE_ORG_WITH_RESET_PW_POLICY` now defaults to `true`, as in Bitwarden. To keep the old
+behaviour, set it to `"false"` in `extraEnvVars`.
+
 ## Verify the image
 
 ```bash
