@@ -52,6 +52,25 @@ replicas sharing one config while each runs its own archiving cron would
 double-process the same data. Scale by giving the pod more CPU, or move `config/` to a
 ReadWriteMany volume first.
 
+## Upgrading to Matomo 6 (chart 1.3)
+
+1. Back up the database.
+2. If you set `proxy_host_headers` in `config.ini.php`, first add both the public hostname
+   and the hostname your proxy uses to reach Matomo to `trusted_hosts`. Otherwise Matomo 6
+   shows a host warning instead of the login form.
+3. Upgrade the chart, then update the database. Matomo shows "Database Upgrade Required"
+   until this is done:
+
+```bash
+kubectl exec deploy/<release>-matomo -- php console core:update --yes
+```
+
+The image now refreshes the release's own files in the config volume on every start. Before,
+an upgraded install kept the old release's `global.ini.php`. Your `config.ini.php` is not touched.
+
+Matomo 6 also removes the SEO plugin and the `API.getSettings` method, and turns the
+TrackingSpamPrevention plugin on.
+
 ## Verify the image
 
 ```bash
