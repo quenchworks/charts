@@ -22,6 +22,17 @@ kubectl get backupstoragelocation default   # PHASE Available
 Then create `Backup`, `Restore` and `Schedule` resources in the release
 namespace (or use the `velero` CLI against it).
 
+## Upgrading to Velero 1.19
+
+Apply the new CRDs before you upgrade the release:
+
+```sh
+helm show crds oci://ghcr.io/quenchworks/charts/velero | kubectl apply --server-side --force-conflicts -f -
+```
+
+Velero 1.19 cannot restore backups made with restic, and it ignores `credentialsFile` in a
+BackupStorageLocation. The AWS plugin moves to 1.15, the line that pairs with 1.19.
+
 ## Values
 
 | Key | Default | Notes |
