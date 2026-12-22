@@ -87,14 +87,16 @@ spec:
             - name: {{ $port }}
               containerPort: {{ ternary 8443 .Values.matomo.port (eq $tls "true") }}
           {{/*
-            Probe the tracker, not the UI. /matomo.php runs PHP and answers 200 before the installer
-            has run, while the database update of a new version is pending, and while the database is
-            down. / redirects to a slow updater page after an upgrade, so the new pod never got ready.
+            Ask the tracker, not the UI, from inside the pod. No URL is 200 in every state: / redirects to
+            a slow updater page after an upgrade, so the new pod never got ready, and /matomo.php is 503 in
+            Matomo 6 until the web installer has run. Both 200 and 503 there mean that nginx and PHP answer;
+            nginx sends 502 when PHP is gone.
           */}}
-          {{- $h := dict "httpGet" (dict "path" "/matomo.php" "port" $port "scheme" $scheme) }}
+          {{- $php := printf `stream_context_set_default(["ssl"=>["verify_peer"=>false,"verify_peer_name"=>false],"http"=>["ignore_errors"=>true,"timeout"=>8]]); @file_get_contents("%s://127.0.0.1:%v/matomo.php"); exit(preg_match("/ (200|503)( |$)/", $http_response_header[0] ?? "") ? 0 : 1);` (lower $scheme) (ternary 8443 .Values.matomo.port (eq $tls "true")) }}
+          {{- $h := dict "timeoutSeconds" 10 "exec" (dict "command" (list "php" "-r" $php)) }}
           {{- include "quench-common.probe" (dict "ctx" . "name" "startup" "default" (merge (dict "failureThreshold" 40 "periodSeconds" 3) $h)) | nindent 10 }}
-          {{- include "quench-common.probe" (dict "ctx" . "name" "readiness" "default" (merge (dict "periodSeconds" 10 "timeoutSeconds" 5) $h)) | nindent 10 }}
-          {{- include "quench-common.probe" (dict "ctx" . "name" "liveness" "default" (merge (dict "periodSeconds" 20 "timeoutSeconds" 5) $h)) | nindent 10 }}
+          {{- include "quench-common.probe" (dict "ctx" . "name" "readiness" "default" (merge (dict "periodSeconds" 10) $h)) | nindent 10 }}
+          {{- include "quench-common.probe" (dict "ctx" . "name" "liveness" "default" (merge (dict "periodSeconds" 20) $h)) | nindent 10 }}
           resources:
             {{- toYaml .Values.resources | nindent 12 }}
           volumeMounts:

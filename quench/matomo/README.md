@@ -69,7 +69,7 @@ The image now refreshes the release's own files in the config volume on every st
 an upgraded install kept the old release's `global.ini.php`. Your `config.ini.php` is not touched.
 
 In charts 1.3.2026122201 and older the new pod did not become ready until the database was updated, so
-`helm upgrade --wait` failed. Use 1.3.2026122300 or newer.
+`helm upgrade --wait` failed. Use 1.3.2026122301 or newer.
 
 Matomo 6 also removes the SEO plugin and the `API.getSettings` method, and turns the
 TrackingSpamPrevention plugin on.
