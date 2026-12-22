@@ -1,0 +1,92 @@
+name: upgrade-check
+
+# Installs each chart as it was on a past date, with storage on, and upgrades it to the working
+# tree. It finds upgrades that a fresh install cannot: refused fields, a server that rejects its
+# old data, a missing migration. It does not read application data back; a release gate does that.
+on:
+  workflow_dispatch:
+    inputs:
+      charts:
+        description: "Chart names, separated by spaces (at most 250)"
+        required: true
+      since:
+        description: "Upgrade from the chart as it was at the end of this day (YYYY-MM-DD)"
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  list:
+    runs-on: ubuntu-24.04
+    outputs:
+      charts: ${{ steps.l.outputs.charts }}
+    steps:
+      - id: l
+        env:
+          CHARTS: ${{ inputs.charts }}
+        run: echo "charts=$(jq -Rcn '[inputs | splits(" +") | select(test("^[a-z0-9-]+$"))]' <<<"$CHARTS")" >> "$GITHUB_OUTPUT"
+
+  upgrade:
+    needs: list
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      max-parallel: 10
+      matrix:
+        chart: ${{ fromJSON(needs.list.outputs.charts) }}
+    name: ${{ matrix.chart }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          filter: blob:none
+      - uses: azure/setup-helm@9bc31f4ebc9c6b171d7bfbaa5d006ae7abdb4310 # v5.0.1
+      - uses: helm/kind-action@1544676c07bb3570fcb70166beaa07c4528fd4aa # v1.15.1
+      - name: Install the old chart
+        env:
+          C: ${{ matrix.chart }}
+          SINCE: ${{ inputs.since }}
+        run: |
+          base="$(git rev-list -1 --before="$SINCE 23:59" HEAD)"
+          git show "$base:quench/$C/Chart.yaml" > /tmp/old.yaml
+          v="$(awk '/^version:/{print $2; exit}' /tmp/old.yaml)"
+          echo "OLD $C $v $(awk '/^appVersion:/{print $2; exit}' /tmp/old.yaml)"
+          # an install gate often runs without storage, and then an upgrade starts from nothing
+          git show "$base:quench/$C/ci/default-values.yaml" | python3 -c '
+          import sys, yaml
+          def on(x):
+              if isinstance(x, dict):
+                  for k, w in x.items():
+                      if k == "persistence" and isinstance(w, dict) and "enabled" in w: w["enabled"] = True
+                      on(w)
+              return x
+          yaml.safe_dump(on(yaml.safe_load(sys.stdin) or {}), sys.stdout)' > /tmp/values.yaml
+          helm install up "oci://ghcr.io/quenchworks/charts/$C" --version "$v" -f /tmp/values.yaml --wait --timeout 12m
+          kubectl get pods,pvc
+      - name: Upgrade to the current chart
+        env:
+          C: ${{ matrix.chart }}
+        run: |
+          helm dependency build "quench/$C" >/dev/null
+          echo "NEW $C $(awk '/^version:/{print $2; exit}' "quench/$C/Chart.yaml") $(awk '/^appVersion:/{print $2; exit}' "quench/$C/Chart.yaml")"
+          helm upgrade up "quench/$C" -f /tmp/values.yaml --wait --timeout 15m
+          # a server that dies on its old data can look ready for a moment
+          sleep 60
+          kubectl get pods
+          kubectl wait pod --all --for=condition=Ready --field-selector=status.phase=Running --timeout=60s
+          r="$(kubectl get pods -o json | jq '[.items[].status.containerStatuses[]?.restartCount] | add // 0')"
+          echo "RESTARTS $C $r"
+          test "$r" -le 3
+      - name: Errors in the logs
+        if: always()
+        run: |
+          kubectl get events --sort-by=.lastTimestamp | tail -15 || true
+          for p in $(kubectl get pods -o name); do
+            for c in $(kubectl get "$p" -o jsonpath='{.spec.initContainers[*].name} {.spec.containers[*].name}'); do
+              echo "=== $p [$c]"
+              kubectl logs "$p" -c "$c" --tail=1500 2>/dev/null | grep -iE 'error|fatal|panic|exception|incompatib|migrat|upgrade|not supported' | tail -15 || true
+              kubectl logs "$p" -c "$c" --previous --tail=25 2>/dev/null || true
+            done
+          done
