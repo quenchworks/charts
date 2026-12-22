@@ -81,6 +81,32 @@ jobs:
           kill $pf9 || true
           echo "keycloak: HTTPS on Service port 443 verified against the chart CA"
 
+      # From the last published 26.7 chart, with a volume: a new install cannot show a refused
+      # Deployment change, a failed schema migration or a pod that cannot join the old cache cluster.
+      - name: Upgrade gate (26.7 to the current version, a realm kept)
+        run: |
+          set -o pipefail
+          helm uninstall rtest --wait
+          V=(-f "${CHART_DIR}/ci/default-values.yaml" --set postgresql.primary.persistence.enabled=true)
+          B=http://127.0.0.1:8080
+          open() { kubectl port-forward svc/up-keycloak 8080:8080 >/tmp/pf-up.log 2>&1 & pf=$!; sleep 5; }
+          token() { curl -fsS "$B/realms/master/protocol/openid-connect/token" -d grant_type=password -d client_id=admin-cli -d username=admin -d password=ci-test-password | jq -r .access_token; }
+          version() { curl -fsS -H "Authorization: Bearer $(token)" "$B/admin/serverinfo" | jq -r .systemInfo.version; }
+          helm install up "${OCI_REPO}/keycloak" --version 1.0.2026121000 "${V[@]}" --wait --timeout 10m
+          open
+          old="$(version)"; echo "old: $old"
+          case "$old" in 26.7.*) ;; *) echo "expected 26.7, the gate would prove nothing"; exit 1 ;; esac
+          curl -fsS -X POST -H "Authorization: Bearer $(token)" -H 'Content-Type: application/json' "$B/admin/realms" -d '{"realm":"kept","enabled":true}'
+          kill $pf
+          helm upgrade up "${CHART_DIR}" "${V[@]}" --wait --timeout 15m
+          kubectl rollout status deployment/up-keycloak --timeout=600s
+          open; trap 'kill $pf' EXIT
+          want="$(helm show chart "${CHART_DIR}" | awk '/^appVersion:/ {gsub(/"/,"",$2); print $2}')"
+          new="$(version)"; echo "new: $new"
+          test "$new" = "$want"
+          test "$(curl -fsS -H "Authorization: Bearer $(token)" "$B/admin/realms/kept" | jq -r .realm)" = kept
+          echo "upgrade gate OK: $old -> $new, realm kept"
+
       # A failed install gate otherwise reports only "Progress deadline exceeded",
       # which says a pod never became ready and nothing about why: helm --wait
       # aborts before the smoke checks, so no logs are kept. Per container, not
