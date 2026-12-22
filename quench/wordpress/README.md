@@ -38,6 +38,11 @@ To use an external MySQL/MariaDB instead, set `mysql.enabled=false` and fill in
 `externalDatabase.*` (or `externalDatabase.existingSecret` carrying the password
 key).
 
+## Upgrading to WordPress 7.2
+
+Back up the database, then upgrade the chart. WordPress updates its schema when an
+administrator next opens `/wp-admin/` and confirms the prompt.
+
 ## Verify the image
 
 ```bash

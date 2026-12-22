@@ -58,6 +58,12 @@ and only `sites/default/files` (a PVC) and `/tmp` (emptyDir) are writable. In-pl
 are therefore closed; rebuild the image to change code. The hash salt is generated once and
 persisted in the Secret, so upgrades don't invalidate sessions.
 
+## Upgrading to Drupal 11.5
+
+Back up the database, upgrade the chart, then log in as an administrator and run
+`/update.php` to apply the database updates. The Claro and Olivero themes and the Search,
+Shortcut, Toolbar and Settings Tray modules are deprecated in 11.5 and leave core in Drupal 12.
+
 ## Security
 
 `/admin` and the installer are password-protected, but the public site is meant for readers.
