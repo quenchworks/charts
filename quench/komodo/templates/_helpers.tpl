@@ -31,6 +31,9 @@
 - name: KOMODO_WEBHOOK_SECRET
   valueFrom: { secretKeyRef: { name: {{ $s }}, key: webhook-secret } }
 - { name: KOMODO_PRIVATE_KEY, value: "file:/data/core.key" }
+{{- if not (hasKey .Values.settings "KOMODO_ENCRYPTION_KEY") }}
+- { name: KOMODO_ENCRYPTION_KEY, value: "file:/data/encryption.key" }
+{{- end }}
 - { name: KOMODO_SYNC_DIRECTORY, value: /data/syncs }
 - { name: KOMODO_REPO_DIRECTORY, value: /data/repo-cache }
 {{- range $k, $v := .Values.settings }}

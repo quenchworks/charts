@@ -66,6 +66,11 @@ jobs:
             pub="$(jq -r '.public_key' /tmp/info)"
             [ -n "$pub" ] && [ "$pub" != null ] || { echo "no Core public key: $(head -c 300 /tmp/info)"; return 1; }
             echo "$pub" > /tmp/pub.now
+            # a secret variable is encrypted in MongoDB with encryption.key: created once, readable after the new pod
+            api() { curl -fsS -H 'content-type: application/json' -H "authorization: $tok" -d "$2" "$B/$1"; }
+            [ -e /tmp/var.made ] || { api write/CreateVariable '{"name":"GATE","value":"gate-secret-42","description":"","is_secret":true}' > /tmp/var.made || { echo "CreateVariable failed"; return 1; }; }
+            val="$(api read/GetVariable '{"name":"GATE"}' | jq -r .value)"
+            [ "$val" = gate-secret-42 ] || { echo "secret variable reads back as: $val"; return 1; }
           }
           fwd check
           cp /tmp/pub.now /tmp/pub.first
@@ -75,7 +80,7 @@ jobs:
           [ "$(kubectl get secret rtest-komodo -o jsonpath='{.data.jwt-secret}' | base64 -d)" = "$jwtsec" ]
           fwd check
           cmp -s /tmp/pub.first /tmp/pub.now || { echo "Core key changed across the upgrade: $(cat /tmp/pub.first) -> $(cat /tmp/pub.now)"; exit 1; }
-          echo "komodo: uid 1001, /version $WANT, UI index, admin login, wrong password refused, authorized GetCoreInfo, Core key, admin and JWT secret kept across an upgrade: ok"
+          echo "komodo: uid 1001, /version $WANT, UI index, admin login, wrong password refused, authorized GetCoreInfo, Core key, encrypted variable, admin and JWT secret kept across an upgrade: ok"
 
       - name: Why the install gate failed
         if: failure()

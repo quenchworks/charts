@@ -103,3 +103,9 @@ with `gh attestation verify oci://ghcr.io/quenchworks/images/mlflow --owner quen
 | `tls.existingSecret` | `""` | Use this `kubernetes.io/tls` Secret (1st choice). |
 | `tls.certManager.enabled` | `false` | Request a cert-manager `Certificate` from `tls.certManager.issuerRef` (2nd choice). |
 | `tls.selfSigned.validityDays` | `365` | Otherwise Helm generates a CA + certificate, kept across upgrades. |
+
+## Upgrading to MLflow 3.19
+
+- With workspaces, a `USE` grant alone no longer lists resources: grant read on them.
+- The AI Gateway no longer forwards `x-portkey-*` headers from callers; set them on the endpoint.
+- Scoring errors no longer carry a `stack_trace` field. Read the server log.

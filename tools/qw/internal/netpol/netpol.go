@@ -33,7 +33,7 @@ var netpolAllow = map[string][]string{
 	"headscale":                  {"metrics"},
 	"nats":                       {"monitor"},
 	"postgres-documentdb":        {"metrics"},
-	"recyclarr":                  {"mgmt"}, // /livez and /readyz for the kubelet probes only
+	"recyclarr":                  {"mgmt"},               // /livez and /readyz for the kubelet probes only
 	"zammad":                     {"rails", "websocket"}, // the in-pod nginx on http proxies both over loopback
 }
 

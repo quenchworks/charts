@@ -43,6 +43,17 @@ hosts. Core's private key (`core.key` on the PVC) is what agents trust: keep the
 Core runs one replica: it runs schedules, polling and procedures that a second Core would repeat. Keep `jwt-secret`:
 a new one signs every user out.
 
+## Upgrading to Komodo 2.4
+
+- Back up MongoDB first. Core encrypts the secrets it stores there on the first start, and going
+  back to 2.3 needs that backup.
+- The encryption key is `encryption.key` on the data volume, next to `core.key`. Without it the
+  encrypted values cannot be recovered, so back it up apart from the database. With
+  `persistence.enabled=false` the key is lost with the pod: set `KOMODO_ENCRYPTION_KEY` in
+  `settings` instead.
+- Periphery agents that still use a passkey can no longer connect.
+- A `jwt-secret` of your own must have at least 32 characters.
+
 ## Verify the image
 
 ```bash

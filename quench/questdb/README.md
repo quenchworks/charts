@@ -56,6 +56,13 @@ The data directory (`QDB_ROOT`, `/var/lib/questdb`: `db`, WAL, config, logs) is 
 `persistence.enabled=false` for an ephemeral `emptyDir` (dev/test only), or
 `persistence.existingClaim` to bind a pre-provisioned PVC.
 
+## Upgrading to QuestDB 10.4
+
+Existing materialized views keep refreshing. `CREATE MATERIALIZED VIEW` is stricter: every computed
+column needs an alias, and zero-argument functions need parentheses. Once you change a view's
+columns or query on 10.4 you cannot go back to 10.3. Upstream's full list:
+https://questdb.com/docs/operations/upgrade/#materialized-view-changes
+
 ## Verify the image
 
 ```bash
