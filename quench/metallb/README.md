@@ -35,7 +35,7 @@ L2Advertisement.
 ## What it deploys
 
 - The MetalLB CRDs (`IPAddressPool`, `L2Advertisement`, `BGPPeer`, `BGPAdvertisement`,
-  `Community`, `BFDProfile`, and the status CRDs), verbatim from upstream 0.16.0.
+  `Community`, `BFDProfile`, and the status CRDs), verbatim from upstream 0.16.2.
 - The controller Deployment, which also serves the CRD validation webhook and rotates
   its certificate itself. The webhook configuration, Service and Secret use MetalLB's
   fixed names (`metallb-webhook-*`), so install one MetalLB per cluster.

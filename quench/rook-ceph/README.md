@@ -50,8 +50,14 @@ spec:
 | `cephImage` | ceph 20.2.4 by digest | The image to use in CephClusters (shown in the notes) |
 | `resources` | 100m / 128Mi | Operator resources |
 
-The CRDs (from Rook v1.21.0) install from the chart's `crds/` directory and are not
-removed on uninstall. The RBAC is Rook's own, rendered into the release namespace; its
+The CRDs (from Rook v1.21.5) install from the chart's `crds/` directory and are not
+removed on uninstall. Helm does not update them either, so before an upgrade run:
+
+```sh
+helm show crds oci://ghcr.io/quenchworks/charts/rook-ceph | kubectl apply --server-side --force-conflicts -f -
+```
+
+The RBAC is Rook's own, rendered into the release namespace; its
 object names are fixed because the operator looks them up by name.
 
 ## How it is tested

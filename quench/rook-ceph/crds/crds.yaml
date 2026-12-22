@@ -1,4 +1,4 @@
-# Rook v1.21.0 CRDs, verbatim from deploy/examples/crds.yaml (API schema).
+# Rook v1.21.5 CRDs, verbatim from deploy/examples/crds.yaml (API schema).
 ##############################################################################
 # Create the CRDs that are necessary before creating your Rook cluster.
 # These resources *must* be created before the cluster.yaml or their variants.
@@ -150,6 +150,10 @@ spec:
                     type: string
                   nullable: true
                   type: object
+                message:
+                  maxLength: 500
+                  minLength: 1
+                  type: string
                 mirroringInfo:
                   description: MirroringInfoSpec is the status of the pool/radosnamespace mirroring
                   properties:
@@ -509,6 +513,22 @@ spec:
                         - 1Mi
                       pattern: ^(\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))))?$
                       x-kubernetes-int-or-string: true
+                    technique:
+                      description: |-
+                        The erasure code technique. isa supports reed_sol_van and cauchy; jerasure supports the rest.
+                        If absent, the technique of the cluster's default erasure code profile is used.
+                        Ceph can't change the technique of an existing pool, so choose it when you create the pool.
+                        Changing it later leaves the pool as it is, and Rook reports an error until it's changed back.
+                      enum:
+                        - reed_sol_van
+                        - cauchy
+                        - reed_sol_r6_op
+                        - cauchy_orig
+                        - cauchy_good
+                        - liberation
+                        - blaum_roth
+                        - liber8tion
+                      type: string
                   required:
                     - codingChunks
                     - dataChunks
@@ -714,6 +734,10 @@ spec:
                     type: string
                   nullable: true
                   type: object
+                message:
+                  maxLength: 500
+                  minLength: 1
+                  type: string
                 mirroringInfo:
                   description: MirroringInfoSpec is the status of the pool/radosnamespace mirroring
                   properties:
@@ -1005,7 +1029,7 @@ spec:
                         type: object
                       type: array
                     metadataFilters:
-                      description: Filters based on the object's metadata
+                      description: 'NOT IMPLEMENTED: This setting has no effect. See https://github.com/rook/rook/issues/18360.'
                       items:
                         description: NotificationFilterRule represents a single rule in the Notification Filter spec
                         properties:
@@ -1022,7 +1046,7 @@ spec:
                         type: object
                       type: array
                     tagFilters:
-                      description: Filters based on the object's tags
+                      description: 'NOT IMPLEMENTED: This setting has no effect. See https://github.com/rook/rook/issues/18360.'
                       items:
                         description: NotificationFilterRule represents a single rule in the Notification Filter spec
                         properties:
@@ -1775,10 +1799,10 @@ spec:
                   nullable: true
                   properties:
                     machineDisruptionBudgetNamespace:
-                      description: Deprecated. Namespace to look for MDBs by the machineDisruptionBudgetController
+                      description: 'NOT IMPLEMENTED: This setting has no effect.'
                       type: string
                     manageMachineDisruptionBudgets:
-                      description: Deprecated. This enables management of machinedisruptionbudgets.
+                      description: 'NOT IMPLEMENTED: This setting has no effect.'
                       type: boolean
                     managePodBudgets:
                       description: This enables management of poddisruptionbudgets
@@ -1791,7 +1815,7 @@ spec:
                       format: int64
                       type: integer
                     pgHealthCheckTimeout:
-                      description: 'DEPRECATED: PGHealthCheckTimeout is no longer implemented'
+                      description: 'NOT IMPLEMENTED: This setting has no effect.'
                       format: int64
                       type: integer
                     pgHealthyRegex:
@@ -1865,8 +1889,12 @@ spec:
                             type: boolean
                           probe:
                             description: |-
-                              Probe describes a health check to be performed against a container to determine whether it is
-                              alive or ready to receive traffic.
+                              Probe overrides the timing and thresholds of the probe Rook configures for the daemon. Only
+                              initialDelaySeconds, periodSeconds, timeoutSeconds, successThreshold, failureThreshold and
+                              terminationGracePeriodSeconds are used, subject to Kubernetes' rules for each probe type. The
+                              check itself is always the one Rook generates for the daemon, and any exec, httpGet, tcpSocket
+                              or grpc handler set here is ignored. If Rook has no check to run for this probe, these
+                              settings are ignored.
                             properties:
                               exec:
                                 description: Exec specifies a command to execute in the container.
@@ -2045,8 +2073,12 @@ spec:
                             type: boolean
                           probe:
                             description: |-
-                              Probe describes a health check to be performed against a container to determine whether it is
-                              alive or ready to receive traffic.
+                              Probe overrides the timing and thresholds of the probe Rook configures for the daemon. Only
+                              initialDelaySeconds, periodSeconds, timeoutSeconds, successThreshold, failureThreshold and
+                              terminationGracePeriodSeconds are used, subject to Kubernetes' rules for each probe type. The
+                              check itself is always the one Rook generates for the daemon, and any exec, httpGet, tcpSocket
+                              or grpc handler set here is ignored. If Rook has no check to run for this probe, these
+                              settings are ignored.
                             properties:
                               exec:
                                 description: Exec specifies a command to execute in the container.
@@ -3126,6 +3158,98 @@ spec:
                     interval:
                       description: Interval determines prometheus scrape interval
                       type: string
+                    metricRelabelings:
+                      description: |-
+                        MetricRelabelings are metric relabeling rules applied to the samples scraped by the mgr
+                        and Ceph exporter ServiceMonitors. As with Relabelings, one invalid rule stops the
+                        scraping of both ServiceMonitors.
+                      items:
+                        description: |-
+                          RelabelConfig allows dynamic rewriting of the label set for targets, alerts,
+                          scraped samples and remote write samples.
+
+                          More info: https://prometheus.io/docs/prometheus/latest/configuration/configuration/#relabel_config
+                        properties:
+                          action:
+                            default: replace
+                            description: |-
+                              action to perform based on the regex matching.
+
+                              `Uppercase` and `Lowercase` actions require Prometheus >= v2.36.0.
+                              `DropEqual` and `KeepEqual` actions require Prometheus >= v2.41.0.
+
+                              Default: "Replace"
+                            enum:
+                              - replace
+                              - Replace
+                              - keep
+                              - Keep
+                              - drop
+                              - Drop
+                              - hashmod
+                              - HashMod
+                              - labelmap
+                              - LabelMap
+                              - labeldrop
+                              - LabelDrop
+                              - labelkeep
+                              - LabelKeep
+                              - lowercase
+                              - Lowercase
+                              - uppercase
+                              - Uppercase
+                              - keepequal
+                              - KeepEqual
+                              - dropequal
+                              - DropEqual
+                            type: string
+                          modulus:
+                            description: |-
+                              modulus to take of the hash of the source label values.
+
+                              Only applicable when the action is `HashMod`.
+                            format: int64
+                            minimum: 0
+                            type: integer
+                          regex:
+                            description: regex defines the regular expression against which the extracted value is matched.
+                            type: string
+                          replacement:
+                            description: |-
+                              replacement value against which a Replace action is performed if the
+                              regular expression matches.
+
+                              Regex capture groups are available.
+                            type: string
+                          separator:
+                            description: separator defines the string between concatenated SourceLabels.
+                            type: string
+                          sourceLabels:
+                            description: |-
+                              sourceLabels defines the source labels select values from existing labels. Their content is
+                              concatenated using the configured Separator and matched against the
+                              configured regular expression.
+                            items:
+                              description: |-
+                                LabelName is a valid Prometheus label name.
+                                For Prometheus 3.x, a label name is valid if it contains UTF-8 characters.
+                                For Prometheus 2.x, a label name is only valid if it contains ASCII characters, letters, numbers, as well as underscores.
+                              type: string
+                            type: array
+                          targetLabel:
+                            description: |-
+                              targetLabel defines the label to which the resulting string is written in a replacement.
+
+                              It is mandatory for `Replace`, `HashMod`, `Lowercase`, `Uppercase`,
+                              `KeepEqual` and `DropEqual` actions.
+
+                              Regex capture groups are available.
+                            type: string
+                        type: object
+                      maxItems: 100
+                      minItems: 1
+                      type: array
+                      x-kubernetes-list-type: atomic
                     metricsDisabled:
                       description: |-
                         Whether to disable the metrics reported by Ceph. If false, the prometheus mgr module and Ceph exporter are enabled.
@@ -3206,7 +3330,124 @@ spec:
                       maximum: 65535
                       minimum: 0
                       type: integer
+                    relabelings:
+                      description: |-
+                        Relabelings are target relabeling rules for the mgr and Ceph exporter ServiceMonitors.
+                        They are appended after Rook's own relabeling rules, so they can override labels that
+                        Rook sets, such as the cluster label. When relabeling cluster, keep the value unique per
+                        CephCluster if several CephClusters share a Prometheus or its alert rules, for example by
+                        including the namespace, because Rook's alert rules use cluster to tell CephClusters apart.
+                        prometheus-operator ignores a ServiceMonitor that carries a rule it rejects, so one invalid
+                        rule stops the scraping of both ServiceMonitors.
+                      items:
+                        description: |-
+                          RelabelConfig allows dynamic rewriting of the label set for targets, alerts,
+                          scraped samples and remote write samples.
+
+                          More info: https://prometheus.io/docs/prometheus/latest/configuration/configuration/#relabel_config
+                        properties:
+                          action:
+                            default: replace
+                            description: |-
+                              action to perform based on the regex matching.
+
+                              `Uppercase` and `Lowercase` actions require Prometheus >= v2.36.0.
+                              `DropEqual` and `KeepEqual` actions require Prometheus >= v2.41.0.
+
+                              Default: "Replace"
+                            enum:
+                              - replace
+                              - Replace
+                              - keep
+                              - Keep
+                              - drop
+                              - Drop
+                              - hashmod
+                              - HashMod
+                              - labelmap
+                              - LabelMap
+                              - labeldrop
+                              - LabelDrop
+                              - labelkeep
+                              - LabelKeep
+                              - lowercase
+                              - Lowercase
+                              - uppercase
+                              - Uppercase
+                              - keepequal
+                              - KeepEqual
+                              - dropequal
+                              - DropEqual
+                            type: string
+                          modulus:
+                            description: |-
+                              modulus to take of the hash of the source label values.
+
+                              Only applicable when the action is `HashMod`.
+                            format: int64
+                            minimum: 0
+                            type: integer
+                          regex:
+                            description: regex defines the regular expression against which the extracted value is matched.
+                            type: string
+                          replacement:
+                            description: |-
+                              replacement value against which a Replace action is performed if the
+                              regular expression matches.
+
+                              Regex capture groups are available.
+                            type: string
+                          separator:
+                            description: separator defines the string between concatenated SourceLabels.
+                            type: string
+                          sourceLabels:
+                            description: |-
+                              sourceLabels defines the source labels select values from existing labels. Their content is
+                              concatenated using the configured Separator and matched against the
+                              configured regular expression.
+                            items:
+                              description: |-
+                                LabelName is a valid Prometheus label name.
+                                For Prometheus 3.x, a label name is valid if it contains UTF-8 characters.
+                                For Prometheus 2.x, a label name is only valid if it contains ASCII characters, letters, numbers, as well as underscores.
+                              type: string
+                            type: array
+                          targetLabel:
+                            description: |-
+                              targetLabel defines the label to which the resulting string is written in a replacement.
+
+                              It is mandatory for `Replace`, `HashMod`, `Lowercase`, `Uppercase`,
+                              `KeepEqual` and `DropEqual` actions.
+
+                              Regex capture groups are available.
+                            type: string
+                        type: object
+                      maxItems: 100
+                      minItems: 1
+                      type: array
+                      x-kubernetes-list-type: atomic
+                    scrapeClass:
+                      description: |-
+                        ScrapeClass is the scrape class of the mgr and Ceph exporter ServiceMonitors. It must
+                        name a scrape class defined on every Prometheus resource that selects the ServiceMonitors;
+                        a Prometheus that does not define it ignores them. A scrape class's own relabeling rules
+                        run before Rook's, so they cannot change the cluster label. When unset, the Prometheus
+                        resource's default scrape class applies, if it defines one.
+                      maxLength: 253
+                      minLength: 1
+                      type: string
+                    scrapeTimeoutSeconds:
+                      description: |-
+                        ScrapeTimeoutSeconds determines the timeout of a prometheus scrape, in seconds. It must
+                        not be greater than the scrape interval, which defaults to 10s when unset. Defaults to the
+                        Prometheus global scrape timeout when unset.
+                      format: int64
+                      minimum: 1
+                      type: integer
                   type: object
+                  x-kubernetes-validations:
+                    - message: scrapeTimeoutSeconds must not be greater than interval, which defaults to 10s
+                      rule: '!has(self.scrapeTimeoutSeconds) || (has(self.interval) ? duration(self.interval).getSeconds() : 10) >= self.scrapeTimeoutSeconds'
                 network:
                   description: Network related configuration
                   nullable: true
@@ -4342,7 +4583,7 @@ spec:
                             description: Whether to consume all the storage devices found on a machine
                             type: boolean
                           volumeClaimTemplates:
-                            description: PersistentVolumeClaims to use as storage
+                            description: 'NOT IMPLEMENTED: This setting has no effect. Use storageClassDeviceSets[].volumeClaimTemplates to back OSDs with PVCs.'
                             items:
                               description: VolumeClaimTemplate is a simplified version of K8s corev1's PVC. It has no type meta or status.
                               properties:
@@ -4572,6 +4813,16 @@ spec:
                       format: int32
                       minimum: 1
                       type: integer
+                    osdUpdateFailureDomain:
+                      description: |-
+                        The CRUSH bucket type (e.g. "host" or "rack") that OSDs updated in parallel must share.
+                        Ceph may report OSDs outside the failure domain of the OSD being updated as ok-to-stop;
+                        setting this restricts each batch of updates to OSDs within a single bucket of this type.
+                        If an OSD has no bucket of this type above it in the CRUSH tree, it is updated on its own.
+                        If unset, all OSDs reported as ok-to-stop are updated together.
+                      maxLength: 63
+                      minLength: 1
+                      type: string
                     scheduleAlways:
                       description: Whether to always schedule OSDs on a node even if the node is not currently schedulable or ready
                       type: boolean
@@ -4582,7 +4833,7 @@ spec:
                           config:
                             additionalProperties:
                               type: string
-                            description: Provider-specific device configuration
+                            description: 'NOT IMPLEMENTED: This setting has no effect.'
                             nullable: true
                             type: object
                             x-kubernetes-preserve-unknown-fields: true
@@ -5942,7 +6193,7 @@ spec:
                     useAllNodes:
                       type: boolean
                     volumeClaimTemplates:
-                      description: PersistentVolumeClaims to use as storage
+                      description: 'NOT IMPLEMENTED: This setting has no effect. Use storageClassDeviceSets[].volumeClaimTemplates to back OSDs with PVCs.'
                       items:
                         description: VolumeClaimTemplate is a simplified version of K8s corev1's PVC. It has no type meta or status.
                         properties:
@@ -8077,6 +8328,22 @@ spec:
                               - 1Mi
                             pattern: ^(\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))))?$
                             x-kubernetes-int-or-string: true
+                          technique:
+                            description: |-
+                              The erasure code technique. isa supports reed_sol_van and cauchy; jerasure supports the rest.
+                              If absent, the technique of the cluster's default erasure code profile is used.
+                              Ceph can't change the technique of an existing pool, so choose it when you create the pool.
+                              Changing it later leaves the pool as it is, and Rook reports an error until it's changed back.
+                            enum:
+                              - reed_sol_van
+                              - cauchy
+                              - reed_sol_r6_op
+                              - cauchy_orig
+                              - cauchy_good
+                              - liberation
+                              - blaum_roth
+                              - liber8tion
+                            type: string
                         required:
                           - codingChunks
                           - dataChunks
@@ -8306,6 +8573,22 @@ spec:
                             - 1Mi
                           pattern: ^(\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))))?$
                           x-kubernetes-int-or-string: true
+                        technique:
+                          description: |-
+                            The erasure code technique. isa supports reed_sol_van and cauchy; jerasure supports the rest.
+                            If absent, the technique of the cluster's default erasure code profile is used.
+                            Ceph can't change the technique of an existing pool, so choose it when you create the pool.
+                            Changing it later leaves the pool as it is, and Rook reports an error until it's changed back.
+                          enum:
+                            - reed_sol_van
+                            - cauchy
+                            - reed_sol_r6_op
+                            - cauchy_orig
+                            - cauchy_good
+                            - liberation
+                            - blaum_roth
+                            - liber8tion
+                          type: string
                       required:
                         - codingChunks
                         - dataChunks
@@ -8495,8 +8778,12 @@ spec:
                           type: boolean
                         probe:
                           description: |-
-                            Probe describes a health check to be performed against a container to determine whether it is
-                            alive or ready to receive traffic.
+                            Probe overrides the timing and thresholds of the probe Rook configures for the daemon. Only
+                            initialDelaySeconds, periodSeconds, timeoutSeconds, successThreshold, failureThreshold and
+                            terminationGracePeriodSeconds are used, subject to Kubernetes' rules for each probe type. The
+                            check itself is always the one Rook generates for the daemon, and any exec, httpGet, tcpSocket
+                            or grpc handler set here is ignored. If Rook has no check to run for this probe, these
+                            settings are ignored.
                           properties:
                             exec:
                               description: Exec specifies a command to execute in the container.
@@ -9220,15 +9507,22 @@ spec:
                       type: object
                       x-kubernetes-preserve-unknown-fields: true
                     startupProbe:
-                      description: ProbeSpec is a wrapper around Probe so it can be enabled or disabled for a Ceph daemon
+                      description: |-
+                        StartupProbe configures a startup probe for the MDS daemons, which have none by default. If
+                        StartupProbe.Probe is set, Rook adds a startup probe that runs the MDS liveness check with the
+                        timing and thresholds given there.
                       properties:
                         disabled:
                           description: Disabled determines whether probe is disable or not
                           type: boolean
                         probe:
                           description: |-
-                            Probe describes a health check to be performed against a container to determine whether it is
-                            alive or ready to receive traffic.
+                            Probe overrides the timing and thresholds of the probe Rook configures for the daemon. Only
+                            initialDelaySeconds, periodSeconds, timeoutSeconds, successThreshold, failureThreshold and
+                            terminationGracePeriodSeconds are used, subject to Kubernetes' rules for each probe type. The
+                            check itself is always the one Rook generates for the daemon, and any exec, httpGet, tcpSocket
+                            or grpc handler set here is ignored. If Rook has no check to run for this probe, these
+                            settings are ignored.
                           properties:
                             exec:
                               description: Exec specifies a command to execute in the container.
@@ -9523,6 +9817,10 @@ spec:
                   description: Use only info and put mirroringStatus in it?
                   nullable: true
                   type: object
+                message:
+                  maxLength: 500
+                  minLength: 1
+                  type: string
                 mirroringStatus:
                   description: MirroringStatus is the filesystem mirroring status
                   properties:
@@ -9821,6 +10119,10 @@ spec:
                     type: string
                   nullable: true
                   type: object
+                message:
+                  maxLength: 500
+                  minLength: 1
+                  type: string
                 observedGeneration:
                   description: ObservedGeneration is the latest generation observed by the controller.
                   format: int64
@@ -10563,6 +10865,8 @@ spec:
                                 AdditionalFiles defines any number of additional files that should be mounted into the SSSD
                                 sidecar with a directory root of `/etc/sssd/rook-additional/`.
                                 These files may be referenced by the sssd.conf config file.
+                                Anyone who can edit this field can mount any host path, or any Secret in the namespace, into
+                                the SSSD sidecar.
                               items:
                                 description: |-
                                   AdditionalVolumeMount represents the source from where additional files in pod containers
@@ -10573,7 +10877,8 @@ spec:
                                       SubPath defines the sub-path (subdirectory) of the directory root where the volumeSource will
                                       be mounted. All files/keys in the volume source's volume will be mounted to the subdirectory.
                                       This is not the same as the Kubernetes `subPath` volume mount option.
-                                      Each subPath definition must be unique and must not contain ':'.
+                                      Each subPath definition must be unique and must not contain ':'. A subPath with a '..' path
+                                      element is rejected.
                                     minLength: 1
                                     pattern: ^[^:]+$
                                     type: string
@@ -11316,15 +11621,20 @@ spec:
                     livenessProbe:
                       description: |-
                         A liveness-probe to verify that Ganesha server has valid run-time state.
-                        If LivenessProbe.Disabled is false and LivenessProbe.Probe is nil uses default probe.
+                        Unless LivenessProbe.Disabled is true, the default probe is used, with the timing and
+                        thresholds of LivenessProbe.Probe applied to it.
                       properties:
                         disabled:
                           description: Disabled determines whether probe is disable or not
                           type: boolean
                         probe:
                           description: |-
-                            Probe describes a health check to be performed against a container to determine whether it is
-                            alive or ready to receive traffic.
+                            Probe overrides the timing and thresholds of the probe Rook configures for the daemon. Only
+                            initialDelaySeconds, periodSeconds, timeoutSeconds, successThreshold, failureThreshold and
+                            terminationGracePeriodSeconds are used, subject to Kubernetes' rules for each probe type. The
+                            check itself is always the one Rook generates for the daemon, and any exec, httpGet, tcpSocket
+                            or grpc handler set here is ignored. If Rook has no check to run for this probe, these
+                            settings are ignored.
                           properties:
                             exec:
                               description: Exec specifies a command to execute in the container.
@@ -12121,6 +12431,10 @@ spec:
                         type: string
                     type: object
                   type: array
+                message:
+                  maxLength: 500
+                  minLength: 1
+                  type: string
                 observedGeneration:
                   description: ObservedGeneration is the latest generation observed by the controller.
                   format: int64
@@ -12218,6 +12532,14 @@ spec:
                   description: The number of active gateway instances
                   minimum: 1
                   type: integer
+                interruptMode:
+                  description: |-
+                    InterruptMode controls whether SPDK runs in interrupt mode (true) or poll mode (false).
+                    In interrupt mode, SPDK reactors only consume CPU when processing I/O, dramatically
+                    reducing idle CPU usage. In poll mode, reactors spin at 100% CPU per core for lowest
+                    latency under heavy I/O workloads.
+                    If not set, defaults to true (interrupt mode).
+                  type: boolean
                 labels:
                   additionalProperties:
                     type: string
@@ -12226,15 +12548,20 @@ spec:
                 livenessProbe:
                   description: |-
                     A liveness-probe to verify that gateway has valid run-time state.
-                    If LivenessProbe.Disabled is false and LivenessProbe.Probe is nil uses default probe.
+                    If LivenessProbe is set and LivenessProbe.Disabled is false, the default probe is used, with
+                    the timing and thresholds of LivenessProbe.Probe applied to it.
                   properties:
                     disabled:
                       description: Disabled determines whether probe is disable or not
                       type: boolean
                     probe:
                       description: |-
-                        Probe describes a health check to be performed against a container to determine whether it is
-                        alive or ready to receive traffic.
+                        Probe overrides the timing and thresholds of the probe Rook configures for the daemon. Only
+                        initialDelaySeconds, periodSeconds, timeoutSeconds, successThreshold, failureThreshold and
+                        terminationGracePeriodSeconds are used, subject to Kubernetes' rules for each probe type. The
+                        check itself is always the one Rook generates for the daemon, and any exec, httpGet, tcpSocket
+                        or grpc handler set here is ignored. If Rook has no check to run for this probe, these
+                        settings are ignored.
                       properties:
                         exec:
                           description: Exec specifies a command to execute in the container.
@@ -13051,6 +13378,10 @@ spec:
                         type: string
                     type: object
                   type: array
+                message:
+                  maxLength: 500
+                  minLength: 1
+                  type: string
                 observedGeneration:
                   description: ObservedGeneration is the latest generation observed by the controller.
                   format: int64
@@ -13268,6 +13599,7 @@ spec:
                   description: AccountID associated with the RGW user account
                   maxLength: 20
                   minLength: 20
+                  pattern: ^RGW\d{17}$
                   type: string
                 observedGeneration:
                   description: ObservedGeneration is the latest generation observed by the controller.
@@ -13372,7 +13704,7 @@ spec:
                           description: Create new users in their own tenants of the same name. Possible values are true, false, swift and s3. The latter have the effect of splitting the identity space such that only the indicated protocol will use implicit tenants.
                           type: string
                         revocationInterval:
-                          description: The number of seconds between token revocation checks.
+                          description: 'NOT IMPLEMENTED: This setting has no effect.'
                           nullable: true
                           type: integer
                         serviceUserSecretName:
@@ -13481,6 +13813,22 @@ spec:
                             - 1Mi
                           pattern: ^(\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))))?$
                           x-kubernetes-int-or-string: true
+                        technique:
+                          description: |-
+                            The erasure code technique. isa supports reed_sol_van and cauchy; jerasure supports the rest.
+                            If absent, the technique of the cluster's default erasure code profile is used.
+                            Ceph can't change the technique of an existing pool, so choose it when you create the pool.
+                            Changing it later leaves the pool as it is, and Rook reports an error until it's changed back.
+                          enum:
+                            - reed_sol_van
+                            - cauchy
+                            - reed_sol_r6_op
+                            - cauchy_orig
+                            - cauchy_good
+                            - liberation
+                            - blaum_roth
+                            - liber8tion
+                          type: string
                       required:
                         - codingChunks
                         - dataChunks
@@ -13632,6 +13980,8 @@ spec:
                         The root directory for each additional volume mount is `/var/rgw`.
                         Example: for an additional mount at subPath `ldap`, mounted from a secret that has key
                         `bindpass.secret`, the file would reside at `/var/rgw/ldap/bindpass.secret`.
+                        Anyone who can edit this field can mount any host path, or any Secret in the namespace, into
+                        the RGW pod.
                       items:
                         description: |-
                           AdditionalVolumeMount represents the source from where additional files in pod containers
@@ -13642,7 +13992,8 @@ spec:
                               SubPath defines the sub-path (subdirectory) of the directory root where the volumeSource will
                               be mounted. All files/keys in the volume source's volume will be mounted to the subdirectory.
                               This is not the same as the Kubernetes `subPath` volume mount option.
-                              Each subPath definition must be unique and must not contain ':'.
+                              Each subPath definition must be unique and must not contain ':'. A subPath with a '..' path
+                              element is rejected.
                             minLength: 1
                             pattern: ^[^:]+$
                             type: string
@@ -14748,6 +15099,13 @@ spec:
                             type: string
                           description: The labels-related configuration to add/set on each rgw service.
                           type: object
+                        trafficDistribution:
+                          description: The trafficDistribution to set on each rgw service.
+                          enum:
+                            - PreferClose
+                            - PreferSameZone
+                            - PreferSameNode
+                          type: string
                       type: object
                     sslCertificateRef:
                       description: The name of the secret that stores the ssl certificate for secure rgw connections
@@ -14766,8 +15124,12 @@ spec:
                           type: boolean
                         probe:
                           description: |-
-                            Probe describes a health check to be performed against a container to determine whether it is
-                            alive or ready to receive traffic.
+                            Probe overrides the timing and thresholds of the probe Rook configures for the daemon. Only
+                            initialDelaySeconds, periodSeconds, timeoutSeconds, successThreshold, failureThreshold and
+                            terminationGracePeriodSeconds are used, subject to Kubernetes' rules for each probe type. The
+                            check itself is always the one Rook generates for the daemon, and any exec, httpGet, tcpSocket
+                            or grpc handler set here is ignored. If Rook has no check to run for this probe, these
+                            settings are ignored.
                           properties:
                             exec:
                               description: Exec specifies a command to execute in the container.
@@ -14924,8 +15286,12 @@ spec:
                           type: boolean
                         probe:
                           description: |-
-                            Probe describes a health check to be performed against a container to determine whether it is
-                            alive or ready to receive traffic.
+                            Probe overrides the timing and thresholds of the probe Rook configures for the daemon. Only
+                            initialDelaySeconds, periodSeconds, timeoutSeconds, successThreshold, failureThreshold and
+                            terminationGracePeriodSeconds are used, subject to Kubernetes' rules for each probe type. The
+                            check itself is always the one Rook generates for the daemon, and any exec, httpGet, tcpSocket
+                            or grpc handler set here is ignored. If Rook has no check to run for this probe, these
+                            settings are ignored.
                           properties:
                             exec:
                               description: Exec specifies a command to execute in the container.
@@ -15217,6 +15583,22 @@ spec:
                             - 1Mi
                           pattern: ^(\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))))?$
                           x-kubernetes-int-or-string: true
+                        technique:
+                          description: |-
+                            The erasure code technique. isa supports reed_sol_van and cauchy; jerasure supports the rest.
+                            If absent, the technique of the cluster's default erasure code profile is used.
+                            Ceph can't change the technique of an existing pool, so choose it when you create the pool.
+                            Changing it later leaves the pool as it is, and Rook reports an error until it's changed back.
+                          enum:
+                            - reed_sol_van
+                            - cauchy
+                            - reed_sol_r6_op
+                            - cauchy_orig
+                            - cauchy_good
+                            - liberation
+                            - blaum_roth
+                            - liber8tion
+                          type: string
                       required:
                         - codingChunks
                         - dataChunks
@@ -15387,7 +15769,7 @@ spec:
                         enabled:
                           description: |-
                             Deprecated: use protocol.enableAPIs instead.
-                            Whether to enable S3. This defaults to true (even if protocols.s3 is not present in the CRD). This maintains backwards compatibility, by default S3 is enabled.
+                            Whether to enable S3. This defaults to true (even if protocols.s3 is not present in the CRD). This maintains backwards compatibility – by default S3 is enabled.
                           nullable: true
                           type: boolean
                       type: object
@@ -15591,7 +15973,7 @@ spec:
                                     Name is the StorageClass name. Ceph allows arbitrary name for StorageClasses,
                                     however most clients/libs insist on AWS names so it is recommended to use
                                     one of the valid x-amz-storage-class values for better compatibility:
-                                    REDUCED_REDUNDANCY | STANDARD_IA | ONEZONE_IA | INTELLIGENT_TIERING | GLACIER | DEEP_ARCHIVE | OUTPOSTS | GLACIER_IR | SNOW | EXPRESS_ONEZONE
+                                    REDUCED_REDUNDANCY | STANDARD_IA | ONEZONE_IA | INTELLIGENT_TIERING | GLACIER | DEEP_ARCHIVE | OUTPOSTS | GLACIER_IR | SNOW | EXPRESS_ONEZONE | FSX_OPENZFS | FSX_ONTAP | AWS_BACKUP_WARM | AWS_BACKUP_LOW_COST_WARM
                                     See AWS docs: https://aws.amazon.com/de/s3/storage-classes/
                                   minLength: 1
                                   pattern: ^[a-zA-Z0-9._/-]+$
@@ -15600,7 +15982,7 @@ spec:
                                 - dataPoolName
                                 - name
                               type: object
-                            maxItems: 10
+                            maxItems: 32
                             type: array
                         required:
                           - dataPoolName
@@ -15609,7 +15991,7 @@ spec:
                         type: object
                       type: array
                     preserveRadosNamespaceDataOnDelete:
-                      description: Whether the RADOS namespaces should be preserved on deletion of the object store
+                      description: 'NOT IMPLEMENTED: This setting has no effect. See https://github.com/rook/rook/issues/13921.'
                       type: boolean
                   type: object
                 zone:
@@ -15702,6 +16084,8 @@ spec:
                   nullable: true
                   type: object
                 message:
+                  maxLength: 500
+                  minLength: 1
                   type: string
                 observedGeneration:
                   description: ObservedGeneration is the latest generation observed by the controller.
@@ -16076,6 +16460,68 @@ spec:
                       pattern: ^(\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))))?$
                       x-kubernetes-int-or-string: true
                   type: object
+                secretTemplate:
+                  description: |-
+                    SecretTemplate defines labels and annotations to add to the Secret that
+                    holds this user's credentials, for example to opt the Secret in to a
+                    tool that copies Secrets into other namespaces. Anyone who can edit this
+                    CephObjectStoreUser can use it to hand the credentials to such a tool.
+                    The labels app, user, rook_cluster and rook_object_store, which Rook
+                    sets on this Secret, are reserved.
+                  minProperties: 1
+                  properties:
+                    annotations:
+                      additionalProperties:
+                        description: |-
+                          AnnotationValue is a Kubernetes annotation value of at most 256 KiB. Its
+                          length is also capped at 262144 characters, the most a 256 KiB value can
+                          hold, because the API server needs that bound to accept the CEL rules that
+                          check a template's annotations.
+                        maxLength: 262144
+                        type: string
+                        x-kubernetes-validations:
+                          - message: annotation values must be at most 256 KiB
+                            rule: size(bytes(self)) <= 262144
+                      description: |-
+                        Annotations to add to the Secret, at most 256 KiB in total. The key
+                        cephx-keyring, and keys with a rook.io or *.rook.io prefix, are reserved.
+                      maxProperties: 32
+                      minProperties: 1
+                      type: object
+                      x-kubernetes-validations:
+                        - message: annotation keys must be valid Kubernetes annotation keys
+                          rule: self.all(k, !format.qualifiedName().validate(k.lowerAscii()).hasValue())
+                        - message: annotation key cephx-keyring is reserved by Rook
+                          rule: self.all(k, k != 'cephx-keyring')
+                        - message: annotation keys with a rook.io prefix are reserved by Rook
+                          rule: self.all(k, !k.matches('^([^/]*[.])?rook[.]io/'))
+                        - message: annotations must total at most 256 KiB
+                          rule: self.map(k, size(bytes(k)) + size(bytes(self[k]))).sum() <= 262144
+                    labels:
+                      additionalProperties:
+                        description: |-
+                          LabelValue is a Kubernetes label value: at most 63 characters, empty or
+                          alphanumeric at both ends, with '-', '_' and '.' allowed in between.
+                        maxLength: 63
+                        pattern: ^(([A-Za-z0-9][-A-Za-z0-9_.]*)?[A-Za-z0-9])?$
+                        type: string
+                      description: |-
+                        Labels to add to the Secret. The key do_not_reconcile, and keys with a
+                        rook.io or *.rook.io prefix, are reserved.
+                      maxProperties: 32
+                      minProperties: 1
+                      type: object
+                      x-kubernetes-validations:
+                        - message: label keys must be valid Kubernetes label keys
+                          rule: self.all(k, !format.qualifiedName().validate(k).hasValue())
+                        - message: label key do_not_reconcile is reserved by Rook
+                          rule: self.all(k, k != 'do_not_reconcile')
+                        - message: label keys with a rook.io prefix are reserved by Rook
+                          rule: self.all(k, !k.matches('^([^/]*[.])?rook[.]io/'))
+                  type: object
+                  x-kubernetes-validations:
+                    - message: label keys app, user, rook_cluster and rook_object_store are reserved by Rook
+                      rule: '!has(self.labels) || self.labels.all(k, !(k in [''app'', ''user'', ''rook_cluster'', ''rook_object_store'']))'
                 store:
                   description: The store the user will be created in
                   type: string
@@ -16381,6 +16827,22 @@ spec:
                             - 1Mi
                           pattern: ^(\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))))?$
                           x-kubernetes-int-or-string: true
+                        technique:
+                          description: |-
+                            The erasure code technique. isa supports reed_sol_van and cauchy; jerasure supports the rest.
+                            If absent, the technique of the cluster's default erasure code profile is used.
+                            Ceph can't change the technique of an existing pool, so choose it when you create the pool.
+                            Changing it later leaves the pool as it is, and Rook reports an error until it's changed back.
+                          enum:
+                            - reed_sol_van
+                            - cauchy
+                            - reed_sol_r6_op
+                            - cauchy_orig
+                            - cauchy_good
+                            - liberation
+                            - blaum_roth
+                            - liber8tion
+                          type: string
                       required:
                         - codingChunks
                         - dataChunks
@@ -16605,6 +17067,22 @@ spec:
                             - 1Mi
                           pattern: ^(\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))))?$
                           x-kubernetes-int-or-string: true
+                        technique:
+                          description: |-
+                            The erasure code technique. isa supports reed_sol_van and cauchy; jerasure supports the rest.
+                            If absent, the technique of the cluster's default erasure code profile is used.
+                            Ceph can't change the technique of an existing pool, so choose it when you create the pool.
+                            Changing it later leaves the pool as it is, and Rook reports an error until it's changed back.
+                          enum:
+                            - reed_sol_van
+                            - cauchy
+                            - reed_sol_r6_op
+                            - cauchy_orig
+                            - cauchy_good
+                            - liberation
+                            - blaum_roth
+                            - liber8tion
+                          type: string
                       required:
                         - codingChunks
                         - dataChunks
@@ -16818,7 +17296,7 @@ spec:
                                     Name is the StorageClass name. Ceph allows arbitrary name for StorageClasses,
                                     however most clients/libs insist on AWS names so it is recommended to use
                                     one of the valid x-amz-storage-class values for better compatibility:
-                                    REDUCED_REDUNDANCY | STANDARD_IA | ONEZONE_IA | INTELLIGENT_TIERING | GLACIER | DEEP_ARCHIVE | OUTPOSTS | GLACIER_IR | SNOW | EXPRESS_ONEZONE
+                                    REDUCED_REDUNDANCY | STANDARD_IA | ONEZONE_IA | INTELLIGENT_TIERING | GLACIER | DEEP_ARCHIVE | OUTPOSTS | GLACIER_IR | SNOW | EXPRESS_ONEZONE | FSX_OPENZFS | FSX_ONTAP | AWS_BACKUP_WARM | AWS_BACKUP_LOW_COST_WARM
                                     See AWS docs: https://aws.amazon.com/de/s3/storage-classes/
                                   minLength: 1
                                   pattern: ^[a-zA-Z0-9._/-]+$
@@ -16827,7 +17305,7 @@ spec:
                                 - dataPoolName
                                 - name
                               type: object
-                            maxItems: 10
+                            maxItems: 32
                             type: array
                         required:
                           - dataPoolName
@@ -16836,7 +17314,7 @@ spec:
                         type: object
                       type: array
                     preserveRadosNamespaceDataOnDelete:
-                      description: Whether the RADOS namespaces should be preserved on deletion of the object store
+                      description: 'NOT IMPLEMENTED: This setting has no effect. See https://github.com/rook/rook/issues/13921.'
                       type: boolean
                   type: object
                 zoneGroup:

@@ -53,6 +53,8 @@ the import starts when a pod uses the PVC.
 
 - Uninstall in two steps: `kubectl delete cdi cdi` (the operator removes CDI and the resource's
   finalizer), then `helm uninstall`. The CRD stays, as Helm leaves `crds/` in place.
+- Helm does not update CRDs, so before an upgrade run
+  `helm show crds oci://ghcr.io/quenchworks/charts/cdi-operator | kubectl apply --server-side --force-conflicts -f -`.
 - HTTP imports go through scratch space: CDI adds a scratch PVC from the same storage class, so
   that class needs room for a second copy during the import.
 - VMware (VDDK) imports are not supported: they need VMware's proprietary VDDK library.

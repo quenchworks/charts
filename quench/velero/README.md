@@ -39,8 +39,12 @@ is shown under [Backing up to S3](#backing-up-to-s3) below.
 Velero is CRD-heavy. Helm installs the CRDs from the chart's `crds/` directory
 before the templates on first install. Helm does not upgrade or delete CRDs on
 `helm upgrade` or `helm uninstall`, which is deliberate so an uninstall never
-takes your Backup and Restore objects with it. When you move to a new Velero
-minor version, apply the updated CRDs yourself before upgrading the release.
+takes your Backup and Restore objects with it. Before you upgrade the release,
+apply the updated CRDs yourself:
+
+```sh
+helm show crds oci://ghcr.io/quenchworks/charts/velero | kubectl apply --server-side --force-conflicts -f -
+```
 
 ## Verify the image
 

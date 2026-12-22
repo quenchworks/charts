@@ -1,5 +1,5 @@
 # kgateway's OWN CustomResourceDefinitions, group gateway.kgateway.dev, vendored from
-# the upstream v2.5.2 `kgateway-crds` Helm chart (install/helm/kgateway-crds/templates)
+# the upstream v2.5.3 `kgateway-crds` Helm chart (install/helm/kgateway-crds/templates)
 # and concatenated in a stable order. Regenerate on every appVersion bump; do not
 # hand-edit.
 #
@@ -1793,8 +1793,13 @@ spec:
                   insecureSkipVerify:
                     description: |-
                       InsecureSkipVerify originates TLS but skips verification of the backend's certificate.
+                      It can only be set to true; leave it unset to verify the backend's certificate.
                       WARNING: This is an insecure option that should only be used if the risks are understood.
                     type: boolean
+                    x-kubernetes-validations:
+                    - message: insecureSkipVerify can only be set to true; remove
+                        it to verify the backend certificate
+                      rule: self
                   parameters:
                     description: |-
                       General TLS parameters. See the [envoy docs](https://www.envoyproxy.io/docs/envoy/latest/api-v3/extensions/transport_sockets/tls/v3/common.proto#extensions-transport-sockets-tls-v3-tlsparameters)
@@ -1853,14 +1858,18 @@ spec:
                       If unset, defaults to false.
                     type: boolean
                   sni:
-                    description: The SNI domains that should be considered for TLS
-                      connection
+                    description: |-
+                      Sni is the server name sent in the TLS handshake (Server Name Indication).
+                      When wellKnownCACertificates is System and verifySubjectAltNames is empty,
+                      the backend's certificate must also be valid for this name.
+                      For dynamic forward proxy backends, the request's host is sent and checked instead.
                     minLength: 1
                     type: string
                   verifySubjectAltNames:
                     description: |-
                       Verify that the Subject Alternative Name in the peer certificate is one of the specified values.
-                      note that a root_ca must be provided if this option is used.
+                      When using secretRef or files, a root CA (ca.crt or rootCA) must be provided if this option is used.
+                      When validating against the system CA certificates and this is empty, the certificate must be valid for sni.
                     items:
                       type: string
                     type: array
@@ -1869,10 +1878,19 @@ spec:
                       WellKnownCACertificates specifies whether to use a well-known set of CA
                       certificates for validating the backend's certificate chain. Currently,
                       only the system certificate pool is supported via SDS.
+                      When sni is set and verifySubjectAltNames is empty, the certificate must also
+                      be valid for the sni.
+                      WARNING: If neither sni nor verifySubjectAltNames is set, only the certificate
+                      chain is checked, so any certificate issued by a publicly trusted CA is accepted,
+                      whatever name it was issued for. Dynamic forward proxy backends are the exception:
+                      they always check the certificate against the request's host.
                     maxLength: 253
                     minLength: 1
                     pattern: ^(System|([a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*/([A-Za-z0-9][-A-Za-z0-9_.]{0,61})?[A-Za-z0-9]))$
                     type: string
+                    x-kubernetes-validations:
+                    - message: wellKnownCACertificates only supports System
+                      rule: self == 'System'
                 type: object
                 x-kubernetes-validations:
                 - message: exactly one of the fields in [secretRef files insecureSkipVerify
@@ -13254,6 +13272,13 @@ spec:
                       allowing different listeners on the same port to enforce different mTLS trust boundaries.
                       When configured on a ListenerPolicy targeting a specific listener (via sectionName),
                       it overrides any Gateway-level mTLS configuration for that listener.
+                      When configured on a ListenerPolicy targeting the whole Gateway (no sectionName), it applies to
+                      every TLS-terminating listener of the Gateway, including those of attached ListenerSets, and it
+                      overrides the Gateway's spec.tls.frontend validation (default and perPort) for those listeners.
+                      A ListenerPolicy targeting a specific listener takes precedence over it, even when that policy's CA
+                      certificates cannot be fetched: if it requires client certificates the listener fails, otherwise the
+                      Gateway's spec.tls.frontend validation applies to the listener.
+                      CA certificate references without a namespace are resolved in the ListenerPolicy's namespace.
 
                       Security Note: Per-listener CA certificate validation can be bypassed in scenarios where
                       wildcard listeners (e.g., *.example.com) overlap with more specific hostnames on the same port,
@@ -13266,7 +13291,9 @@ spec:
                         description: |-
                           CACertificateRefs contains references to Kubernetes Secrets or ConfigMaps containing
                           CA certificates. Multiple references will be combined into a single trusted CA pool for the listener.
-                          The referenced Secrets/ConfigMaps must have a ca.crt key containing the PEM data
+                          The referenced Secrets/ConfigMaps must have a ca.crt key containing the PEM data.
+                          A reference without a namespace is resolved in the ListenerPolicy's namespace. A reference to another
+                          namespace requires a ReferenceGrant in that namespace that allows references from ListenerPolicy.
                         items:
                           description: |-
                             ObjectReference identifies an API object including its namespace.
