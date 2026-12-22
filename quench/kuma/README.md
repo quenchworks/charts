@@ -115,6 +115,21 @@ extraEnvVars:
         key: password
 ```
 
+## Upgrading to Kuma 3 (chart 1.1)
+
+Kuma 3 removes the old policy types and changes many defaults, so upgrade the control plane
+before the data planes and test it outside production first.
+
+- **`mode: standalone` is now `mode: zone`.** They are the same mode. The chart translates the old
+  value, so your values file keeps working.
+- **`Mesh.mtls`, `TrafficPermission`, `TrafficRoute` and the other legacy policies are gone.** Move
+  to `MeshIdentity`, `MeshTLS`, `MeshTrafficPermission` and `MeshHTTPRoute` on 2.14 first.
+- **New meshes have no default policies**, and traffic that leaves the mesh is blocked by default.
+- **The built-in gateway is removed**, with `ZoneIngress` and `ZoneEgress` resources.
+- **With the memory store the control plane starts empty**, as after every restart.
+
+Read [Kuma's upgrade guide](https://github.com/kumahq/kuma/blob/master/UPGRADE.md) in full.
+
 ## Uninstall
 
 ```sh
