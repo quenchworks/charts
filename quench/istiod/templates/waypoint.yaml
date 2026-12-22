@@ -1,12 +1,12 @@
-{{- if .Values.waypoint.enabled }}
+{{- if or .Values.waypoint.enabled .Values.gateway.enabled }}
 {{- $name := include "quench-common.fullname" . }}
 {{- if or (ne $name "istiod") (ne .Release.Namespace "istio-system") }}
-{{- fail (printf "waypoint.enabled needs istiod named istiod in istio-system: waypoints dial istiod.istio-system.svc. Got %s in %s. Set fullnameOverride=istiod and install into istio-system." $name .Release.Namespace) }}
+{{- fail (printf "waypoint.enabled and gateway.enabled need istiod named istiod in istio-system: the proxies dial istiod.istio-system.svc. Got %s in %s. Set fullnameOverride=istiod and install into istio-system." $name .Release.Namespace) }}
 {{- end }}
 {{- $w := .Values.waypoint }}
 {{- $image := include "quench-common.image" (dict "Values" (dict "image" $w.image) "Chart" .Chart "Release" .Release) | trimAll "\"" }}
-# istiod renders this template for every Gateway of class istio-waypoint and creates the
-# ServiceAccount, Deployment and Service from it. No webhook: sidecars are not injected.
+# istiod renders the template matching the class of each Gateway (istio-waypoint or istio) and
+# creates the ServiceAccount, Deployment and Service from it. No webhook: sidecars are not injected.
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -33,20 +33,26 @@ data:
         "logAsJson" false
         "logging" (dict "level" "default:info")
         "multiCluster" (dict "clusterName" "")
-        "proxy" (dict "image" $image "clusterDomain" "cluster.local" "logLevel" "warning" "componentLogLevel" "misc:error" "outlierLogPath" "")
+        "proxy" (dict "image" $image "clusterDomain" "cluster.local" "logLevel" "warning" "componentLogLevel" "misc:error" "outlierLogPath" "" "resources" .Values.gateway.resources)
         "waypoint" (dict "resources" $w.resources "affinity" $w.affinity "nodeSelector" $w.nodeSelector "tolerations" $w.tolerations "topologySpreadConstraints" $w.topologySpreadConstraints)
       ) | toPrettyJson | nindent 4 }}
   config: |-
     policy: disabled
     defaultTemplates: []
     templates:
+      {{- if .Values.waypoint.enabled }}
       waypoint: |
 {{ .Files.Get "files/waypoint.yaml" | trim | indent 8 }}
+      {{- end }}
+      {{- if .Values.gateway.enabled }}
+      kube-gateway: |
+{{ .Files.Get "files/kube-gateway.yaml" | trim | indent 8 }}
+      {{- end }}
 {{- if .Values.rbac.create }}
 ---
-# What istiod needs on top of its own ClusterRole to run waypoints: read the Gateway API, report
+# What istiod needs on top of its own ClusterRole to run waypoints and gateways: read the Gateway API, report
 # status, own the istio-* GatewayClasses, publish its CA root to every namespace, and manage the
-# objects behind each waypoint.
+# objects behind each proxy.
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata:

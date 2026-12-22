@@ -27,7 +27,7 @@ if [ "${1:-}" = stack ]; then
   helm install mesh quench/mesh-stack -n "$ns" --create-namespace -f quench/mesh-stack/ci/default-values.yaml --wait --timeout 8m
 else
   for c in istiod istio-cni ztunnel; do helm dependency build "quench/$c" >/dev/null; done
-  helm install istiod quench/istiod -n "$ns" --create-namespace --set fullnameOverride=istiod --set waypoint.enabled=true \
+  helm install istiod quench/istiod -n "$ns" --create-namespace --set fullnameOverride=istiod --set waypoint.enabled=true --set gateway.enabled=true \
     --set 'extraEnvVars[0].name=PILOT_ENABLE_AMBIENT' --set-string 'extraEnvVars[0].value=true' \
     --set 'extraEnvVars[1].name=CA_TRUSTED_NODE_ACCOUNTS' --set "extraEnvVars[1].value=$ns/ztunnel" \
     --wait --timeout 5m
@@ -126,6 +126,82 @@ done
 [ -n "$ok" ] || { echo "GET said: $get"; echo "POST said: $post"; exit 1; }
 bound="$(kubectl -n amb get svc server -o jsonpath='{.status.conditions[?(@.type=="istio.io/WaypointBound")].status}')"
 [ "$bound" = True ] || { echo "istiod did not report the Service as bound to its waypoint (got '$bound')"; exit 1; }
+echo "Istio waypoint: GET routed and marked by the waypoint, POST refused with 404: ok"
+
+# Ingress: a client outside the mesh comes in through a Gateway of class istio, over HTTP and HTTPS
+kubectl create namespace edge
+host=edge-istio.edge.svc.cluster.local
+tmp="$(mktemp -d)"
+openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj "/CN=$host" -addext "subjectAltName=DNS:$host" \
+  -keyout "$tmp/tls.key" -out "$tmp/tls.crt" 2>/dev/null
+kubectl -n edge create secret tls edge-tls --cert="$tmp/tls.crt" --key="$tmp/tls.key"
+kubectl apply -f - <<EOF
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata:
+  name: edge
+  namespace: edge
+  # kind has no load balancer
+  annotations: {networking.istio.io/service-type: ClusterIP}
+spec:
+  gatewayClassName: istio
+  listeners:
+    - {name: http, port: 80, protocol: HTTP, allowedRoutes: {namespaces: {from: All}}}
+    - name: https
+      port: 443
+      protocol: HTTPS
+      tls: {certificateRefs: [{name: edge-tls}]}
+      allowedRoutes: {namespaces: {from: All}}
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: edge
+  namespace: amb
+spec:
+  parentRefs: [{name: edge, namespace: edge}]
+  hostnames: ["$host"]
+  rules:
+    - backendRefs: [{name: server, port: 80}]
+EOF
+kubectl -n edge wait --for=condition=Programmed gateway/edge --timeout=180s
+kubectl -n edge rollout status deploy/edge-istio --timeout=180s
+got="$(kubectl -n edge get pods -l gateway.networking.k8s.io/gateway-name=edge -o jsonpath='{.items[0].spec.containers[0].image}')"
+echo "gateway image: $got"
+case "$got" in ghcr.io/quenchworks/images/istio-proxyv2@sha256:*) ;; *) echo "gateway does not run our image"; exit 1 ;; esac
+kubectl run outside --image=ghcr.io/quenchworks/images/busybox:1.38.0 --command -- sleep 3600
+kubectl wait --for=condition=Ready pod/outside --timeout=120s
+ok=""
+for i in $(seq 1 30); do
+  in="$(kubectl exec outside -- wget -qO- -T 5 "http://$host/" 2>&1 || true)"
+  other="$(kubectl exec outside -- wget -S -qO- -T 5 http://edge-istio.edge/ 2>&1 || true)"
+  grep -qi nginx <<<"$in" && grep -q ' 404 ' <<<"$other" && { ok=1; break; }
+  sleep 3
+done
+[ -n "$ok" ] || { echo "routed host said: $in"; echo "unknown host said: $other"; exit 1; }
+kubectl -n edge port-forward svc/edge-istio 18543:443 >"$tmp/pf.log" 2>&1 &
+pf=$!
+trap 'kill $pf 2>/dev/null || true' EXIT
+tls=""
+for i in $(seq 1 15); do
+  tls="$(curl -sS -m 5 --cacert "$tmp/tls.crt" --resolve "$host:18543:127.0.0.1" "https://$host:18543/" 2>&1 || true)"
+  grep -qi nginx <<<"$tls" && break
+  sleep 2
+done
+grep -qi nginx <<<"$tls" || { echo "HTTPS said: $tls"; cat "$tmp/pf.log"; exit 1; }
+# the hop from the gateway to the pod is mesh mTLS under the gateway's own identity
+gid="spiffe://cluster.local/ns/edge/sa/edge-istio"
+line=""
+for i in $(seq 1 20); do
+  logs="$(kubectl -n "$ns" logs ds/ztunnel --tail=-1 2>&1 || true)"
+  line="$(grep 'connection complete' <<<"$logs" | grep -F "src.identity=\"$gid\"" | grep -F "dst.identity=\"$id\"" | head -1 || true)"
+  [ -n "$line" ] && break
+  sleep 3
+done
+[ -n "$line" ] || { echo "no mesh connection from the gateway's identity"; grep 'connection complete' <<<"$logs" | tail -4; exit 1; }
+echo "$line"
+echo "Istio gateway: HTTP and HTTPS from outside the mesh reach the pod as $gid, unknown host gets 404: ok"
+
 logs="$(kubectl -n "$ns" logs deploy/istiod --tail=-1)"
 if grep -i forbidden <<<"$logs"; then echo "istiod was denied an API call"; exit 1; fi
-echo "Istio waypoint: GET routed and marked by the waypoint, POST refused with 404: ok"
+echo "istiod was denied nothing: ok"

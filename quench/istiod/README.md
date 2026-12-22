@@ -85,6 +85,34 @@ otherwise, because waypoints dial that address. It also lets istiod create Deplo
 ServiceAccounts in any namespace, and ConfigMaps (the CA root) in every one; leave it off if you only
 use L4. If a NetworkPolicy guards your namespace, allow port 15008 to the waypoint pods.
 
+### Gateways (ingress and egress)
+
+`gateway.enabled=true` gives every Gateway of class `istio` its own Envoy, on the same image and with
+the same requirements as waypoints:
+
+```yaml
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata:
+  name: edge
+  namespace: edge
+spec:
+  gatewayClassName: istio
+  listeners:
+    - name: https
+      port: 443
+      protocol: HTTPS
+      tls:
+        certificateRefs: [{name: edge-tls}]   # a kubernetes.io/tls Secret in this namespace
+      allowedRoutes: {namespaces: {from: All}}
+```
+
+Attach HTTPRoutes to it from any namespace. The Service `edge-istio` is a LoadBalancer; without one in
+your cluster, annotate the Gateway with `networking.istio.io/service-type: ClusterIP`. Traffic from the
+gateway to a meshed pod is mutual TLS under the gateway's own identity, and it skips the namespace's
+waypoint unless the Service carries `istio.io/ingress-use-waypoint=true`. The pod binds ports 80 and 443
+as a nonroot user through the safe sysctl `net.ipv4.ip_unprivileged_port_start`.
+
 `AuthorizationPolicy` and the other Istio policies need Istio's CRDs, which this chart does not ship.
 
 ## Configuration
@@ -100,6 +128,8 @@ use L4. If a NetworkPolicy guards your namespace, allow port 15008 to the waypoi
 | `waypoint.enabled` | `false` | Let istiod run waypoint proxies (L7) for ambient namespaces. |
 | `waypoint.image.*` | pinned | `istio-proxyv2`, always pinned by digest. |
 | `waypoint.resources` | 100m / 128Mi, up to 2 CPU / 1Gi | Resources of each waypoint pod. |
+| `gateway.enabled` | `false` | Let istiod run gateways for Gateways of class `istio`, on `waypoint.image`. |
+| `gateway.resources` | 100m / 128Mi, up to 2 CPU / 1Gi | Resources of each gateway pod. |
 | `networkPolicy.*` | enabled, in-cluster only | `allowExternal: true` opens xDS ingress cluster-wide. |
 
 Standard quench-common knobs (`nodeSelector`, `affinity`, `tolerations`,
