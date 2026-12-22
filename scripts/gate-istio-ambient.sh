@@ -75,8 +75,7 @@ grep 'connection complete' <<<"$logs" | tail -4 || true
 echo "$line"
 echo "Istio ambient: istiod, istio-cni and ztunnel $v, request carried over HBONE mTLS ($id on both ends): ok"
 
-# L7. A stack whose istiod predates waypoints has no `waypoint:` in its values and stops here.
-if [ "${1:-}" = stack ] && ! grep -q 'waypoint:' quench/mesh-stack/values.yaml; then echo "stack without waypoints: L4 only"; exit 0; fi
+# L7
 kubectl apply -f - <<'EOF'
 apiVersion: gateway.networking.k8s.io/v1
 kind: Gateway

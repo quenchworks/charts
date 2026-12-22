@@ -5,11 +5,14 @@ in a labelled namespace gets a SPIFFE identity and talks mutual TLS through its 
 with no sidecars and no restarts. All images are QuenchWorks builds: CVE-gated, pinned by digest and
 cosign-signed.
 
-| Component | Chart | Name in the cluster |
-|---|---|---|
-| istiod 1.30.9 (control plane, CA) | istiod 0.0.17 | Deployment and Service `istiod` |
-| Istio CNI node agent 1.30.9 | istio-cni 0.0.14 | DaemonSet `istio-cni-node` |
-| ztunnel 1.30.9 (L4 proxy) | ztunnel 0.0.12 | DaemonSet `ztunnel` |
+| Component | Name in the cluster |
+|---|---|
+| istiod (control plane, CA) | Deployment and Service `istiod` |
+| Istio CNI node agent | DaemonSet `istio-cni-node` |
+| ztunnel (L4 proxy) | DaemonSet `ztunnel` |
+| istio-proxyv2 (L7 waypoint, only where you ask for one) | a Deployment per Gateway of class `istio-waypoint` |
+
+All four run the same Istio version, the chart's `appVersion`.
 
 ## Install
 
@@ -26,17 +29,42 @@ pods on its node. It must go into `istio-system`; the install refuses any other 
 The node's own CNI keeps doing pod networking; istio-cni chains itself after it. Opt one pod out
 of a meshed namespace with the label `istio.io/dataplane-mode=none`.
 
+## Waypoints (L7)
+
+ztunnel works at L4. For HTTP routing, header changes, retries or traffic splitting, install the Gateway
+API CRDs and give the namespace a waypoint:
+
+```bash
+helm install gateway-api-crds oci://ghcr.io/quenchworks/charts/gateway-api-crds   # once per cluster
+kubectl apply -n <ns> -f - <<'EOF'
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata:
+  name: waypoint
+  labels:
+    istio.io/waypoint-for: service
+spec:
+  gatewayClassName: istio-waypoint
+  listeners:
+    - {name: mesh, port: 15008, protocol: HBONE}
+EOF
+kubectl label namespace <ns> istio.io/use-waypoint=waypoint
+```
+
+HTTPRoutes whose `parentRefs` name a Service in that namespace now apply. Waypoints need RBAC that lets
+istiod create Deployments, Services and ServiceAccounts in any namespace; set
+`istiod.waypoint.enabled=false` if you only use L4.
+
 ## Not included
 
-Waypoint proxies (L7 routing and policy) and ingress/egress gateways, which need Istio's Envoy
-proxy image; Istio's CRDs (PeerAuthentication, AuthorizationPolicy, ...), so policies are not
-available yet. Values for each component go under `istiod`, `istio-cni` and `ztunnel`.
+Sidecar injection, ingress and egress gateways, and Istio's CRDs (PeerAuthentication,
+AuthorizationPolicy, ...). Values for each component go under `istiod`, `istio-cni` and `ztunnel`.
 
 ## Release gate
 
-The gate installs this stack into kind, meshes a namespace, and passes only when a client's
-request to a server succeeds AND ztunnel logs that connection over HBONE with SPIFFE identities on
-both ends (mutual TLS).
+The gate installs this stack into kind and meshes a namespace. It passes only when ztunnel logs a
+client's request over HBONE with SPIFFE identities on both ends, and a waypoint then routes a GET,
+refuses a POST and is reported as bound to the Service.
 
 The chart depends on the `quench-common`, `istiod`, `istio-cni` and `ztunnel` charts from
 `oci://ghcr.io/quenchworks/charts`.
