@@ -1,5 +1,5 @@
-# Project Contour CustomResourceDefinitions, v1.33.6, taken verbatim from the
-# upstream release manifest (examples/render/contour.yaml at tag v1.33.6). These are
+# Project Contour CustomResourceDefinitions, v1.34.0, taken verbatim from the
+# upstream release manifest (examples/render/contour.yaml at tag v1.34.0). These are
 # the API schemas the controller serves; they are NOT chart authoring.
 #
 # Files in crds/ are installed by Helm before the templates and are never templated,
@@ -13,10 +13,9 @@ apiVersion: apiextensions.k8s.io/v1
 kind: CustomResourceDefinition
 metadata:
   annotations:
-    controller-gen.kubebuilder.io/version: v0.19.0
+    controller-gen.kubebuilder.io/version: v0.21.0
   name: contourconfigurations.projectcontour.io
 spec:
-  preserveUnknownFields: false
   group: projectcontour.io
   names:
     kind: ContourConfiguration
@@ -111,30 +110,35 @@ spec:
                               single Envoy instance allows to the Kubernetes Service;
                               defaults to 1024.
                             format: int32
+                            minimum: 0
                             type: integer
                           maxPendingRequests:
                             description: The maximum number of pending requests that
                               a single Envoy instance allows to the Kubernetes Service;
                               defaults to 1024.
                             format: int32
+                            minimum: 0
                             type: integer
                           maxRequests:
                             description: The maximum parallel requests a single Envoy
                               instance allows to the Kubernetes Service; defaults
                               to 1024
                             format: int32
+                            minimum: 0
                             type: integer
                           maxRetries:
                             description: The maximum number of parallel retries a
                               single Envoy instance allows to the Kubernetes Service;
                               defaults to 3.
                             format: int32
+                            minimum: 0
                             type: integer
                           perHostMaxConnections:
                             description: |-
                               PerHostMaxConnections is the maximum number of connections
                               that Envoy will allow to each individual host in a cluster.
                             format: int32
+                            minimum: 0
                             type: integer
                         type: object
                       dnsLookupFamily:
@@ -208,6 +212,26 @@ spec:
                               Contour recommends leaving this undefined unless you are sure you must.
                               See: https://www.envoyproxy.io/docs/envoy/latest/api-v3/extensions/transport_sockets/tls/v3/common.proto#extensions-transport-sockets-tls-v3-tlsparameters
                               Note: This list is a superset of what is valid for stock Envoy builds and those using BoringSSL FIPS.
+                            items:
+                              type: string
+                            type: array
+                          ecdhCurves:
+                            description: |-
+                              ECDHCurves defines the ECDH curves that Envoy TLS listeners will use
+                              for key exchange during TLS handshakes. This controls the list of
+                              supported key exchange groups advertised to TLS clients. Curves are
+                              validated against the set that Envoy supports via BoringSSL.
+                              This field is optional; when it is undefined, Envoy's built-in
+                              defaults are used (currently X25519, P-256). When defined, the list
+                              must be in order of preference, with the most preferred curve first.
+                              Curves provided are validated against the following list:
+                                - "X25519"
+                                - "P-256"
+                                - "P-384"
+                                - "P-521"
+                                - "X25519MLKEM768"
+                                - "MLKEM1024"
+                              See: https://www.envoyproxy.io/docs/envoy/latest/api-v3/extensions/transport_sockets/tls/v3/common.proto#extensions-transport-sockets-tls-v3-tlsparameters
                             items:
                               type: string
                             type: array
@@ -297,16 +321,45 @@ spec:
                         properties:
                           algorithm:
                             description: |-
-                              Algorithm selects the response compression type applied in the compression HTTP filter of the default Listener filters.
+                              Algorithm selects a single response compression type applied in the compression HTTP filter of the default Listener filters.
                               Values: `gzip` (default), `brotli`, `zstd`, `disabled`.
-                              Setting this to `disabled` will make Envoy skip "Accept-Encoding: gzip,deflate" request header and always return uncompressed response.
+                              Setting this to `disabled` will make Envoy not compress responses. Responses already compressed by the upstream are passed through unchanged.
+                              Mutually exclusive with Algorithms.
+                              Deprecated: use Algorithms instead. An empty Algorithms list disables compression.
                             enum:
                             - gzip
                             - brotli
                             - zstd
                             - disabled
                             type: string
+                          algorithms:
+                            description: |-
+                              Algorithms selects the response compression types applied in the default HTTP Listener filter chain.
+                              This field is a tri-state:
+                              - omitted: use gzip (default)
+                              - empty list: disable compression
+                              - populated list: install one compressor filter per entry and negotiate from Accept-Encoding
+                              The first entry is preferred if the client accepts it and has no stronger preference.
+                              Values: `gzip`, `brotli`, `zstd`. Cannot include `disabled`; use an empty list to disable.
+                              Mutually exclusive with Algorithm.
+                            items:
+                              description: |-
+                                CompressionAlgorithm defines the type of compression algorithm applied in default HTTP listener filter chain.
+                                Allowable values are defined as names of well known compression algorithms.
+                              enum:
+                              - gzip
+                              - brotli
+                              - zstd
+                              type: string
+                            maxItems: 3
+                            type: array
+                            x-kubernetes-validations:
+                            - message: duplicate compression algorithm
+                              rule: self.all(x, self.exists_one(y, y == x))
                         type: object
+                        x-kubernetes-validations:
+                        - message: only one of algorithm and algorithms can be set
+                          rule: '!(has(self.algorithm) && has(self.algorithms))'
                       connectionBalancer:
                         description: |-
                           ConnectionBalancer. If the value is exact, the listener will use the exact connection balancer
@@ -349,6 +402,28 @@ spec:
                         format: int32
                         minimum: 1
                         type: integer
+                      maxConnectionsToAcceptPerSocketEvent:
+                        description: MaxConnectionsToAcceptPerSocketEvent defines
+                          the maximum number of connections Envoy will accept from
+                          the kernel per event loop iteration. If no value is provided,
+                          Envoy will accept all pending connections at once. It is
+                          recommended to set this to a low value.
+                        format: int32
+                        minimum: 1
+                        type: integer
+                      maxRequestBodyBytes:
+                        description: |-
+                          MaxRequestBodyBytes defines the maximum request body size in bytes for all routes.
+                          Requests with a larger body are rejected with 413. Minimum value is 1.
+                          If not specified, there is no limit.
+                          Note: Not compatible with WebSocket or gRPC client-streaming and
+                          bidirectional streaming calls. The limit counts the total data the client
+                          sends over the connection or call, so long-lived streams are closed once
+                          it is exceeded, even if each message is small. Clients see a connection
+                          reset or a failed gRPC call instead of 413.
+                        format: int64
+                        minimum: 1
+                        type: integer
                       maxRequestsPerConnection:
                         description: |-
                           Defines the maximum requests for downstream connections. If not specified, there is no limit.
@@ -376,6 +451,48 @@ spec:
                         format: int32
                         minimum: 1
                         type: integer
+                      proxyProtocolSettings:
+                        description: |-
+                          ProxyProtocolSettings configures how Envoy uses the PROXY protocol header.
+                          Requires useProxyProtocol.
+                        properties:
+                          httpDestinationPorts:
+                            description: |-
+                              HTTPDestinationPorts lists the PROXY protocol destination ports for which
+                              X-Forwarded-Proto is set to "http", for example 80.
+                            items:
+                              format: int32
+                              maximum: 65535
+                              minimum: 1
+                              type: integer
+                            maxItems: 16
+                            type: array
+                          httpsDestinationPorts:
+                            description: |-
+                              HTTPSDestinationPorts lists the PROXY protocol destination ports for which
+                              X-Forwarded-Proto is set to "https", for example 443, instead of deriving
+                              it from the TLS state of the accepted connection. Use it when a load
+                              balancer terminates TLS and forwards plaintext with PROXY protocol.
+                              At least one of httpsDestinationPorts and httpDestinationPorts must be set,
+                              and a port must not appear in both.
+                            items:
+                              format: int32
+                              maximum: 65535
+                              minimum: 1
+                              type: integer
+                            maxItems: 16
+                            type: array
+                        type: object
+                        x-kubernetes-validations:
+                        - message: at least one of httpsDestinationPorts or httpDestinationPorts
+                            must be set
+                          rule: (has(self.httpsDestinationPorts) && size(self.httpsDestinationPorts)
+                            > 0) || (has(self.httpDestinationPorts) && size(self.httpDestinationPorts)
+                            > 0)
+                        - message: a port must not be in both httpsDestinationPorts
+                            and httpDestinationPorts
+                          rule: '!has(self.httpsDestinationPorts) || !has(self.httpDestinationPorts)
+                            || !self.httpsDestinationPorts.exists(p, p in self.httpDestinationPorts)'
                       serverHeaderTransformation:
                         description: |-
                           Defines the action to be applied to the Server header on the response path.
@@ -449,6 +566,42 @@ spec:
                             items:
                               type: string
                             type: array
+                          ecdhCurves:
+                            description: |-
+                              ECDHCurves defines the ECDH curves that Envoy TLS listeners will use
+                              for key exchange during TLS handshakes. This controls the list of
+                              supported key exchange groups advertised to TLS clients. Curves are
+                              validated against the set that Envoy supports via BoringSSL.
+                              This field is optional; when it is undefined, Envoy's built-in
+                              defaults are used (currently X25519, P-256). When defined, the list
+                              must be in order of preference, with the most preferred curve first.
+                              Curves provided are validated against the following list:
+                                - "X25519"
+                                - "P-256"
+                                - "P-384"
+                                - "P-521"
+                                - "X25519MLKEM768"
+                                - "MLKEM1024"
+                              See: https://www.envoyproxy.io/docs/envoy/latest/api-v3/extensions/transport_sockets/tls/v3/common.proto#extensions-transport-sockets-tls-v3-tlsparameters
+                            items:
+                              type: string
+                            type: array
+                          fingerprint:
+                            description: |-
+                              Fingerprint defines TLS fingerprinting configuration
+                              for the TLS Inspector listener filter.
+                            properties:
+                              ja3:
+                                description: |-
+                                  JA3 enables JA3 fingerprinting in the TLS Inspector.
+                                  When true, populates JA3 hash in dynamic metadata.
+                                type: boolean
+                              ja4:
+                                description: |-
+                                  JA4 enables JA4 fingerprinting in the TLS Inspector.
+                                  When true, populates JA4 hash in dynamic metadata.
+                                type: boolean
+                            type: object
                           maximumProtocolVersion:
                             description: |-
                               MaximumProtocolVersion is the maximum TLS version this vhost should
@@ -470,6 +623,10 @@ spec:
                           Contour's default is false.
                         type: boolean
                     type: object
+                    x-kubernetes-validations:
+                    - message: proxyProtocolSettings requires useProxyProtocol
+                      rule: '!has(self.proxyProtocolSettings) || (has(self.useProxyProtocol)
+                        && self.useProxyProtocol)'
                   logging:
                     description: Logging defines how Envoy's logs can be configured.
                     properties:
@@ -574,6 +731,21 @@ spec:
                       port:
                         description: Defines the health port.
                         type: integer
+                    type: object
+                  runtimeSettings:
+                    additionalProperties:
+                      type: string
+                    description: |-
+                      RuntimeSettings allows overriding arbitrary Envoy runtime settings,
+                      intended for cases such as disabling a new Envoy feature that breaks existing functionality.
+                      Note that any settings managed by Contour will take precedence and overwrite user-defined values for the same keys.
+                      Keys are not validated and unrecognized keys are silently ignored.
+                      See https://www.envoyproxy.io/docs/envoy/latest/intro/arch_overview/operations/runtime
+                      The following runtime keys are managed by Contour and cannot be overridden:
+                      - re2.max_program_size.error_level (always set)
+                      - re2.max_program_size.warn_level (always set)
+                      - http.max_requests_per_io_cycle (set when spec.envoy.listener.maxRequestsPerIOCycle is configured)
+                      - envoy.resource_limits.listener.<name>.connection_limit (set when spec.envoy.listener.maxConnectionsPerListener is configured)
                     type: object
                   service:
                     description: |-
@@ -684,7 +856,7 @@ spec:
               globalExtAuth:
                 description: |-
                   GlobalExternalAuthorization allows envoys external authorization filter
-                  to be enabled for all virtual hosts.
+                  to be enabled for all HTTPProxy virtual hosts.
                 properties:
                   authPolicy:
                     description: |-
@@ -738,6 +910,91 @@ spec:
                       set in most cases. It is intended for use only while migrating applications
                       from internal authorization to Contour external authorization.
                     type: boolean
+                  httpSettings:
+                    description: HTTPAuthorizationServerSettings defines configurations
+                      for interacting with an external HTTP authorization server.
+                    properties:
+                      allowedAuthorizationHeaders:
+                        description: |-
+                          AllowedAuthorizationHeaders specifies client request headers that will be sent to the authorization server.
+                          Host, Method, Path, Content-Length, and Authorization headers are additionally included in the list.
+                        items:
+                          description: |-
+                            HTTPAuthorizationServerAllowedHeaders specifies how to conditionally match against allowed headers
+                            in the context of HTTP authorization. Regex support is intentionally excluded to simplify the user
+                            experience and prevent potential issues. Only one of Prefix, Exact, Suffix or Contains must be provided.
+                          properties:
+                            contains:
+                              description: Contains specifies a substring that must
+                                be present in the header name.
+                              type: string
+                            exact:
+                              description: Exact specifies a string that the header
+                                name must be equal to.
+                              type: string
+                            ignoreCase:
+                              description: IgnoreCase specifies whether string matching
+                                should be case-insensitive.
+                              type: boolean
+                            prefix:
+                              description: Prefix defines a prefix match for the header
+                                name.
+                              type: string
+                            suffix:
+                              description: Suffix defines a suffix match for a header
+                                name.
+                              type: string
+                          type: object
+                          x-kubernetes-validations:
+                          - message: only one of prefix, suffix, exact, and contains
+                              should be set in the allowedHeader
+                            rule: '(has(self.exact) ? 1 : 0) + (has(self.prefix) ?
+                              1 : 0) + (has(self.suffix) ? 1 : 0) + (has(self.contains)
+                              ? 1 : 0) == 1'
+                        type: array
+                      allowedUpstreamHeaders:
+                        description: |-
+                          AllowedUpstreamHeaders specifies response headers from the authorization server
+                          that may be added to the original client request before sending it to the upstream.
+                        items:
+                          description: |-
+                            HTTPAuthorizationServerAllowedHeaders specifies how to conditionally match against allowed headers
+                            in the context of HTTP authorization. Regex support is intentionally excluded to simplify the user
+                            experience and prevent potential issues. Only one of Prefix, Exact, Suffix or Contains must be provided.
+                          properties:
+                            contains:
+                              description: Contains specifies a substring that must
+                                be present in the header name.
+                              type: string
+                            exact:
+                              description: Exact specifies a string that the header
+                                name must be equal to.
+                              type: string
+                            ignoreCase:
+                              description: IgnoreCase specifies whether string matching
+                                should be case-insensitive.
+                              type: boolean
+                            prefix:
+                              description: Prefix defines a prefix match for the header
+                                name.
+                              type: string
+                            suffix:
+                              description: Suffix defines a suffix match for a header
+                                name.
+                              type: string
+                          type: object
+                          x-kubernetes-validations:
+                          - message: only one of prefix, suffix, exact, and contains
+                              should be set in the allowedHeader
+                            rule: '(has(self.exact) ? 1 : 0) + (has(self.prefix) ?
+                              1 : 0) + (has(self.suffix) ? 1 : 0) + (has(self.contains)
+                              ? 1 : 0) == 1'
+                        type: array
+                      pathPrefix:
+                        description: PathPrefix Sets a prefix to the value of authorization
+                          request header Path.
+                        type: string
+                    type: object
                   responseTimeout:
                     description: |-
                       ResponseTimeout configures maximum time to wait for a check response from the authorization server.
@@ -745,6 +1002,19 @@ spec:
                       Valid time units are "ns", "us" (or "µs"), "ms", "s", "m", "h".
                       The string "infinity" is also a valid input and specifies no timeout.
                     pattern: ^(((\d*(\.\d*)?h)|(\d*(\.\d*)?m)|(\d*(\.\d*)?s)|(\d*(\.\d*)?ms)|(\d*(\.\d*)?us)|(\d*(\.\d*)?µs)|(\d*(\.\d*)?ns))+|infinity|infinite)$
+                    type: string
+                    x-kubernetes-validations:
+                    - message: must be less than 4294967296s
+                      rule: self == 'infinity' || self == 'infinite' || duration(self)
+                        < duration('4294967296s')
+                  serviceType:
+                    default: grpc
+                    description: |-
+                      ServiceType sets the protocol used to communicate with
+                      the external authorization server.
+                    enum:
+                    - http
+                    - grpc
                     type: string
                   withRequestBody:
                     description: WithRequestBody specifies configuration for sending
@@ -767,6 +1037,9 @@ spec:
                         type: boolean
                     type: object
                 type: object
+                x-kubernetes-validations:
+                - message: httpSettings can only be set when serviceType is 'http'
+                  rule: '!has(self.httpSettings) || self.serviceType == ''http'''
               health:
                 description: |-
                   Health defines the endpoints Contour uses to serve health checks.
@@ -949,6 +1222,7 @@ spec:
                                         description: HeaderName defines the name of
                                           the header to look for on the request.
                                         minLength: 1
+                                        pattern: ^[^\x00\r\n]*$
                                         type: string
                                     required:
                                     - descriptorKey
@@ -1000,6 +1274,8 @@ spec:
                                               description: |-
                                                 Name is the name of the header to match against. Name is required.
                                                 Header names are case insensitive.
+                                              minLength: 1
+                                              pattern: ^[^\x00\r\n]*$
                                               type: string
                                             notcontains:
                                               description: |-
@@ -1104,6 +1380,11 @@ spec:
                 description: Tracing defines properties for exporting trace data to
                   OpenTelemetry.
                 properties:
+                  clientSampling:
+                    description: |-
+                      ClientSampling defines the sampling rate when x-client-trace-id header is set.
+                      contour's default is 100.
+                    type: string
                   customTags:
                     description: CustomTags defines a list of custom tags with unique
                       tag name.
@@ -1159,6 +1440,11 @@ spec:
                   overallSampling:
                     description: |-
                       OverallSampling defines the sampling rate of trace data.
+                      contour's default is 100.
+                    type: string
+                  randomSampling:
+                    description: |-
+                      RandomSampling defines the random sampling rate for all requests.
                       contour's default is 100.
                     type: string
                   serviceName:
@@ -1412,10 +1698,9 @@ apiVersion: apiextensions.k8s.io/v1
 kind: CustomResourceDefinition
 metadata:
   annotations:
-    controller-gen.kubebuilder.io/version: v0.19.0
+    controller-gen.kubebuilder.io/version: v0.21.0
   name: extensionservices.projectcontour.io
 spec:
-  preserveUnknownFields: false
   group: projectcontour.io
   names:
     kind: ExtensionService
@@ -1466,35 +1751,40 @@ spec:
                     description: The maximum number of connections that a single Envoy
                       instance allows to the Kubernetes Service; defaults to 1024.
                     format: int32
+                    minimum: 0
                     type: integer
                   maxPendingRequests:
                     description: The maximum number of pending requests that a single
                       Envoy instance allows to the Kubernetes Service; defaults to
                       1024.
                     format: int32
+                    minimum: 0
                     type: integer
                   maxRequests:
                     description: The maximum parallel requests a single Envoy instance
                       allows to the Kubernetes Service; defaults to 1024
                     format: int32
+                    minimum: 0
                     type: integer
                   maxRetries:
                     description: The maximum number of parallel retries a single Envoy
                       instance allows to the Kubernetes Service; defaults to 3.
                     format: int32
+                    minimum: 0
                     type: integer
                   perHostMaxConnections:
                     description: |-
                       PerHostMaxConnections is the maximum number of connections
                       that Envoy will allow to each individual host in a cluster.
                     format: int32
+                    minimum: 0
                     type: integer
                 type: object
               loadBalancerPolicy:
                 description: |-
-                  The policy for load balancing GRPC service requests. Note that the
+                  The policy for load balancing service requests. Note that the
                   `Cookie` and `RequestHash` load balancing strategies cannot be used
-                  here.
+                  here for GRPC service requests.
                 properties:
                   requestHashPolicies:
                     description: |-
@@ -1568,8 +1858,9 @@ spec:
               protocol:
                 description: |-
                   Protocol may be used to specify (or override) the protocol used to reach this Service.
-                  Values may be h2 or h2c. If omitted, protocol-selection falls back on Service annotations.
+                  Values may be h2, h2c or http/1.1. If omitted, protocol-selection falls back on Service annotations.
                 enum:
+                - http/1.1
                 - h2
                 - h2c
                 type: string
@@ -1585,7 +1876,7 @@ spec:
               services:
                 description: |-
                   Services specifies the set of Kubernetes Service resources that
-                  receive GRPC extension API requests.
+                  receive extension API requests.
                   If no weights are specified for any of the entries in
                   this array, traffic will be spread evenly across all the
                   services.
@@ -1612,6 +1903,7 @@ spec:
                       description: Weight defines proportion of traffic to balance
                         to the Kubernetes Service.
                       format: int32
+                      minimum: 0
                       type: integer
                   required:
                   - name
@@ -1663,12 +1955,14 @@ spec:
                       Deprecated: migrate to using the plural field subjectNames.
                     maxLength: 250
                     minLength: 1
+                    pattern: ^[^\x00\r\n]*$
                     type: string
                   subjectNames:
                     description: |-
                       List of keys, of which at least one is expected to be present in the 'subjectAltName of the
                       presented certificate.
                     items:
+                      pattern: ^[^\x00\r\n]*$
                       type: string
                     maxItems: 8
                     minItems: 1
@@ -1892,10 +2186,9 @@ apiVersion: apiextensions.k8s.io/v1
 kind: CustomResourceDefinition
 metadata:
   annotations:
-    controller-gen.kubebuilder.io/version: v0.19.0
+    controller-gen.kubebuilder.io/version: v0.21.0
   name: httpproxies.projectcontour.io
 spec:
-  preserveUnknownFields: false
   group: projectcontour.io
   names:
     kind: HTTPProxy
@@ -1915,6 +2208,10 @@ spec:
     - description: Secret with TLS credentials
       jsonPath: .spec.virtualhost.tls.secretName
       name: TLS Secret
+      type: string
+    - description: Ingress class that this HTTPProxy belongs to
+      jsonPath: .spec.ingressClassName
+      name: Ingress Class
       type: string
     - description: The current status of the HTTPProxy
       jsonPath: .status.currentStatus
@@ -1999,6 +2296,8 @@ spec:
                                 description: |-
                                   Name is the name of the header to match against. Name is required.
                                   Header names are case insensitive.
+                                minLength: 1
+                                pattern: ^[^\x00\r\n]*$
                                 type: string
                               notcontains:
                                 description: |-
@@ -2063,6 +2362,7 @@ spec:
                                 description: |-
                                   Name is the name of the query parameter to match against. Name is required.
                                   Query parameter names are case insensitive.
+                                minLength: 1
                                 type: string
                               prefix:
                                 description: Prefix defines a prefix match for the
@@ -2096,6 +2396,7 @@ spec:
                       type: array
                     name:
                       description: Name of the HTTPProxy
+                      minLength: 1
                       type: string
                     namespace:
                       description: Namespace of the HTTPProxy to include. Defaults
@@ -2179,6 +2480,8 @@ spec:
                                 description: |-
                                   Name is the name of the header to match against. Name is required.
                                   Header names are case insensitive.
+                                minLength: 1
+                                pattern: ^[^\x00\r\n]*$
                                 type: string
                               notcontains:
                                 description: |-
@@ -2243,6 +2546,7 @@ spec:
                                 description: |-
                                   Name is the name of the query parameter to match against. Name is required.
                                   Query parameter names are case insensitive.
+                                minLength: 1
                                 type: string
                               prefix:
                                 description: Prefix defines a prefix match for the
@@ -2402,19 +2706,35 @@ spec:
                             The value of the host header in the HTTP health check request.
                             If left empty (default value), the name "contour-envoy-healthcheck"
                             will be used.
+                          pattern: ^[^\x00-\x08\x0A-\x1F\x7F]*$
                           type: string
                         intervalSeconds:
                           description: The interval (seconds) between health checks
                           format: int64
+                          maximum: 9223372035
+                          minimum: 0
+                          type: integer
+                        panicThreshold:
+                          description: |-
+                            The percentage of healthy hosts below which Envoy enters panic mode and
+                            balances traffic across all hosts, including unhealthy ones.
+                            Must be within the range [0,100]. If not specified or set to 0, panic mode is disabled.
+                          format: int32
+                          maximum: 100
+                          minimum: 0
                           type: integer
                         path:
                           description: HTTP endpoint used to perform health checks
                             on upstream service
+                          minLength: 1
+                          pattern: ^[^\x00-\x08\x0A-\x1F\x7F]*$
                           type: string
                         timeoutSeconds:
                           description: The time to wait (seconds) for a health check
                             response
                           format: int64
+                          maximum: 9223372035
+                          minimum: 0
                           type: integer
                         unhealthyThresholdCount:
                           description: The number of unhealthy health checks required
@@ -2452,6 +2772,7 @@ spec:
                             MaxInternalRedirects An internal redirect is not handled, unless the number of previous internal
                             redirects that a downstream request has encountered is lower than this value.
                           format: int32
+                          minimum: 0
                           type: integer
                         redirectResponseCodes:
                           description: |-
@@ -2468,6 +2789,7 @@ spec:
                             - 308
                             format: int32
                             type: integer
+                          maxItems: 5
                           type: array
                       type: object
                     ipAllowPolicy:
@@ -2651,6 +2973,7 @@ spec:
                                   Replacement is the string that the routing path prefix
                                   will be replaced with. This must not be empty.
                                 minLength: 1
+                                pattern: ^[^\x00\r\n]*$
                                 type: string
                             required:
                             - replacement
@@ -2726,6 +3049,7 @@ spec:
                                                 name of the header to look for on
                                                 the request.
                                               minLength: 1
+                                              pattern: ^[^\x00\r\n]*$
                                               type: string
                                           required:
                                           - descriptorKey
@@ -2777,6 +3101,8 @@ spec:
                                                     description: |-
                                                       Name is the name of the header to match against. Name is required.
                                                       Header names are case insensitive.
+                                                    minLength: 1
+                                                    pattern: ^[^\x00\r\n]*$
                                                     type: string
                                                   notcontains:
                                                     description: |-
@@ -2851,6 +3177,7 @@ spec:
                                 Burst defines the number of requests above the requests per
                                 unit that should be allowed within a short period of time.
                               format: int32
+                              minimum: 0
                               type: integer
                             requests:
                               description: |-
@@ -2869,6 +3196,7 @@ spec:
                                 properties:
                                   name:
                                     description: Name represents a key of a header
+                                    maxLength: 16384
                                     minLength: 1
                                     type: string
                                   value:
@@ -2922,6 +3250,7 @@ spec:
                           description: Remove specifies a list of HTTP header names
                             to remove.
                           items:
+                            maxLength: 16384
                             type: string
                           type: array
                         set:
@@ -2934,6 +3263,7 @@ spec:
                             properties:
                               name:
                                 description: Name represents a key of a header
+                                maxLength: 16384
                                 minLength: 1
                                 type: string
                               value:
@@ -2966,7 +3296,7 @@ spec:
                             original on the request. The path must start with a
                             leading slash.
                             Note: Only one of Path or Prefix can be defined.
-                          pattern: ^\/.*$
+                          pattern: ^\/[^\x00\r\n]*$
                           type: string
                         port:
                           description: |-
@@ -2982,7 +3312,7 @@ spec:
                             Prefix defines the value to swap the matched prefix or path with.
                             The prefix must start with a leading slash.
                             Note: Only one of Path or Prefix can be defined.
-                          pattern: ^\/.*$
+                          pattern: ^\/[^\x00\r\n]*$
                           type: string
                         scheme:
                           description: |-
@@ -3015,6 +3345,7 @@ spec:
                           description: Remove specifies a list of HTTP header names
                             to remove.
                           items:
+                            maxLength: 16384
                             type: string
                           type: array
                         set:
@@ -3027,6 +3358,7 @@ spec:
                             properties:
                               name:
                                 description: Name represents a key of a header
+                                maxLength: 16384
                                 minLength: 1
                                 type: string
                               value:
@@ -3065,6 +3397,7 @@ spec:
                             This field is only respected when you include `retriable-status-codes` in the `RetryOn` field.
                           items:
                             format: int32
+                            minimum: 0
                             type: integer
                           type: array
                         retryOn:
@@ -3224,6 +3557,7 @@ spec:
                                 description: Remove specifies a list of HTTP header
                                   names to remove.
                                 items:
+                                  maxLength: 16384
                                   type: string
                                 type: array
                               set:
@@ -3236,6 +3570,7 @@ spec:
                                   properties:
                                     name:
                                       description: Name represents a key of a header
+                                      maxLength: 16384
                                       minLength: 1
                                       type: string
                                     value:
@@ -3258,6 +3593,7 @@ spec:
                                 description: Remove specifies a list of HTTP header
                                   names to remove.
                                 items:
+                                  maxLength: 16384
                                   type: string
                                 type: array
                               set:
@@ -3270,6 +3606,7 @@ spec:
                                   properties:
                                     name:
                                       description: Name represents a key of a header
+                                      maxLength: 16384
                                       minLength: 1
                                       type: string
                                     value:
@@ -3337,12 +3674,14 @@ spec:
                                   Deprecated: migrate to using the plural field subjectNames.
                                 maxLength: 250
                                 minLength: 1
+                                pattern: ^[^\x00\r\n]*$
                                 type: string
                               subjectNames:
                                 description: |-
                                   List of keys, of which at least one is expected to be present in the 'subjectAltName of the
                                   presented certificate.
                                 items:
+                                  pattern: ^[^\x00\r\n]*$
                                   type: string
                                 maxItems: 8
                                 minItems: 1
@@ -3359,6 +3698,7 @@ spec:
                             description: Weight defines percentage of traffic to balance
                               traffic
                             format: int64
+                            maximum: 4294967295
                             minimum: 0
                             type: integer
                         required:
@@ -3402,20 +3742,35 @@ spec:
                         description: The number of healthy health checks required
                           before a host is marked healthy
                         format: int32
+                        minimum: 0
                         type: integer
                       intervalSeconds:
                         description: The interval (seconds) between health checks
                         format: int64
+                        maximum: 9223372035
+                        minimum: 0
+                        type: integer
+                      panicThreshold:
+                        description: |-
+                          The percentage of healthy hosts below which Envoy enters panic mode and
+                          balances traffic across all hosts, including unhealthy ones.
+                          Must be within the range [0,100]. If not specified or set to 0, panic mode is disabled.
+                        format: int32
+                        maximum: 100
+                        minimum: 0
                         type: integer
                       timeoutSeconds:
                         description: The time to wait (seconds) for a health check
                           response
                         format: int64
+                        maximum: 9223372035
+                        minimum: 0
                         type: integer
                       unhealthyThresholdCount:
                         description: The number of unhealthy health checks required
                           before a host is marked unhealthy
                         format: int32
+                        minimum: 0
                         type: integer
                     type: object
                   include:
@@ -3636,6 +3991,7 @@ spec:
                               description: Remove specifies a list of HTTP header
                                 names to remove.
                               items:
+                                maxLength: 16384
                                 type: string
                               type: array
                             set:
@@ -3648,6 +4004,7 @@ spec:
                                 properties:
                                   name:
                                     description: Name represents a key of a header
+                                    maxLength: 16384
                                     minLength: 1
                                     type: string
                                   value:
@@ -3670,6 +4027,7 @@ spec:
                               description: Remove specifies a list of HTTP header
                                 names to remove.
                               items:
+                                maxLength: 16384
                                 type: string
                               type: array
                             set:
@@ -3682,6 +4040,7 @@ spec:
                                 properties:
                                   name:
                                     description: Name represents a key of a header
+                                    maxLength: 16384
                                     minLength: 1
                                     type: string
                                   value:
@@ -3749,12 +4108,14 @@ spec:
                                 Deprecated: migrate to using the plural field subjectNames.
                               maxLength: 250
                               minLength: 1
+                              pattern: ^[^\x00\r\n]*$
                               type: string
                             subjectNames:
                               description: |-
                                 List of keys, of which at least one is expected to be present in the 'subjectAltName of the
                                 presented certificate.
                               items:
+                                pattern: ^[^\x00\r\n]*$
                                 type: string
                               maxItems: 8
                               minItems: 1
@@ -3771,6 +4132,7 @@ spec:
                           description: Weight defines percentage of traffic to balance
                             traffic
                           format: int64
+                          maximum: 4294967295
                           minimum: 0
                           type: integer
                       required:
@@ -3845,6 +4207,91 @@ spec:
                           set in most cases. It is intended for use only while migrating applications
                           from internal authorization to Contour external authorization.
                         type: boolean
+                      httpSettings:
+                        description: HTTPAuthorizationServerSettings defines configurations
+                          for interacting with an external HTTP authorization server.
+                        properties:
+                          allowedAuthorizationHeaders:
+                            description: |-
+                              AllowedAuthorizationHeaders specifies client request headers that will be sent to the authorization server.
+                              Host, Method, Path, Content-Length, and Authorization headers are additionally included in the list.
+                            items:
+                              description: |-
+                                HTTPAuthorizationServerAllowedHeaders specifies how to conditionally match against allowed headers
+                                in the context of HTTP authorization. Regex support is intentionally excluded to simplify the user
+                                experience and prevent potential issues. Only one of Prefix, Exact, Suffix or Contains must be provided.
+                              properties:
+                                contains:
+                                  description: Contains specifies a substring that
+                                    must be present in the header name.
+                                  type: string
+                                exact:
+                                  description: Exact specifies a string that the header
+                                    name must be equal to.
+                                  type: string
+                                ignoreCase:
+                                  description: IgnoreCase specifies whether string
+                                    matching should be case-insensitive.
+                                  type: boolean
+                                prefix:
+                                  description: Prefix defines a prefix match for the
+                                    header name.
+                                  type: string
+                                suffix:
+                                  description: Suffix defines a suffix match for a
+                                    header name.
+                                  type: string
+                              type: object
+                              x-kubernetes-validations:
+                              - message: only one of prefix, suffix, exact, and contains
+                                  should be set in the allowedHeader
+                                rule: '(has(self.exact) ? 1 : 0) + (has(self.prefix)
+                                  ? 1 : 0) + (has(self.suffix) ? 1 : 0) + (has(self.contains)
+                                  ? 1 : 0) == 1'
+                            type: array
+                          allowedUpstreamHeaders:
+                            description: |-
+                              AllowedUpstreamHeaders specifies response headers from the authorization server
+                              that may be added to the original client request before sending it to the upstream.
+                            items:
+                              description: |-
+                                HTTPAuthorizationServerAllowedHeaders specifies how to conditionally match against allowed headers
+                                in the context of HTTP authorization. Regex support is intentionally excluded to simplify the user
+                                experience and prevent potential issues. Only one of Prefix, Exact, Suffix or Contains must be provided.
+                              properties:
+                                contains:
+                                  description: Contains specifies a substring that
+                                    must be present in the header name.
+                                  type: string
+                                exact:
+                                  description: Exact specifies a string that the header
+                                    name must be equal to.
+                                  type: string
+                                ignoreCase:
+                                  description: IgnoreCase specifies whether string
+                                    matching should be case-insensitive.
+                                  type: boolean
+                                prefix:
+                                  description: Prefix defines a prefix match for the
+                                    header name.
+                                  type: string
+                                suffix:
+                                  description: Suffix defines a suffix match for a
+                                    header name.
+                                  type: string
+                              type: object
+                              x-kubernetes-validations:
+                              - message: only one of prefix, suffix, exact, and contains
+                                  should be set in the allowedHeader
+                                rule: '(has(self.exact) ? 1 : 0) + (has(self.prefix)
+                                  ? 1 : 0) + (has(self.suffix) ? 1 : 0) + (has(self.contains)
+                                  ? 1 : 0) == 1'
+                            type: array
+                          pathPrefix:
+                            description: PathPrefix Sets a prefix to the value of
+                              authorization request header Path.
+                            type: string
+                        type: object
                       responseTimeout:
                         description: |-
                           ResponseTimeout configures maximum time to wait for a check response from the authorization server.
@@ -3852,6 +4299,19 @@ spec:
                           Valid time units are "ns", "us" (or "µs"), "ms", "s", "m", "h".
                           The string "infinity" is also a valid input and specifies no timeout.
                         pattern: ^(((\d*(\.\d*)?h)|(\d*(\.\d*)?m)|(\d*(\.\d*)?s)|(\d*(\.\d*)?ms)|(\d*(\.\d*)?us)|(\d*(\.\d*)?µs)|(\d*(\.\d*)?ns))+|infinity|infinite)$
+                        type: string
+                        x-kubernetes-validations:
+                        - message: must be less than 4294967296s
+                          rule: self == 'infinity' || self == 'infinite' || duration(self)
+                            < duration('4294967296s')
+                      serviceType:
+                        default: grpc
+                        description: |-
+                          ServiceType sets the protocol used to communicate with
+                          the external authorization server.
+                        enum:
+                        - http
+                        - grpc
                         type: string
                       withRequestBody:
                         description: WithRequestBody specifies configuration for sending
@@ -3874,6 +4334,9 @@ spec:
                             type: boolean
                         type: object
                     type: object
+                    x-kubernetes-validations:
+                    - message: httpSettings can only be set when serviceType is 'http'
+                      rule: '!has(self.httpSettings) || self.serviceType == ''http'''
                   corsPolicy:
                     description: Specifies the cross-origin policy to apply to the
                       VirtualHost.
@@ -3910,6 +4373,7 @@ spec:
                           Note that regex patterns are validated and a simple "glob" pattern (e.g. *.foo.com)
                           will be rejected or produce unexpected matches when applied as a regex.
                         items:
+                          minLength: 1
                           type: string
                         minItems: 1
                         type: array
@@ -3945,6 +4409,7 @@ spec:
                     description: |-
                       The fully qualified domain name of the root of the ingress tree
                       all leaves of the DAG rooted at this object relate to the fqdn.
+                    minLength: 1
                     pattern: ^(\*\.)?[a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$
                     type: string
                   ipAllowPolicy:
@@ -4040,12 +4505,31 @@ spec:
                             Issuer that JWTs are required to have in the "iss" field.
                             If not provided, JWT issuers are not checked.
                           type: string
+                        localJWKS:
+                          description: Local JWKS loads signing keys from a Kubernetes
+                            Secret.
+                          properties:
+                            key:
+                              description: The key of the secret that contains the
+                                JWKS.
+                              minLength: 1
+                              type: string
+                            secretName:
+                              description: The name of the secret that contains the
+                                JWKS.
+                              minLength: 1
+                              type: string
+                          required:
+                          - key
+                          - secretName
+                          type: object
                         name:
                           description: Unique name for the provider.
                           minLength: 1
                           type: string
                         remoteJWKS:
-                          description: Remote JWKS to use for verifying JWT signatures.
+                          description: Remote JWKS fetches signing keys from an HTTP(S)
+                            endpoint.
                           properties:
                             cacheDuration:
                               description: |-
@@ -4053,6 +4537,10 @@ spec:
                                 Envoy's default of 5m applies.
                               pattern: ^(((\d*(\.\d*)?h)|(\d*(\.\d*)?m)|(\d*(\.\d*)?s)|(\d*(\.\d*)?ms)|(\d*(\.\d*)?us)|(\d*(\.\d*)?µs)|(\d*(\.\d*)?ns))+)$
                               type: string
+                              x-kubernetes-validations:
+                              - message: must be at least 1ms and less than 9000000000s
+                                rule: duration(self) >= duration('1ms') && duration(self)
+                                  < duration('9000000000s')
                             dnsLookupFamily:
                               description: |-
                                 The DNS IP address resolution policy for the JWKS URI.
@@ -4078,9 +4566,13 @@ spec:
                                 If not specified, a default of 1s applies.
                               pattern: ^(((\d*(\.\d*)?h)|(\d*(\.\d*)?m)|(\d*(\.\d*)?s)|(\d*(\.\d*)?ms)|(\d*(\.\d*)?us)|(\d*(\.\d*)?µs)|(\d*(\.\d*)?ns))+)$
                               type: string
+                              x-kubernetes-validations:
+                              - message: must be less than 4294967296s
+                                rule: duration(self) < duration('4294967296s')
                             uri:
                               description: The URI for the JWKS.
                               minLength: 1
+                              pattern: ^[A-Za-z][A-Za-z0-9+.-]*://([A-Za-z0-9.-]+|\[[0-9A-Fa-f:.]+\])(:[0-9]+)?([/?#][!-~]*)?$
                               type: string
                             validation:
                               description: UpstreamValidation defines how to verify
@@ -4102,12 +4594,14 @@ spec:
                                     Deprecated: migrate to using the plural field subjectNames.
                                   maxLength: 250
                                   minLength: 1
+                                  pattern: ^[^\x00\r\n]*$
                                   type: string
                                 subjectNames:
                                   description: |-
                                     List of keys, of which at least one is expected to be present in the 'subjectAltName of the
                                     presented certificate.
                                   items:
+                                    pattern: ^[^\x00\r\n]*$
                                     type: string
                                   maxItems: 8
                                   minItems: 1
@@ -4126,8 +4620,11 @@ spec:
                           type: object
                       required:
                       - name
-                      - remoteJWKS
                       type: object
+                      x-kubernetes-validations:
+                      - message: exactly one of remoteJWKS or localJWKS must be set
+                        rule: (has(self.remoteJWKS) && !has(self.localJWKS)) || (!has(self.remoteJWKS)
+                          && has(self.localJWKS))
                     type: array
                   rateLimitPolicy:
                     description: The policy for rate limiting on the virtual host.
@@ -4192,6 +4689,7 @@ spec:
                                             description: HeaderName defines the name
                                               of the header to look for on the request.
                                             minLength: 1
+                                            pattern: ^[^\x00\r\n]*$
                                             type: string
                                         required:
                                         - descriptorKey
@@ -4243,6 +4741,8 @@ spec:
                                                   description: |-
                                                     Name is the name of the header to match against. Name is required.
                                                     Header names are case insensitive.
+                                                  minLength: 1
+                                                  pattern: ^[^\x00\r\n]*$
                                                   type: string
                                                 notcontains:
                                                   description: |-
@@ -4317,6 +4817,7 @@ spec:
                               Burst defines the number of requests above the requests per
                               unit that should be allowed within a short period of time.
                             format: int32
+                            minimum: 0
                             type: integer
                           requests:
                             description: |-
@@ -4335,6 +4836,7 @@ spec:
                               properties:
                                 name:
                                   description: Name represents a key of a header
+                                  maxLength: 16384
                                   minLength: 1
                                   type: string
                                 value:
@@ -4793,10 +5295,9 @@ apiVersion: apiextensions.k8s.io/v1
 kind: CustomResourceDefinition
 metadata:
   annotations:
-    controller-gen.kubebuilder.io/version: v0.19.0
+    controller-gen.kubebuilder.io/version: v0.21.0
   name: tlscertificatedelegations.projectcontour.io
 spec:
-  preserveUnknownFields: false
   group: projectcontour.io
   names:
     kind: TLSCertificateDelegation

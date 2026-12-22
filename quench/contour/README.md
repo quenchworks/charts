@@ -50,8 +50,8 @@ the Service targets.
 
 ### Version pairing
 
-Contour hard-pairs each release with one Envoy minor. Chart `appVersion` 1.33.6 ships
-the Envoy 1.38 line. Moving one image without the other is not supported upstream.
+Contour hard-pairs each release with one Envoy minor. Chart `appVersion` 1.34.0 ships
+the Envoy 1.40 line. Moving one image without the other is not supported upstream.
 
 ## Contour <-> Envoy xDS mTLS
 
@@ -86,16 +86,28 @@ SAN and no flag changes it.
 ## CRDs
 
 `crds/contour.crds.yaml` holds `HTTPProxy`, `ContourConfiguration`, `ExtensionService`
-and `TLSCertificateDelegation`, verbatim from the upstream 1.33.6 release manifest.
+and `TLSCertificateDelegation`, verbatim from the upstream 1.34.0 release manifest.
 Helm installs `crds/` before the templates and never upgrades or deletes them, so a
 Contour upgrade that changes a CRD schema needs them applied by hand:
 
 ```sh
-kubectl apply --server-side -f quench/contour/crds/contour.crds.yaml
+helm show crds oci://ghcr.io/quenchworks/charts/contour | kubectl apply --server-side --force-conflicts -f -
 ```
 
 `ContourDeployment` is not included: it is only consumed by
 `contour gateway-provisioner`, which this chart does not run.
+
+## Upgrading to Contour 1.34
+
+1.34 fixes four security advisories. Apply the new CRDs with the command above first, then
+upgrade the release. Before you upgrade, check for resources that 1.34 now rejects:
+
+* HTTPProxy routes that combine `permitInsecure` with JWT verification or authorization.
+* TLS certificates with an RSA key below 2048 bits or an ECDSA P-224 key, and CA
+  certificates or CRLs that do not parse.
+* Header values, timeouts and regular expressions that Envoy does not accept.
+
+Envoy cluster names change once, so some requests can briefly get a 503 while the pods roll.
 
 ## Smoke test
 
@@ -143,7 +155,7 @@ automatically. `IngressClass` is cluster-scoped, so that name must be unique.
 |-------|---------|-------|
 | `image.contour.digest` / `image.envoy.digest` | (CI-maintained) | signed multi-arch indexes, pinned by digest |
 | `contour.replicaCount` | `2` | stateless; a leader-election Lease picks the status writer |
-| `contour.config` | `{}` | rendered to `contour.yaml` and passed via `--config-path`; see the [Contour configuration reference](https://projectcontour.io/docs/1.33/configuration/) |
+| `contour.config` | `{}` | rendered to `contour.yaml` and passed via `--config-path`; see the [Contour configuration reference](https://projectcontour.io/docs/1.34/configuration/) |
 | `contour.existingConfigMap` | `""` | mount your own ConfigMap (key `contour.yaml`) instead |
 | `contour.watchNamespaces` | `[]` | restrict the controller's informers |
 | `contour.rootNamespaces` | `[]` | namespaces allowed to hold *root* HTTPProxies |
