@@ -34,6 +34,7 @@ var netpolAllow = map[string][]string{
 	"nats":                       {"monitor"},
 	"postgres-documentdb":        {"metrics"},
 	"recyclarr":                  {"mgmt"}, // /livez and /readyz for the kubelet probes only
+	"zammad":                     {"rails", "websocket"}, // the in-pod nginx on http proxies both over loopback
 }
 
 // renderNetpol renders with policies on, with TLS when the chart has a tls block and
