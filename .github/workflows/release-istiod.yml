@@ -7,6 +7,7 @@ on:
       - "quench/istiod/**"
       - ".github/workflows/release-istiod.yml"
       - "scripts/gate-istio-ambient.sh"
+      - "scripts/gate-istio-sidecar.sh"
   workflow_dispatch:
 
 permissions:
@@ -95,6 +96,16 @@ jobs:
         run: |
           helm uninstall rtest --wait
           bash scripts/gate-istio-ambient.sh
+
+      # Sidecar mode on the same cluster, after the ambient mesh is gone.
+      - name: Sidecar gate (injection, mutual TLS)
+        if: steps.gate.outputs.ready == 'true'
+        run: |
+          kubectl delete namespace amb edge --wait
+          kubectl delete pod outside --now
+          helm -n istio-system uninstall ztunnel istio-cni istiod --wait
+          kubectl delete namespace istio-system --wait
+          bash scripts/gate-istio-sidecar.sh
 
       # A failed install gate otherwise reports only "Progress deadline exceeded",
       # which says a pod never became ready and nothing about why: helm --wait

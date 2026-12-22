@@ -1,12 +1,14 @@
-{{- if or .Values.waypoint.enabled .Values.gateway.enabled }}
+{{- if eq (include "istiod.injector" .) "true" }}
 {{- $name := include "quench-common.fullname" . }}
 {{- if or (ne $name "istiod") (ne .Release.Namespace "istio-system") }}
-{{- fail (printf "waypoint.enabled and gateway.enabled need istiod named istiod in istio-system: the proxies dial istiod.istio-system.svc. Got %s in %s. Set fullnameOverride=istiod and install into istio-system." $name .Release.Namespace) }}
+{{- fail (printf "waypoint.enabled, gateway.enabled and sidecarInjection.enabled need istiod named istiod in istio-system: the proxies dial istiod.istio-system.svc. Got %s in %s. Set fullnameOverride=istiod and install into istio-system." $name .Release.Namespace) }}
 {{- end }}
 {{- $w := .Values.waypoint }}
+{{- $s := .Values.sidecarInjection }}
 {{- $image := include "quench-common.image" (dict "Values" (dict "image" $w.image) "Chart" .Chart "Release" .Release) | trimAll "\"" }}
 # istiod renders the template matching the class of each Gateway (istio-waypoint or istio) and
-# creates the ServiceAccount, Deployment and Service from it. No webhook: sidecars are not injected.
+# creates the ServiceAccount, Deployment and Service from it. The sidecar template is for the
+# webhook in injector-webhook.yaml.
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -18,7 +20,7 @@ data:
     {{- dict
       "revision" ""
       "gateways" (dict "seccompProfile" (dict "type" "RuntimeDefault"))
-      "pilot" (dict "env" dict "cni" dict)
+      "pilot" (dict "env" dict "cni" (dict "enabled" $s.enabled "provider" "default"))
       "sidecarInjectorWebhook" dict
       "global" (dict
         "istioNamespace" .Release.Namespace
@@ -34,13 +36,25 @@ data:
         "sds" (dict "token" (dict "aud" "istio-ca"))
         "logging" (dict "level" "default:info")
         "multiCluster" (dict "clusterName" "")
-        "proxy" (dict "image" $image "clusterDomain" "cluster.local" "logLevel" "warning" "componentLogLevel" "misc:error" "outlierLogPath" "" "resources" .Values.gateway.resources)
+        "proxy" (dict "image" $image "clusterDomain" "cluster.local" "logLevel" "warning" "componentLogLevel" "misc:error" "outlierLogPath" "" "resources" .Values.gateway.resources
+          "autoInject" "enabled" "privileged" false "tracer" "none" "statusPort" 15020
+          "includeIPRanges" "*" "excludeIPRanges" "" "includeInboundPorts" "*" "excludeInboundPorts" "" "includeOutboundPorts" "" "excludeOutboundPorts" ""
+          "readinessInitialDelaySeconds" 0 "readinessPeriodSeconds" 15 "readinessFailureThreshold" 4
+          "startupProbe" (dict "enabled" true "failureThreshold" 600)
+          "seccompProfile" (dict "type" "RuntimeDefault"))
+        "proxy_init" (dict "image" $image "resources" $s.resources)
+        "sts" (dict "servicePort" 0)
         "waypoint" (dict "resources" $w.resources "affinity" $w.affinity "nodeSelector" $w.nodeSelector "tolerations" $w.tolerations "topologySpreadConstraints" $w.topologySpreadConstraints)
       ) | toPrettyJson | nindent 4 }}
   config: |-
-    policy: disabled
-    defaultTemplates: []
+    policy: {{ ternary "enabled" "disabled" $s.enabled }}
+    defaultTemplates: {{ ternary "[sidecar]" "[]" $s.enabled }}
     templates:
+      {{- if $s.enabled }}
+      {{- /* upstream shares one resources block between gateways and sidecars; ours are separate */}}
+      sidecar: |
+{{ .Files.Get "files/sidecar.yaml" | replace ".Values.global.proxy.resources" ".Values.global.proxy_init.resources" | trim | indent 8 }}
+      {{- end }}
       {{- if .Values.waypoint.enabled }}
       waypoint: |
 {{ .Files.Get "files/waypoint.yaml" | trim | indent 8 }}
@@ -61,6 +75,11 @@ metadata:
   labels:
     {{- include "quench-common.labels" . | nindent 4 }}
 rules:
+  # istio-ca-root-cert, the CA root every proxy verifies istiod with
+  - apiGroups: [""]
+    resources: [configmaps]
+    verbs: [create, update]
+  {{- if or .Values.waypoint.enabled .Values.gateway.enabled }}
   - apiGroups: [gateway.networking.k8s.io, gateway.networking.x-k8s.io, inference.networking.k8s.io]
     resources: ["*"]
     verbs: [get, list, watch]
@@ -78,9 +97,6 @@ rules:
   - apiGroups: [gateway.networking.k8s.io]
     resources: [gatewayclasses]
     verbs: [create, update, patch, delete]
-  - apiGroups: [""]
-    resources: [configmaps]
-    verbs: [create, update]
   - apiGroups: [""]
     resources: [services, serviceaccounts]
     verbs: [get, list, watch, create, update, patch, delete]
@@ -100,6 +116,7 @@ rules:
   - apiGroups: [policy]
     resources: [poddisruptionbudgets]
     verbs: [get, list, watch, create, update, patch, delete]
+  {{- end }}
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding

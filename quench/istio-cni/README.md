@@ -39,7 +39,10 @@ networking; this plugin is chained after it (`CHAINED_CNI_PLUGIN`).
 Like upstream, the agent runs as root with NET_ADMIN, NET_RAW, SYS_ADMIN, SYS_PTRACE and
 DAC_OVERRIDE: it writes the plugin and its configuration onto the host and enters pod network
 namespaces. Object names are fixed (`istio-cni-node`, `istio-cni-config`, `istio-cni`), so install
-once per cluster. Sidecar mode and the istio-validation init container are not covered.
+once per cluster.
+
+It also serves sidecar mode: with `sidecarInjection.enabled=true` in the istiod chart, the plugin sets
+up the redirect with the node's own `iptables`, so meshed pods need no `NET_ADMIN`.
 
 ## Release gate
 

@@ -30,8 +30,7 @@ large bundle, and Helm stores the whole rendered release in one Secret capped at
 1 MiB. Install the CRD bundle once per cluster from upstream's `istioctl`/base
 manifest instead.
 
-**No sidecar injection.** The chart installs no injection webhook, so pods are meshed through ambient
-mode (below), not with sidecars. Ingress and egress gateways (class `istio`) are not included either.
+Waypoints, gateways and sidecar injection are included but off by default (below).
 
 ## Ambient mode
 
@@ -115,6 +114,34 @@ as a nonroot user through the safe sysctl `net.ipv4.ip_unprivileged_port_start`.
 
 `AuthorizationPolicy` and the other Istio policies need Istio's CRDs, which this chart does not ship.
 
+## Sidecar mode
+
+`sidecarInjection.enabled=true` adds the injection webhook, so pods get an Envoy sidecar on the
+`waypoint.image`. It needs the `istio-cni` chart: the CNI plugin redirects the pod's traffic, so
+meshed pods stay nonroot and get no `NET_ADMIN`. The plugin uses the node's own `iptables`.
+
+```sh
+helm install istiod oci://ghcr.io/quenchworks/charts/istiod -n istio-system --create-namespace \
+  --set fullnameOverride=istiod --set sidecarInjection.enabled=true
+helm install istio-cni oci://ghcr.io/quenchworks/charts/istio-cni -n istio-system
+kubectl label namespace my-app istio-injection=enabled
+kubectl -n my-app rollout restart deployment     # only new pods get a sidecar
+```
+
+- One pod out: label it `sidecar.istio.io/inject=false`. One pod in, without the namespace label:
+  `sidecar.istio.io/inject=true`.
+- Traffic between two pods with sidecars is mutual TLS. Pods without one can still connect in plain
+  text; refusing that takes a `PeerAuthentication`, which needs Istio's CRDs.
+- The webhook fails closed: while istiod is down, new pods in labelled namespaces are not created.
+  Run more than one replica if that matters to you.
+- Revision labels (`istio.io/rev`) do not select pods for injection.
+- The proxies count requests (`istio_requests_total`) once the mesh configuration names a provider:
+
+```sh
+kubectl -n istio-system create configmap istio \
+  --from-literal=mesh='defaultProviders: {metrics: [prometheus]}'
+```
+
 ## Configuration
 
 | Key | Default | Description |
@@ -130,6 +157,8 @@ as a nonroot user through the safe sysctl `net.ipv4.ip_unprivileged_port_start`.
 | `waypoint.resources` | 100m / 128Mi, up to 2 CPU / 1Gi | Resources of each waypoint pod. |
 | `gateway.enabled` | `false` | Let istiod run gateways for Gateways of class `istio`, on `waypoint.image`. |
 | `gateway.resources` | 100m / 128Mi, up to 2 CPU / 1Gi | Resources of each gateway pod. |
+| `sidecarInjection.enabled` | `false` | Inject sidecars into labelled namespaces and pods. Needs `istio-cni`. |
+| `sidecarInjection.resources` | 100m / 128Mi, up to 2 CPU / 1Gi | Resources of each sidecar. |
 | `networkPolicy.*` | enabled, in-cluster only | `allowExternal: true` opens xDS ingress cluster-wide. |
 
 Standard quench-common knobs (`nodeSelector`, `affinity`, `tolerations`,
