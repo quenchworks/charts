@@ -38,6 +38,7 @@ spec:
           securityContext:
             {{- include "quench-common.containerSecurityContext" . | nindent 12 }}
           args:
+            - core
             - --webhook-port=9443
             - --configuration-name={{ include "quench-common.fullname" . }}
             - --enable-leader-election=true
@@ -99,3 +100,82 @@ spec:
     - { name: metrics, port: 8080, targetPort: metrics, protocol: TCP }
   selector:
     {{- include "quench-common.selectorLabels" . | nindent 4 }}
+---
+{{- /* Capsule 0.16 runs the TenantResource and GlobalTenantResource controllers as their own workload. */ -}}
+{{- $sel := include "quench-common.selectorLabels" . | fromYaml -}}
+{{- $app := index $sel "app.kubernetes.io/name" -}}
+{{- $_ := set $sel "app.kubernetes.io/name" (printf "%s-replications" $app) }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "quench-common.fullname" . }}-replications
+  labels:
+    {{- include "quench-common.labels" . | nindent 4 }}
+spec:
+  replicas: {{ .Values.replicaCount }}
+  selector:
+    matchLabels:
+      {{- toYaml $sel | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- toYaml $sel | nindent 8 }}
+        {{- include "quench-common.podLabels" . | nindent 8 }}
+    spec:
+      serviceAccountName: {{ include "quench-common.fullname" . }}
+      # The controller talks to the API server; quench-common leaves the token off.
+      automountServiceAccountToken: true
+      securityContext:
+        {{- include "quench-common.podSecurityContext" . | nindent 8 }}
+      {{- include "quench-common.podSpecFields" . | nindent 6 }}
+      containers:
+        - name: manager
+          image: {{ include "quench-common.image" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          securityContext:
+            {{- include "quench-common.containerSecurityContext" . | nindent 12 }}
+          args:
+            - replications
+            - --configuration-name={{ include "quench-common.fullname" . }}
+            - --enable-leader-election=true
+            - --zap-log-level={{ .Values.logLevel }}
+            - --workers={{ .Values.workers }}
+            {{- with .Values.extraArgs }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+          env:
+            - name: NAMESPACE
+              valueFrom: { fieldRef: { fieldPath: metadata.namespace } }
+            - name: SERVICE_ACCOUNT
+              valueFrom: { fieldRef: { fieldPath: spec.serviceAccountName } }
+            # it waits for a pre-0.16 controller of this release to stop before it takes over
+            - { name: CAPSULE_RELEASE_NAME, value: {{ .Release.Name | quote }} }
+            - { name: CAPSULE_LEGACY_APP_NAME, value: {{ $app | quote }} }
+            {{- with .Values.extraEnvVars }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+          ports:
+            - { name: metrics, containerPort: 8080, protocol: TCP }
+            - { name: health, containerPort: 10080, protocol: TCP }
+          livenessProbe:
+            httpGet: { path: /healthz, port: health }
+            initialDelaySeconds: 15
+            periodSeconds: 20
+          readinessProbe:
+            httpGet: { path: /readyz, port: health }
+            periodSeconds: 10
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "quench-common.fullname" . }}-replications-metrics
+  labels:
+    {{- include "quench-common.labels" . | nindent 4 }}
+spec:
+  type: ClusterIP
+  ports:
+    - { name: metrics, port: 8080, targetPort: metrics, protocol: TCP }
+  selector:
+    {{- toYaml $sel | nindent 4 }}

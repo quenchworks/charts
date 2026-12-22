@@ -27,6 +27,20 @@ v1beta1 and v1beta2 through a conversion webhook that points at this release's S
 a template and upgrades with the chart. It keeps `helm.sh/resource-policy: keep`: uninstalling
 the chart leaves it, and with it every Tenant.
 
+## Upgrading to Capsule 0.16
+
+0.16 fixes three security advisories: a StorageClass allow-list bypass, hostname rules skipped for
+some HTTPRoutes, and scale requests that skipped the replication webhooks.
+
+It also splits the controller in two. The new `<release>-replications` Deployment runs the
+TenantResource and GlobalTenantResource controllers, with the same values as the core one, so plan
+for a second pod per replica. During the upgrade it waits for the old controller to stop, then takes
+over. Apply the CRDs first:
+
+```sh
+helm show crds oci://ghcr.io/quenchworks/charts/capsule | kubectl apply --server-side --force-conflicts -f -
+```
+
 ## Uninstall
 
 `helm uninstall` runs a Job on the QuenchWorks kubectl image that deletes what the controller
@@ -40,7 +54,7 @@ leftover configuration would block namespace changes in the whole cluster.
 |---|---|---|
 | `image.repository` | `ghcr.io/quenchworks/images/capsule` | Controller image |
 | `image.digest` | pinned | Rewritten on every image release |
-| `replicaCount` | `1` | Leader election is always on; extras are standbys |
+| `replicaCount` | `1` | Replicas of each of the two controllers; leader election is always on, extras are standbys |
 | `capsuleUsers` | `[{kind: Group, name: projectcapsule.dev}]` | Who can own tenants and create namespaces |
 | `administrators` | `[]` | Users or groups that administer every tenant |
 | `forceTenantPrefix` | `false` | Require namespaces named `<tenant>-...` |
@@ -50,7 +64,7 @@ leftover configuration would block namespace changes in the whole cluster.
 | `workers` | `1` | Concurrent reconciles per controller |
 | `extraArgs` | `[]` | More controller flags |
 | `cleanup.image` | pinned kubectl | Image for the uninstall Job |
-| `resources` | see values | Controller resources |
+| `resources` | see values | Resources of each controller |
 
 The full CapsuleConfiguration, with every webhook rule, is in `templates/configuration.yaml`.
 

@@ -82,6 +82,30 @@ jobs:
           test "$(kubectl get tenant oil -o jsonpath='{.status.size}')" = 1
           echo "  alice created oil-dev; it joined tenant oil"
 
+          # the replications controller copies an object into the tenant and refuses edits to the copy
+          kubectl apply -f - <<'YAML'
+          apiVersion: capsule.clastix.io/v1beta2
+          kind: GlobalTenantResource
+          metadata: { name: gate }
+          spec:
+            resyncPeriod: 60s
+            resources:
+              - rawItems:
+                  - apiVersion: v1
+                    kind: ConfigMap
+                    metadata: { name: gate-copy }
+                    data: { v: quench }
+          YAML
+          for i in $(seq 40); do
+            [ "$(kubectl -n oil-dev get configmap gate-copy -o jsonpath='{.data.v}' 2>/dev/null)" = quench ] && break
+            sleep 3
+          done
+          test "$(kubectl -n oil-dev get configmap gate-copy -o jsonpath='{.data.v}')" = quench || { kubectl get globaltenantresource gate -o yaml; exit 1; }
+          if kubectl --as alice --as-group projectcapsule.dev -n oil-dev patch configmap gate-copy -p '{"data":{"v":"changed"}}' 2>/dev/null; then
+            echo "alice edited a replicated object"; exit 1
+          fi
+          echo "  replications controller copied a ConfigMap into oil-dev; alice cannot edit it"
+
           # bob is a Capsule user who owns no tenant: refused
           if out="$(kubectl --as bob --as-group projectcapsule.dev create namespace bob-dev 2>&1)"; then
             echo "bob created a namespace without a tenant: $out"; exit 1
@@ -117,6 +141,7 @@ jobs:
         run: |
           kubectl get pods -A -o wide || true
           kubectl -n capsule-system logs deploy/ctest-capsule --tail=300 || true
+          kubectl -n capsule-system logs deploy/ctest-capsule-replications --tail=300 || true
           kubectl get tenants,validatingwebhookconfigurations,mutatingwebhookconfigurations || true
           kubectl -n capsule-system describe pods || true
           kubectl get events -A --sort-by=.lastTimestamp | tail -40 || true
