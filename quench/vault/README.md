@@ -255,6 +255,19 @@ Two things to know even in the supported case:
   HPA raises it to `minReplicas` (it enforces the min bound even while metrics read
   `<unknown>`).
 
+## Upgrading to Vault 2.2
+
+From 2.0.4 to 2.2.3, check these before you upgrade:
+
+- **PKI with ACME:** the default `sign-verbatim` directory policy now refuses a CSR
+  that has URI, email or other SANs. ACME only proves DNS names and IP addresses.
+- **Policy names:** new policies with an empty name, or with a `.` or `..` path
+  segment, are refused.
+- **`mlock`:** the binary lost the `cap_ipc_lock` file capability upstream. Nothing
+  changes here, this chart has always set `disable_mlock = true`.
+
+Unseal Vault again after the pod restarts, as after any restart.
+
 ## Web UI
 
 Vault's browser console is compiled into the image (built with `-tags ui`, the Ember

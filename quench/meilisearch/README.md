@@ -66,6 +66,20 @@ root filesystem. `persistence.enabled=true` (default) provisions a PVC via a
 `persistence.enabled=false` for an ephemeral `emptyDir` (testing only). `/tmp` is a
 writable `emptyDir` scratch.
 
+## Upgrading
+
+A new Meilisearch version does not open a database written by an older one: the pod
+exits with "Your database version (1.53.3) is incompatible with your current engine
+version (1.60.2)". To upgrade:
+
+1. Create a snapshot (`POST /snapshots`) and wait for its task to succeed.
+2. Upgrade with `--set upgradeDatabase=true`. Meilisearch converts the database on
+   startup and keeps your indexes. The conversion cannot be undone.
+3. Leave it on or turn it off afterwards. It does nothing on a current database.
+
+From 1.53 to 1.60, the experimental `dynamicSearchRules` API changed. The conversion
+moves stored rules to the new shape; update clients that read them.
+
 ## Connecting
 
 The REST API is exposed by a ClusterIP `Service`. From inside the cluster:
@@ -112,6 +126,7 @@ A request without the key (or with a wrong key) is rejected with `401`/`403`.
 | `auth.masterKey`              | `""`                                     | Literal master key (else generated).                                                      |
 | `auth.existingSecret`         | `""`                                     | Read the master key from this Secret instead.                                             |
 | `auth.existingSecretKey`      | `master-key`                             | Key within `auth.existingSecret`.                                                         |
+| `upgradeDatabase` | `false` | Convert a database written by an older Meilisearch on startup. See Upgrading. |
 | `extraArgs`                   | `[]`                                     | Extra flags appended to the `meilisearch` invocation.                                     |
 | `persistence.enabled`         | `true`                                   | Provision a PVC for `/meili_data`.                                                        |
 | `persistence.size`            | `8Gi`                                    | PVC size.                                                                                 |

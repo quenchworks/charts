@@ -99,3 +99,11 @@ only the `/data` volume is writable. Seccomp is `Unconfined` (io_uring requireme
 ## Notes
 
 Replicated/HA clustering and client-facing auth are tracked as follow-ups.
+
+## Upgrading
+
+The image carries the earlier releases it can upgrade from, and the server steps a
+data file through each of them. 0.18.2 upgrades data files from 0.17.8 and newer; for
+an older one, upgrade to chart 1.0 (0.17.9) first. Going from 0.17.9 to 0.18.2 took
+about a minute in our test. Until it finishes, a 0.18.2 client is refused with
+`client_release_too_high`, so upgrade the server before the clients.
