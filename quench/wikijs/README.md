@@ -31,6 +31,12 @@ kubectl get secret wiki-wikijs -o jsonpath='{.data.password}' | base64 -d
 The Puppeteer extension (server-side re-render) is not in the image: it downloads Chrome, and editing renders in
 the browser without it.
 
+## Upgrading to Wiki.js 3.11
+
+Since 3.10, a Git storage target cannot use a path or `file://` remote (the upgrade clears those) and
+does not follow HTTP redirects. A storage target that relies on the server's own cloud identity needs
+*Allow Use of Local Credentials / Environment Variables* turned on.
+
 ## Verify the image
 
 ```bash

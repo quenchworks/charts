@@ -5,14 +5,14 @@ pod's traffic redirection, and the control plane. Annotated workloads get the li
 sidecar and talk mutual TLS with a certificate for their ServiceAccount. All images are QuenchWorks
 builds: CVE-gated, pinned by digest and cosign-signed.
 
-Tracks Linkerd's EDGE releases (edge-26.8.4 with linkerd2-proxy v2.366.0): upstream has not cut an
+Tracks Linkerd's EDGE releases (edge-26.12.4 with linkerd2-proxy v2.380.0): upstream has not cut an
 open stable release since stable-2.14.10.
 
 | Component | Chart | Name in the cluster |
 |---|---|---|
-| Linkerd CRDs (policy, ServiceProfile, egress, rate limits, external workloads) | linkerd-crds 0.0.1 | 9 CustomResourceDefinitions |
-| Linkerd CNI plugin 1.7.2 and repair controller | linkerd-cni 1.2.2026121400 | DaemonSet `linkerd-cni` |
-| Control plane edge-26.8.4 | linkerd 1.0.2026121001 | Deployments `linkerd-destination`, `linkerd-identity`, `linkerd-proxy-injector` |
+| Linkerd CRDs (policy, ServiceProfile, egress, rate limits, external workloads) | linkerd-crds 0.1.2026122200 | 9 CustomResourceDefinitions |
+| Linkerd CNI plugin 1.7.2 and repair controller | linkerd-cni 1.2.2026122000 | DaemonSet `linkerd-cni` |
+| Control plane edge-26.12.4 | linkerd 1.1.2026122200 | Deployments `linkerd-destination`, `linkerd-identity`, `linkerd-proxy-injector` |
 
 Object names are upstream's fixed names, because the injected proxies dial and verify them by name:
 install one release per cluster, in namespace `linkerd`.

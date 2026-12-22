@@ -33,6 +33,12 @@ helm install dojo oci://ghcr.io/quenchworks/charts/defectdojo -n dojo --create-n
 
 The web Deployment runs one replica with the Recreate strategy: its initializer must not run twice at once.
 
+## Upgrading to DefectDojo 3.6
+
+Upstream removed API Scan Configurations, the six API pull parsers, Tool Types, Tool Configurations
+and Tool Product Settings. If you import scans that way, switch to file uploads or the import API
+first. Upstream's guide: https://docs.defectdojo.com/releases/os_upgrading/upgrading_guide/
+
 ## Verify the image
 
 ```bash

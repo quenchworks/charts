@@ -65,3 +65,10 @@ available, and the user needs the right to run `CREATE EXTENSION postgis` on the
 
 The poster renderer (map posters) uses a prebuilt MapLibre native addon and is left out of the
 image; everything else works without it.
+
+## Upgrading to Dawarich 1.26
+
+- For OIDC, remove `OIDC_REDIRECT_URI`: a login now returns to the address it started on, which has
+  to be one of the `hosts`.
+- After the upgrade, background jobs repair the tracks of the last 12 months. Expect extra load on
+  instances with a long history.
