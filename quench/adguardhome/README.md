@@ -17,6 +17,10 @@ wizard is skipped and the pod needs no privileged port; the Service publishes DN
 The seed is copied on the first start only: after that AdGuard owns its config file on the volume, and
 settings you change in the UI persist.
 
+## Upgrading to AdGuard Home 1.0 (chart 1.1)
+
+Settings, filter rules and your DNS upstreams are kept as they are in the volume.
+
 ## Configuration
 
 | Key | Default | What it does |

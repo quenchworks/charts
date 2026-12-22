@@ -14,6 +14,12 @@ helm install wallos oci://ghcr.io/quenchworks/charts/wallos --set admin.email=yo
 kubectl get secret wallos -o jsonpath='{.data.admin-password}' | base64 -d   # sign in as admin
 ```
 
+## Upgrading to Wallos 6 (chart 1.1)
+
+The database is migrated on first start and your subscriptions stay. Importing a backup now
+replaces everything in the account instead of adding to it (Wallos asks first), so export
+before you import. Back up the volume first: a migrated database is not meant for Wallos 5.
+
 ## Configuration
 
 | Key | Default | What it does |

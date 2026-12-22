@@ -24,6 +24,19 @@ curl http://127.0.0.1:8080/__health        # {"agents":...,"status":"ok"}
 curl http://127.0.0.1:8080/quench/sample   # routed through the gateway
 ```
 
+## Upgrading to KrakenD 3 (chart 1.1)
+
+KrakenD 3 starts only with config `version: 4` and stops with `unsupported version: 3 (want: 4)`
+otherwise. Before upgrading, set `version: 4` in your `config` values or in the file behind
+`existingConfigMap`, and check what 3.0 removed:
+
+- Community Edition no longer loads plugins.
+- The OpenCensus (`telemetry/opencensus`), InfluxDB and `telemetry/metrics` components are gone;
+  use `telemetry/opentelemetry`.
+- Endpoint logs now include the HTTP method, so adjust log parsers.
+
+See the [upstream migration guide](https://www.krakend.io/docs/configuration/migrating/).
+
 ## Verify the image
 
 ```bash
@@ -49,7 +62,7 @@ HTTP call → JSON decode → response. Replace `endpoints` with your own routes
 
 ```yaml
 config:
-  version: 3
+  version: 4
   timeout: 3s
   endpoints:
     - endpoint: /v1/users/{id}
