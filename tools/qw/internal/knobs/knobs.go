@@ -18,7 +18,7 @@ var settings = map[string]struct {
 	value any
 	mark  string
 }{
-	"extraArgs":                     {[]any{"-Czz.args=1"}, "zz.args"}, // CrateDB takes -C only,
+	"extraArgs":                     {[]any{"--zz.args=1"}, "zz.args"},
 	"extraEnvVars":                  {[]any{m{"name": "ZZ_ENV", "value": "1"}}, "ZZ_ENV"},
 	"extraEnvVarsCM":                {"zz-env-cm", "zz-env-cm"},
 	"extraEnvVarsSecret":            {"zz-env-secret", "zz-env-secret"},
@@ -80,6 +80,9 @@ func check(chart string) (bad []string) {
 		_, wantMap := s.value.(m)
 		if offered && allow[chart][k] == "" && (def == nil || isMap == wantMap) {
 			all[k] = s.value
+			if chart == "cratedb" && k == "extraArgs" {
+				all[k] = []any{"-Czz.args=1"} // its schema takes -C only
+			}
 		}
 	}
 	if len(all) == 0 {
