@@ -1,0 +1,86 @@
+{{- $r := .Release.Name -}}
+{{- $m := .Values.mail -}}
+{{- if and $m.domain .Values.stalwart.enabled }}
+{{- $secret := $m.existingSecret | default (printf "%s-newsletter-mailbox" $r) }}
+{{- if not $m.existingSecret }}
+{{- $old := (lookup "v1" "Secret" .Release.Namespace $secret).data | default dict }}
+apiVersion: v1
+kind: Secret
+metadata:
+  name: {{ $secret }}
+  labels:
+    {{- include "quench-common.labels" . | nindent 4 }}
+type: Opaque
+data:
+  # generated once and read back on every upgrade
+  password: {{ index $old "password" | default (randAlphaNum 32 | b64enc) | quote }}
+{{- end }}
+{{- /* the Job logs in as Stalwart's recovery administrator, so without that login there is no Job */}}
+{{- if .Values.stalwart.auth.enabled }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $r }}-newsletter-setup
+  labels:
+    {{- include "quench-common.labels" . | nindent 4 }}
+data:
+  setup.py: |
+    {{- .Files.Get "files/setup.py" | nindent 4 }}
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ $r }}-newsletter-setup-{{ .Release.Revision }}
+  labels:
+    {{- include "quench-common.labels" . | nindent 4 }}
+spec:
+  backoffLimit: 4
+  ttlSecondsAfterFinished: 86400
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: newsletter-setup
+        app.kubernetes.io/instance: {{ $r }}
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1001
+        runAsGroup: 1001
+        seccompProfile: { type: RuntimeDefault }
+      {{- include "quench-common.imagePullSecrets" . | nindent 6 }}
+      containers:
+        - name: setup
+          image: "{{ .Values.setupJob.image.repository }}@{{ .Values.setupJob.image.digest }}"
+          args: ["-u", "/setup/setup.py"]
+          env:
+            - { name: MAIL_DOMAIN, value: {{ $m.domain | quote }} }
+            - { name: MAIL_MAILBOX, value: {{ $m.mailbox | quote }} }
+            - { name: MAIL_NAME, value: {{ $m.name | quote }} }
+            - { name: ROOT_URL, value: {{ $m.rootURL | quote }} }
+            - name: MAIL_PASSWORD
+              valueFrom: { secretKeyRef: { name: {{ $secret }}, key: password } }
+            - { name: SMTP_HOST, value: {{ $r }}-stalwart }
+            - { name: STALWART_URL, value: "http://{{ $r }}-stalwart:{{ .Values.stalwart.service.ports.http }}" }
+            - name: STALWART_PASSWORD
+              valueFrom: { secretKeyRef: { name: {{ .Values.stalwart.auth.existingSecret | default (printf "%s-stalwart" $r) }}, key: {{ .Values.stalwart.auth.existingSecretPasswordKey }} } }
+            - { name: LISTMONK_URL, value: "http://{{ $r }}-listmonk:{{ .Values.listmonk.service.port }}" }
+            - { name: LISTMONK_USER, value: {{ .Values.listmonk.admin.username | quote }} }
+            - name: LISTMONK_PASSWORD
+              valueFrom: { secretKeyRef: { name: {{ .Values.listmonk.admin.existingSecret | default (printf "%s-listmonk" $r) }}, key: {{ .Values.listmonk.admin.existingSecretKey }} } }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: ["ALL"] }
+          resources:
+            requests: { cpu: 10m, memory: 32Mi }
+            limits: { cpu: 250m, memory: 128Mi }
+          volumeMounts:
+            - { name: setup, mountPath: /setup, readOnly: true }
+      volumes:
+        - name: setup
+          configMap: { name: {{ $r }}-newsletter-setup }
+{{- end }}
+{{- end }}

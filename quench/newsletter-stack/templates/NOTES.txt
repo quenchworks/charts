@@ -1,0 +1,29 @@
+{{- $ns := .Release.Namespace }}{{ $r := .Release.Name -}}
+listmonk, user {{ .Values.listmonk.admin.username }}:
+  kubectl -n {{ $ns }} port-forward svc/{{ $r }}-listmonk 9000:{{ .Values.listmonk.service.port }}
+{{- if not .Values.listmonk.admin.existingSecret }}
+  kubectl -n {{ $ns }} get secret {{ $r }}-listmonk -o jsonpath='{.data.admin-password}' | base64 -d
+{{- end }}
+{{- if .Values.stalwart.enabled }}
+
+Stalwart, the mail server, at /admin{{ if .Values.stalwart.auth.enabled }}, user admin{{ end }}:
+  kubectl -n {{ $ns }} port-forward svc/{{ $r }}-stalwart 8080:{{ .Values.stalwart.service.ports.http }}
+{{- if and .Values.stalwart.auth.enabled (not .Values.stalwart.auth.existingSecret) }}
+  kubectl -n {{ $ns }} get secret {{ $r }}-stalwart -o jsonpath='{.data.password}' | base64 -d
+{{- end }}
+{{- if and .Values.mail.domain .Values.stalwart.auth.enabled }}
+
+A Job connects the two: listmonk sends as {{ .Values.mail.mailbox }}@{{ .Values.mail.domain }}. To see that it finished:
+  kubectl -n {{ $ns }} logs job/{{ $r }}-newsletter-setup-{{ .Release.Revision }}
+{{- else if not .Values.mail.domain }}
+
+mail.domain is empty, so listmonk has no mail server yet. Set it and upgrade, or enter one in listmonk under Settings, SMTP.
+{{- end }}
+
+Before you send to other people: publish the DNS records that Stalwart shows for your domain, and check that your
+provider lets the cluster connect out on port 25.
+{{- end }}
+{{- if not .Values.mail.rootURL }}
+
+mail.rootURL is empty: links in the mails, also the one to unsubscribe, point to http://localhost:9000.
+{{- end }}
