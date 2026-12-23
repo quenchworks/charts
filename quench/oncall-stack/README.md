@@ -51,6 +51,8 @@ ruleGroups:
 
 - **Keep changing numbers out of `summary`.** GoAlert closes an alert by its title. If the title has `{{ $value }}` in it,
   the message that it is over has another title, and the alert stays open.
+- If you delete a rule while its alert is firing and Alertmanager restarts at the same time, close that alert in GoAlert
+  by hand: Alertmanager keeps alerts in memory and can no longer report the end of it.
 - Prometheus reads rules when it starts. After a change, run
   `kubectl rollout restart statefulset/<release>-prometheus`.
 - To measure more, set `prometheus.config.prometheusYaml`. Copy the block from `values.yaml` and add your targets: the

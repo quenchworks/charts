@@ -79,6 +79,9 @@ echo "GateAlert went from Prometheus through Alertmanager and GoAlert to ntfy"
 
 # the rule goes away: the alert closes, and the addresses and logins are unchanged
 kubectl delete pod -l app.kubernetes.io/instance=rtest --wait >/dev/null
+# Alertmanager keeps alerts in memory: it can only report the end of one that Prometheus has sent it again
+known() { kubectl get --raw /api/v1/namespaces/default/services/oncall-alertmanager:9093/proxy/api/v2/alerts 2>/dev/null | jq -e '.[] | select(.labels.alertname == "GateAlert")' >/dev/null; }
+until_ok 300 "Alertmanager does not get the alert again after the restart" known
 helm upgrade rtest "$chart" -f "$chart/ci/default-values.yaml" --set-json 'ruleGroups=[]' --wait --timeout 15m >/dev/null
 kubectl logs job/oncall-setup | tail -n 5
 kubectl rollout restart statefulset/rtest-prometheus >/dev/null
