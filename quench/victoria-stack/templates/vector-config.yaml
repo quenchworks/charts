@@ -1,0 +1,67 @@
+{{- if .Values.vector.enabled }}
+{{- $v := .Values.vector -}}
+# Vector's config, owned by the umbrella (not the quench/vector component chart) so
+# the sink endpoint can reference the release-prefixed VictoriaLogs service name. Kept in
+# its own file so the DaemonSet can checksum it without self-recursion. Mounted over
+# /etc/vector/vector.yaml; the image entrypoint passes --config there.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "victoria-stack.vectorName" . }}-config
+  labels:
+    {{- include "victoria-stack.vectorLabels" . | nindent 4 }}
+data:
+  vector.yaml: |
+    data_dir: /vector-data-dir
+    api:
+      enabled: true
+      address: "0.0.0.0:{{ $v.apiPort }}"
+    sources:
+      # ponytail: the hardened quench/vector image is built WITHOUT the
+      # `kubernetes_logs` source, so we tail the node's pod logs directly and
+      # recover namespace/pod/container from the kubelet's path layout:
+      #   /var/log/pods/<namespace>_<pod>_<uid>/<container>/<n>.log
+      pod_logs:
+        type: file
+        include:
+          - /var/log/pods/*/*/*.log
+        read_from: beginning
+    transforms:
+      parse:
+        type: remap
+        inputs: ["pod_logs"]
+        source: |
+          path = string!(.file)
+          .namespace = "unknown"
+          .pod = "unknown"
+          .container = "unknown"
+          .stream = "stdout"
+          meta, merr = parse_regex(path, r'/pods/(?P<ns>[^_/]+)_(?P<pod>[^_/]+)_[^/]+/(?P<container>[^/]+)/')
+          if merr == null {
+            .namespace = meta.ns
+            .pod = meta.pod
+            .container = meta.container
+          }
+          line, lerr = parse_regex(.message, r'^(?P<ts>\S+) (?P<stream>stdout|stderr) (?P<flag>\S+) (?P<msg>.*)$')
+          if lerr == null {
+            .message = line.msg
+            .stream = line.stream
+            # the time the container wrote the line, not the time Vector read it
+            ts, terr = parse_timestamp(line.ts, "%+")
+            if terr == null { .timestamp = ts }
+          }
+    sinks:
+      victorialogs:
+        type: http
+        inputs: ["parse"]
+        # low-cardinality stream fields; every other field stays searchable
+        uri: "http://{{ include "victoria-stack.victorialogsName" . }}:{{ .Values.victorialogs.service.port | default 9428 }}/insert/jsonline?_stream_fields=namespace,pod,container,stream&_msg_field=message&_time_field=timestamp"
+        compression: gzip
+        encoding:
+          codec: json
+          only_fields: ["timestamp", "message", "namespace", "pod", "container", "stream"]
+        framing:
+          method: newline_delimited
+        healthcheck:
+          enabled: false
+{{- end }}

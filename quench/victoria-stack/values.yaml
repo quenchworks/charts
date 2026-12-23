@@ -1,0 +1,153 @@
+# victoria-stack: metrics and logs on VictoriaMetrics.
+
+# Metrics: stores them and scrapes the cluster itself.
+victoriametrics:
+  enabled: true
+  config:
+    retentionPeriod: "1"
+    # Turn on the embedded scraper. The config file is mounted at /etc/vm/scrape.yaml
+    # by the extraVolumes below. promscrape kubernetes_sd needs no release name (it
+    # discovers pods at runtime), so the file is fully static.
+    extraArgs:
+      - -promscrape.config=/etc/vm/scrape.yaml
+      # Tolerate a config that defines zero static targets at boot.
+      - -promscrape.config.strictParse=false
+  persistence:
+    enabled: true
+    size: 8Gi
+  # Mount (i) the umbrella-owned promscrape config and (ii) a projected SA token. The
+  # chart's SA sets automountServiceAccountToken:false, so kubernetes_sd would have no
+  # credentials without this projection into the standard in-cluster path.
+  extraVolumes:
+    - name: scrape-config
+      configMap:
+        name: victoria-stack-vm-scrape
+    - name: kube-api-access
+      projected:
+        defaultMode: 420
+        sources:
+          - serviceAccountToken:
+              path: token
+              expirationSeconds: 3607
+          - configMap:
+              name: kube-root-ca.crt
+              items:
+                - key: ca.crt
+                  path: ca.crt
+          - downwardAPI:
+              items:
+                - path: namespace
+                  fieldRef:
+                    fieldPath: metadata.namespace
+  extraVolumeMounts:
+    - name: scrape-config
+      mountPath: /etc/vm/scrape.yaml
+      subPath: scrape.yaml
+      readOnly: true
+    - name: kube-api-access
+      mountPath: /var/run/secrets/kubernetes.io/serviceaccount
+      readOnly: true
+
+# Logs. Search them at http://<release>-victorialogs:9428/select/vmui
+victorialogs:
+  enabled: true
+  args:
+    - -retentionPeriod=30d
+  persistence:
+    enabled: true
+    size: 10Gi
+
+# Dashboards for the metrics. Grafana reads VictoriaLogs only with a plugin that this image does not contain.
+grafana:
+  enabled: true
+  datasources: []
+  auth:
+    adminPassword: ""
+  extraVolumes:
+    - name: stack-datasources
+      configMap:
+        name: victoria-stack-datasources
+    - name: stack-dashboard-provider
+      configMap:
+        name: victoria-stack-dashboard-provider
+    - name: stack-dashboards
+      configMap:
+        name: victoria-stack-dashboards
+  extraVolumeMounts:
+    # (i) datasources: a single file with all three datasources.
+    - name: stack-datasources
+      mountPath: /etc/grafana/provisioning/datasources/stack.yaml
+      subPath: stack.yaml
+      readOnly: true
+    # (ii) dashboard provider: points Grafana at the dashboards dir mounted below.
+    - name: stack-dashboard-provider
+      mountPath: /etc/grafana/provisioning/dashboards/stack.yaml
+      subPath: stack.yaml
+      readOnly: true
+    # (iii) the dashboard JSON files, mounted as a whole dir Grafana reads from.
+    - name: stack-dashboards
+      mountPath: /var/lib/grafana/dashboards
+      readOnly: true
+  # Grafana is stateless here: datasources and dashboards are provisioned from
+  # ConfigMaps on every boot. Persistence off avoids admin-password drift on
+  # reinstall (a kept PVC retains the old password while the Secret regenerates).
+  persistence:
+    enabled: false
+
+dashboards:
+  enabled: true
+  include:
+    node-exporter-full: true
+    kubernetes-cluster: true
+    kubernetes-cluster-monitoring: true
+    kube-state-metrics-v2: true
+
+# Reads every pod's log on every node and sends it to VictoriaLogs. A DaemonSet that runs as root with the
+# node's log directories mounted read-only: container logs belong to root.
+vector:
+  enabled: true
+  image: ghcr.io/quenchworks/images/vector
+  digest: "sha256:222ea571115438da704f575cb95b265f588b63b33aebe0b98d9c732f7190ae65"
+  pullPolicy: IfNotPresent
+  # Vector's GraphQL + health API port; the probes hit GET /health on it.
+  apiPort: 8686
+  resources:
+    requests: { cpu: 100m, memory: 128Mi }
+    limits: { cpu: "1", memory: 512Mi }
+
+# Metrics about Kubernetes objects.
+kubeStateMetrics:
+  enabled: true
+  image: ghcr.io/quenchworks/images/kube-state-metrics
+  digest: "sha256:f0d83fc352bc87e4d014cedde820c195b4f521a8e57c83767bc10710302c1449"
+  pullPolicy: IfNotPresent
+  port: 8080
+  resources:
+    requests: { cpu: 50m, memory: 64Mi }
+    limits: { cpu: 200m, memory: 256Mi }
+
+# Metrics about the nodes. Uses the host's process and network namespaces.
+nodeExporter:
+  enabled: true
+  image: ghcr.io/quenchworks/images/node-exporter
+  digest: "sha256:658c1ae609cff1a128f072b86379ccfb8ba009cf444cc7e7701be0a828727f67"
+  pullPolicy: IfNotPresent
+  port: 9100
+  resources:
+    requests: { cpu: 50m, memory: 32Mi }
+    limits: { cpu: 200m, memory: 128Mi }
+
+# Optional Ingress for Grafana. serviceName/servicePort point it at another component.
+ingress:
+  enabled: false
+  # IngressClass to claim it. Empty -> the cluster default applies.
+  className: ""
+  annotations: {}
+  # Backend Service. Unset -> "<release>-grafana".
+  serviceName: ""
+  # Backend port. Unset -> grafana.service.port.
+  servicePort: null
+  # e.g. [{host: grafana.example.com, paths: [{path: /, pathType: Prefix}]}]
+  hosts: []
+  # Standard Ingress TLS list.
+  tls: []
