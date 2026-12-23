@@ -76,6 +76,19 @@ jobs:
           fwd kept
           echo "kener: first sign-up is the admin, a second sign-up and a wrong password are refused, sign-in works, kept across a pod restart (SQLite PVC) and an upgrade (secret key), with Valkey: ok"
 
+          # upgrade gate: the account made by 4.2.3 signs in on the current version
+          helm uninstall rtest --wait
+          kubectl delete pvc --all --wait
+          helm install rtest "${OCI_REPO}/kener" --version 1.4.2026122201 -f "${CHART_DIR}/ci/default-values.yaml" --wait --timeout 15m
+          img() { kubectl get deploy rtest-kener -o jsonpath='{.spec.template.spec.containers[?(@.name=="kener")].image}'; }
+          old="$(img)"; [ "${old##*@}" = sha256:957162a5be686bda31a442a8856cd79a25a4b7e38adcce82dfe484673d08ef24 ] || { echo "not the 4.2.3 image: $old"; exit 1; }
+          fwd signup
+          helm upgrade rtest "${CHART_DIR}" -f "${CHART_DIR}/ci/default-values.yaml" --wait --timeout 15m
+          kubectl rollout status deployment/rtest-kener --timeout=600s
+          [ "$(img)" != "$old" ] || { echo "the upgrade kept the old image"; exit 1; }
+          fwd kept
+          echo "kener: an account from 4.2.3 signs in after the upgrade: ok"
+
       - name: Why the install gate failed
         if: failure()
         run: |
