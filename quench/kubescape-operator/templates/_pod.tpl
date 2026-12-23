@@ -80,3 +80,8 @@ SubjectAccessReview on kubescape.io verbs in POD_NAMESPACE. */ -}}
 {{- else }}{{ fail (printf "memory limit %q must be in Mi or Gi" $m) }}{{ end -}}
 {{ div (mul $mib 8) 10 }}MiB
 {{- end -}}
+
+{{/* Every value that ends up in the components' ConfigMaps. They read them at start, so a change restarts the pods. */}}
+{{- define "ks.configChecksum" -}}
+{{- list .Values.clusterName .Values.excludeNamespaces .Values.continuousScanNamespaces .Values.nodeAgent.enabled .Values.kubevuln.maxImageSize .Values.kubevuln.scanTimeout .Values.storage.cleanupInterval .Values.storage.persistence.enabled | toJson | sha256sum -}}
+{{- end -}}
