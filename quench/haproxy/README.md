@@ -123,6 +123,8 @@ Common production knobs (`podLabels`, `podAnnotations`, `nodeSelector`, `affinit
 `extraVolumeMounts`, `initContainers`, `sidecars`, `podSecurityContext`,
 `containerSecurityContext`, probe overrides, ...) are wired through `quench-common`.
 
+Values in `extraEnvVars` are templates, so `'{{ .Values.global.site }}'` works. Write a literal `{{` as `{{ "{{" }}`.
+
 ## Security
 
 - Runs as **nonroot** uid 1001 on a **read-only root filesystem** (writable `emptyDir`
