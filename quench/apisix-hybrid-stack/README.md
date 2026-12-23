@@ -6,10 +6,10 @@ CVE-gated at build, pinned by digest, cosign-signed):
 | Component | Chart | Role |
 |---|---|---|
 | control plane | `apisix` (`role: control_plane`) | the Admin API on 9180; writes routes into etcd. ClusterIP only |
-| data plane | `apisix` (`role: data_plane`) | the proxy on 9080 / 9443, 2 replicas; reads routes from etcd, runs no Admin API |
+| data plane | `apisix` (`role: data_plane`) | the proxy on 9080 / 9443, 3 replicas; reads routes from etcd, runs no Admin API |
 | etcd | `etcd` | 3 members; the client port requires a certificate signed by the stack's CA |
 | ingress controller | `apisix-ingress-controller` | turns Ingress, ApisixRoute and HTTPRoute objects into Admin API calls on the control plane |
-| Gateway API CRDs | `gateway-api-crds` | v1.6.1 standard channel; the controller needs them even for plain Ingress |
+| Gateway API CRDs | `gateway-api-crds` | v1.7.1 standard channel; the controller needs them even for plain Ingress |
 
 The data planes only need etcd. With the control plane down they keep serving,
 and a restarted data plane loads every route from etcd again.
@@ -23,6 +23,17 @@ helm install gw oci://ghcr.io/quenchworks/charts/apisix-hybrid-stack -n apisix -
 Expose the proxy with `dataPlane.service.type: LoadBalancer` (or your own
 Ingress or Gateway in front of `apisix-data-plane`). Keep the control plane
 internal.
+
+## Upgrading from chart 1.6
+
+Helm does not update CRDs. Apply the controller's new ones first:
+
+```bash
+helm show crds oci://ghcr.io/quenchworks/charts/apisix-ingress-controller --version 1.1.2026122300 \
+  | kubectl apply --server-side --force-conflicts -f -
+```
+
+Controller 2.3.0 then gives your routes new names in APISIX, once.
 
 ## Values
 
