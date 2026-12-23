@@ -1,0 +1,59 @@
+# forward-auth-stack: Traefik asks Authelia about every request to a protected app. Without a sign-in the visitor lands on
+# the sign-in page at https://auth.<domain>.
+# Every value of the component charts works under its name.
+
+global:
+  auth:
+    # REQUIRED: the domain that your apps share, such as home.example.com. The sign-in page is at auth.<domain>, and one
+    # sign-in is good for every name below the domain.
+    domain: ""
+    # one_factor: a password. two_factor: a password and a code from an app or a security key.
+    policy: one_factor
+    # a kubernetes.io/tls Secret in this namespace for auth.<domain>. Empty: Traefik's own certificate, which browsers
+    # warn about.
+    tlsSecret: ""
+
+traefik:
+  providers:
+    kubernetesIngress: true
+    kubernetesCRD: true     # the middleware that asks Authelia is a Traefik resource
+  dashboard:
+    enabled: false
+    insecure: false
+  extraArgs:
+    # Authelia signs people in over HTTPS only
+    - --entrypoints.web.http.redirections.entrypoint.to=:443
+    - --entrypoints.web.http.redirections.entrypoint.scheme=https
+
+authelia:
+  auth:
+    file:
+      # off: it would add a user with a password that is in the documentation
+      enabled: false
+  extraVolumes:
+    # REQUIRED: create it before you install. The README shows how.
+    - name: users
+      secret: { secretName: forward-auth-users }
+  extraVolumeMounts:
+    - { name: users, mountPath: /users, readOnly: true }
+  extraEnvVars:
+    # lets the configuration below read the two settings from above
+    - { name: X_AUTHELIA_CONFIG_FILTERS, value: template }
+    - { name: FORWARD_AUTH_DOMAIN, value: '{{ .Values.global.auth.domain }}' }
+    - { name: FORWARD_AUTH_POLICY, value: '{{ .Values.global.auth.policy }}' }
+  configuration:
+    totp:
+      issuer: '{{ env "FORWARD_AUTH_DOMAIN" }}'
+    authentication_backend:
+      # the users are in a read-only Secret
+      password_reset: { disable: true }
+      password_change: { disable: true }
+      file:
+        path: /users/users.yml
+    access_control:
+      default_policy: '{{ env "FORWARD_AUTH_POLICY" }}'
+      rules: []
+    session:
+      cookies:
+        - domain: '{{ env "FORWARD_AUTH_DOMAIN" }}'
+          authelia_url: 'https://auth.{{ env "FORWARD_AUTH_DOMAIN" }}'

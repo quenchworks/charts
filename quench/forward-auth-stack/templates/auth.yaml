@@ -1,0 +1,45 @@
+{{- $a := .Values.global.auth }}
+{{- $domain := required "global.auth.domain is required: the domain your apps share, such as home.example.com" $a.domain }}
+# Put this in front of an app with the annotation that the README shows
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: forward-auth
+  labels:
+    {{- include "quench-common.labels" . | nindent 4 }}
+spec:
+  forwardAuth:
+    address: http://{{ .Release.Name }}-authelia.{{ .Release.Namespace }}.svc:9091/api/authz/forward-auth
+    # the address and the host that Authelia judges come from the request itself, not from a header the visitor sent
+    trustForwardHeader: false
+    maxResponseBodySize: 1048576
+    # Traefik removes these from the visitor's request and sets them from Authelia's answer
+    authResponseHeaders: [Remote-User, Remote-Groups, Remote-Email, Remote-Name]
+---
+# the sign-in page
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: {{ .Release.Name }}-sign-in
+  labels:
+    {{- include "quench-common.labels" . | nindent 4 }}
+  annotations:
+    traefik.ingress.kubernetes.io/router.entrypoints: websecure
+    traefik.ingress.kubernetes.io/router.tls: "true"
+spec:
+  ingressClassName: {{ .Values.traefik.ingressClass.name }}
+  {{- with $a.tlsSecret }}
+  tls:
+    - hosts: ["auth.{{ $domain }}"]
+      secretName: {{ . }}
+  {{- end }}
+  rules:
+    - host: auth.{{ $domain }}
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: {{ .Release.Name }}-authelia
+                port: { number: 9091 }
