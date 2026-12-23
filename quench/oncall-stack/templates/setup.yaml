@@ -1,0 +1,106 @@
+{{- $r := .Release.Name -}}
+{{- $labels := include "quench-common.labels" . -}}
+{{- $g := .Values.goalert -}}
+{{- $url := printf "http://%s-goalert:%v" $r $g.service.port -}}
+{{- if $g.admin.create }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: oncall-setup
+  labels:
+    {{- $labels | nindent 4 }}
+data:
+  setup.py: |
+    {{- .Files.Get "files/setup.py" | nindent 4 }}
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: oncall-setup
+  labels:
+    {{- $labels | nindent 4 }}
+automountServiceAccountToken: false
+---
+# one verb on one Secret
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: oncall-setup
+  labels:
+    {{- $labels | nindent 4 }}
+rules:
+  - apiGroups: [""]
+    resources: ["secrets"]
+    resourceNames: ["oncall-goalert-urls"]
+    verbs: ["patch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: oncall-setup
+  labels:
+    {{- $labels | nindent 4 }}
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: Role, name: oncall-setup }
+subjects:
+  - { kind: ServiceAccount, name: oncall-setup, namespace: {{ .Release.Namespace }} }
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: oncall-setup
+  labels:
+    {{- $labels | nindent 4 }}
+  annotations:
+    # after GoAlert's own hook, which makes the administrator
+    helm.sh/hook: post-install,post-upgrade
+    helm.sh/hook-weight: "20"
+    helm.sh/hook-delete-policy: before-hook-creation
+spec:
+  backoffLimit: 3
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: oncall-setup
+        app.kubernetes.io/instance: {{ $r }}
+    spec:
+      restartPolicy: Never
+      serviceAccountName: oncall-setup
+      automountServiceAccountToken: true
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1001
+        runAsGroup: 1001
+        fsGroup: 1001
+        seccompProfile: { type: RuntimeDefault }
+      {{- include "quench-common.imagePullSecrets" . | nindent 6 }}
+      containers:
+        - name: setup
+          image: "{{ .Values.setupJob.image.repository }}@{{ .Values.setupJob.image.digest }}"
+          args: ["-u", "/setup/setup.py"]
+          env:
+            - { name: GOALERT_URL, value: {{ $url | quote }} }
+            - { name: PUBLIC_URL, value: {{ $g.publicUrl | default $url | quote }} }
+            - { name: GOALERT_USER, value: {{ $g.admin.username | quote }} }
+            - name: GOALERT_PASSWORD
+              valueFrom: { secretKeyRef: { name: {{ $g.admin.existingSecret | default (printf "%s-goalert" $r) }}, key: {{ $g.admin.existingSecretKey }} } }
+            - { name: SERVICE_NAME, value: {{ .Values.service.name | quote }} }
+            - { name: ESCALATE_AFTER, value: {{ .Values.service.escalateAfter | quote }} }
+            - { name: SILENT_AFTER, value: {{ .Values.service.silentAfter | quote }} }
+            - { name: NAMESPACE, value: {{ .Release.Namespace | quote }} }
+            - { name: URLS_SECRET, value: oncall-goalert-urls }
+            {{- if .Values.ntfy.enabled }}
+            - { name: NTFY_URL, value: "http://oncall-ntfy:{{ .Values.ntfy.service.port }}" }
+            {{- end }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: ["ALL"] }
+          resources:
+            requests: { cpu: 10m, memory: 32Mi }
+            limits: { cpu: 250m, memory: 128Mi }
+          volumeMounts:
+            - { name: setup, mountPath: /setup, readOnly: true }
+      volumes:
+        - name: setup
+          configMap: { name: oncall-setup }
+{{- end }}

@@ -1,0 +1,95 @@
+# oncall-stack: Prometheus, Alertmanager, GoAlert and ntfy. Every value of the component charts works under its name.
+
+# Alert rules for Prometheus, as in the "groups" list of a rule file. TargetDown and Watchdog are always there: the first
+# pages when a target does not answer, the second tells GoAlert every few minutes that Prometheus and Alertmanager work.
+ruleGroups: []
+#  - name: disk
+#    rules:
+#      - alert: DiskAlmostFull
+#        expr: node_filesystem_avail_bytes / node_filesystem_size_bytes < 0.1
+#        for: 15m
+#        annotations: { summary: "Disk almost full on {{ $labels.instance }}" }
+
+# the service, with its escalation policy, that a Job makes in GoAlert for the alerts from Prometheus
+service:
+  name: Cluster
+  # minutes before an alert that nobody takes is sent again
+  escalateAfter: 5
+  # minutes without a sign of life from Prometheus before GoAlert pages
+  silentAfter: 15
+
+prometheus:
+  config:
+    prometheusYaml: |
+      global:
+        scrape_interval: 15s
+        evaluation_interval: 15s
+      rule_files: [/etc/prometheus-rules/*.yml]
+      alerting:
+        alertmanagers:
+          - static_configs: [{ targets: ["oncall-alertmanager:9093"] }]
+      scrape_configs:
+        - job_name: prometheus
+          static_configs: [{ targets: ["localhost:9090"] }]
+        - job_name: alertmanager
+          static_configs: [{ targets: ["oncall-alertmanager:9093"] }]
+  extraVolumes:
+    - { name: rules, configMap: { name: oncall-prometheus-rules } }
+  extraVolumeMounts:
+    - { name: rules, mountPath: /etc/prometheus-rules, readOnly: true }
+
+alertmanager:
+  # prometheusYaml above names it
+  fullnameOverride: oncall-alertmanager
+  alertmanagerConfig: |
+    route:
+      receiver: goalert
+      # one message per alert: GoAlert closes an alert by its title, and the title of a group changes with its members
+      group_by: ["..."]
+      group_wait: 10s
+      group_interval: 1m
+      repeat_interval: 4h
+      routes:
+        - matchers: ['alertname = "Watchdog"']
+          receiver: heartbeat
+          repeat_interval: 2m
+    receivers:
+      - name: goalert
+        webhook_configs: [{ url_file: /goalert/alerts-url }]
+      - name: heartbeat
+        webhook_configs: [{ url_file: /goalert/heartbeat-url, send_resolved: false }]
+  extraVolumes:
+    - { name: goalert, secret: { secretName: oncall-goalert-urls } }
+  extraVolumeMounts:
+    - { name: goalert, mountPath: /goalert, readOnly: true }
+
+goalert:
+  # The address in the browser, for example https://oncall.example.com. Sign-in works only from this address.
+  publicUrl: http://localhost:8081
+
+# push messages to the phone
+ntfy:
+  enabled: true
+  fullnameOverride: oncall-ntfy
+  # The address the phone uses, for example https://ntfy.example.com
+  extraEnvVars:
+    - { name: NTFY_BASE_URL, value: "http://localhost:8080" }
+  config:
+    yaml: |
+      auth-file: /var/cache/ntfy/auth.db
+      auth-default-access: deny-all
+      cache-file: /var/cache/ntfy/cache.db
+      template-dir: /etc/ntfy-templates
+  # two logins, made by this chart: goalert may only publish, oncall may only read
+  extraEnvVarsSecret: oncall-ntfy-server
+  extraVolumes:
+    - { name: templates, configMap: { name: oncall-ntfy-templates } }
+  extraVolumeMounts:
+    - { name: templates, mountPath: /etc/ntfy-templates, readOnly: true }
+  persistence:
+    enabled: true
+
+setupJob:
+  image:
+    repository: ghcr.io/quenchworks/images/python
+    digest: "sha256:1d88c29b068c2d683328dea34a66c3db176e167c72cf75948f9914d5a6976b14"

@@ -1,0 +1,84 @@
+{{- $labels := include "quench-common.labels" . -}}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: oncall-prometheus-rules
+  labels:
+    {{- $labels | nindent 4 }}
+data:
+  stack.yml: |
+    groups:
+      - name: oncall-stack
+        rules:
+          - alert: TargetDown
+            expr: up == 0
+            for: 2m
+            annotations:
+              summary: {{ printf "%s does not answer (%s)" "{{ $labels.instance }}" "{{ $labels.job }}" | quote }}
+          # always firing: Alertmanager passes it on as a sign of life, and GoAlert pages when it stops
+          - alert: Watchdog
+            expr: vector(1)
+  {{- with .Values.ruleGroups }}
+  yours.yml: |
+    groups:
+      {{- toYaml . | nindent 6 }}
+  {{- end }}
+---
+# The setup Job fills this in.
+apiVersion: v1
+kind: Secret
+metadata:
+  name: oncall-goalert-urls
+  labels:
+    {{- $labels | nindent 4 }}
+type: Opaque
+{{- with (lookup "v1" "Secret" .Release.Namespace "oncall-goalert-urls").data }}
+data:
+  {{- toYaml . | nindent 2 }}
+{{- end }}
+{{- if .Values.ntfy.enabled }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: oncall-ntfy-templates
+  labels:
+    {{- $labels | nindent 4 }}
+data:
+  goalert.yml: |
+    {{- .Files.Get "files/goalert.yml" | nindent 4 }}
+---
+{{- /* made once and read back on every upgrade */}}
+{{- $login := (lookup "v1" "Secret" .Release.Namespace "oncall-ntfy-login").data }}
+{{- $server := (lookup "v1" "Secret" .Release.Namespace "oncall-ntfy-server").data }}
+{{- if not (and $login $server) }}
+{{- $password := randAlphaNum 24 }}
+{{- $token := printf "tk_%s" (randAlphaNum 29) }}
+{{- $auth := printf "Bearer %s" $token | b64enc | replace "+" "-" | replace "/" "_" | trimAll "=" }}
+{{- $url := printf "http://oncall-ntfy:%v/oncall?tpl=goalert&auth=%s" .Values.ntfy.service.port $auth }}
+{{- $login = dict "password" ($password | b64enc) "webhook-url" ($url | b64enc) }}
+{{- $users := printf "goalert:%s:user,oncall:%s:user" (bcrypt (randAlphaNum 32)) (bcrypt $password) }}
+{{- $server = dict "NTFY_AUTH_USERS" ($users | b64enc) "NTFY_AUTH_ACCESS" ("goalert:oncall:wo,oncall:oncall:ro" | b64enc) "NTFY_AUTH_TOKENS" (printf "goalert:%s" $token | b64enc) }}
+{{- end }}
+# for people: the password of the login "oncall", and the address to enter in GoAlert
+apiVersion: v1
+kind: Secret
+metadata:
+  name: oncall-ntfy-login
+  labels:
+    {{- $labels | nindent 4 }}
+type: Opaque
+data:
+  {{- toYaml $login | nindent 2 }}
+---
+# for the ntfy server
+apiVersion: v1
+kind: Secret
+metadata:
+  name: oncall-ntfy-server
+  labels:
+    {{- $labels | nindent 4 }}
+type: Opaque
+data:
+  {{- toYaml $server | nindent 2 }}
+{{- end }}
