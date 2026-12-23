@@ -37,6 +37,14 @@ spec:
         - name: ocis
           image: {{ include "quench-common.image" . }}
           imagePullPolicy: {{ .Values.image.pullPolicy }}
+          {{- if .Values.configSecret }}
+          command: ["/bin/sh", "-ec"]
+          args:
+            - |
+              mkdir -p "$OCIS_CONFIG_DIR"
+              cp -f /config-files/* "$OCIS_CONFIG_DIR/"
+              exec /usr/bin/ocis-entrypoint.sh
+          {{- end }}
           securityContext:
             {{- include "quench-common.containerSecurityContext" . | nindent 12 }}
           env:
@@ -59,11 +67,18 @@ spec:
           volumeMounts:
             - { name: data, mountPath: /var/lib/ocis }
             - { name: tmp, mountPath: /tmp }
+            {{- if .Values.configSecret }}
+            - { name: config-files, mountPath: /config-files, readOnly: true }
+            {{- end }}
             {{- include "quench-common.extraVolumeMounts" . | nindent 12 }}
         {{- include "quench-common.sidecars" . | nindent 8 }}
       volumes:
         - name: tmp
           emptyDir: {}
+        {{- with .Values.configSecret }}
+        - name: config-files
+          secret: { secretName: {{ . }} }
+        {{- end }}
         - name: data
           {{- if .Values.persistence.enabled }}
           persistentVolumeClaim:

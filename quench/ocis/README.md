@@ -52,6 +52,7 @@ leave the pod and come back through the Ingress.
 | `admin.existingSecret` | `""` | Your own Secret with the admin password (key `admin-password`) |
 | `persistence.size` | `10Gi` | Config, secrets, metadata and files under `/var/lib/ocis` |
 | `settings` | `{}` | More settings as environment variables (`OCIS_LOG_LEVEL`, ...) |
+| `configSecret` | `""` | A Secret with config files such as `idp.yaml`, copied into the config directory at every start. Restart oCIS after a change |
 | `service.port` | `9200` | Service port |
 
 oCIS runs one replica: everything lives on a ReadWriteOnce volume.
