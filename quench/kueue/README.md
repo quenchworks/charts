@@ -37,6 +37,8 @@ config:
   manageJobsWithoutQueueName: true
 ```
 
+`manageJobsWithoutQueueName: true` also stops Jobs that already run without a queue.
+
 A list replaces the default list, so `config.integrations.frameworks` has to name every kind of work that you want.
 
 ## Notes
