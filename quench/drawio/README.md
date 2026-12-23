@@ -2,7 +2,7 @@
 
 Hardened [draw.io](https://github.com/jgraph/drawio): the diagramming web app (flowcharts, architecture,
 UML, network diagrams), self-hosted. Diagrams are edited in the browser and saved to the user's device;
-the server only serves static files. The image unpacks upstream's official draw.war (without the
+the server only serves static files. The image has the web app from upstream's tagged source (without the
 WEB-INF servlets and jars) and serves it with Wolfi nginx; it runs as uid 1001 and is CVE-gated at
 build, cosign-signed and pinned by digest.
 
