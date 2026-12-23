@@ -1,0 +1,180 @@
+{{- $name := "egress-log" }}
+{{- $closed := .Values.smokescreen.onlyWayOut.namespaces }}
+{{- $labels := dict "app.kubernetes.io/name" "vector" "app.kubernetes.io/instance" .Release.Name "app.kubernetes.io/component" "egress-log" }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "quench-common.labels" . | nindent 4 }}
+data:
+  vector.yaml: |
+    data_dir: /var/lib/vector
+    api: { enabled: true, address: "0.0.0.0:8686" }
+    {{- if $closed }}
+    secret:
+      kube: { type: directory, path: /var/run/secrets/kubernetes.io/serviceaccount }
+    enrichment_tables:
+      # address -> app, for the pods of the closed namespaces
+      pods: { type: memory, ttl: 30, flush_interval: 1, inputs: [addresses] }
+    {{- end }}
+    sources:
+      proxy:
+        type: file
+        include: ["/var/log/pods/{{ .Release.Namespace }}_egress-proxy-*/smokescreen/*.log"]
+        read_from: beginning
+      {{- range $i, $ns := $closed }}
+      pods{{ $i }}:
+        type: http_client
+        endpoint: https://kubernetes.default.svc/api/v1/namespaces/{{ $ns }}/pods?resourceVersion=0
+        scrape_interval_secs: 5
+        scrape_timeout_secs: 4
+        auth: { strategy: bearer, token: "SECRET[kube.token]" }
+        tls: { ca_file: /var/run/secrets/kubernetes.io/serviceaccount/ca.crt }
+        decoding: { codec: json }
+      {{- end }}
+    transforms:
+      {{- if $closed }}
+      addresses:
+        type: remap
+        inputs: ["pods*"]
+        source: |
+          found = {}
+          for_each(array(.items) ?? []) -> |_, p| {
+            ip = string(p.status.podIP) ?? ""
+            # the address of a finished pod may belong to another one by now, and one on the host network has the node's
+            if ip != "" && !includes(["Succeeded", "Failed"], p.status.phase) && p.spec.hostNetwork != true {
+              owner = object(p.metadata.ownerReferences[0]) ?? {}
+              app = string(owner.name) ?? string(p.metadata.name) ?? ip
+              if owner.kind == "ReplicaSet" { app = replace(app, r'-[^-]+$', "") }
+              ns = string(p.metadata.namespace) ?? ""
+              found = set!(found, [ip], {"client": ns + "/" + app, "pod": p.metadata.name})
+            }
+          }
+          . = found
+      {{- end }}
+      decisions:
+        type: remap
+        inputs: [proxy]
+        drop_on_abort: true
+        drop_on_error: true
+        source: |
+          line = parse_regex!(.message, r'^(?P<time>\S+) \S+ \S+ (?P<text>.*)$')
+          d = object!(parse_json!(line.text))
+          if d.msg != "CANONICAL-PROXY-DECISION" { abort }
+          ip = replace(replace(string(d.inbound_remote_addr) ?? "", r':\d+$', ""), r'[\[\]]', "")
+          asked = downcase(string(d.requested_host) ?? "")
+          port = parse_regex(asked, r':(?P<n>\d+)$').n ?? "80"
+          outcome = "allowed"
+          if d.allow != true { outcome = "refused" } else if exists(d.error) { outcome = "failed" }
+          . = {
+            "timestamp": parse_timestamp!(line.time, "%+"),
+            "client": ip, "pod": "", "host": replace(asked, r':\d+$', ""), "port": port,
+            "outcome": outcome, "reason": d.decision_reason, "error": d.error
+          }
+          {{- if $closed }}
+          known, err = get_enrichment_table_record("pods", {"key": ip})
+          if err == null { .client = known.value.client; .pod = known.value.pod }
+          {{- end }}
+    sinks:
+      loki:
+        type: loki
+        inputs: [decisions]
+        endpoint: http://egress-loki:3100
+        encoding: { codec: json }
+        labels: { app: egress-proxy, outcome: "{{`{{ outcome }}`}}" }
+        out_of_order_action: accept
+        # Vector asks for this when a label is a bare field; it is one of three words
+        dangerously_allow_unconfined_template_resolution: true
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "quench-common.labels" . | nindent 4 }}
+automountServiceAccountToken: false
+{{- range $closed }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ $.Release.Name }}-{{ $name }}
+  namespace: {{ . }}
+  labels:
+    {{- include "quench-common.labels" $ | nindent 4 }}
+rules:
+  - { apiGroups: [""], resources: [pods], verbs: [list] }
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ $.Release.Name }}-{{ $name }}
+  namespace: {{ . }}
+  labels:
+    {{- include "quench-common.labels" $ | nindent 4 }}
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: Role, name: {{ $.Release.Name }}-{{ $name }} }
+subjects:
+  - { kind: ServiceAccount, name: {{ $name }}, namespace: {{ $.Release.Namespace }} }
+{{- end }}
+---
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "quench-common.labels" . | nindent 4 }}
+spec:
+  selector:
+    matchLabels:
+      {{- toYaml $labels | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- toYaml $labels | nindent 8 }}
+      annotations:
+        checksum/config: {{ list $closed .Release.Namespace .Chart.Version | toJson | sha256sum }}
+    spec:
+      serviceAccountName: {{ $name }}
+      automountServiceAccountToken: {{ not (empty $closed) }}
+      {{- with .Values.vector.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        # the log files on the node belong to root
+        runAsUser: 0
+        runAsGroup: 0
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: vector
+          image: "{{ .Values.vector.image.repository }}@{{ .Values.vector.image.digest }}"
+          imagePullPolicy: {{ .Values.vector.image.pullPolicy }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+          ports:
+            - { name: api, containerPort: 8686 }
+          livenessProbe:
+            httpGet: { path: /health, port: api }
+            initialDelaySeconds: 10
+          readinessProbe:
+            httpGet: { path: /health, port: api }
+          resources:
+            {{- toYaml .Values.vector.resources | nindent 12 }}
+          volumeMounts:
+            - { name: config, mountPath: /etc/vector/vector.yaml, subPath: vector.yaml, readOnly: true }
+            - { name: position, mountPath: /var/lib/vector }
+            - { name: tmp, mountPath: /tmp }
+            - { name: logs, mountPath: /var/log/pods, readOnly: true }
+      volumes:
+        - name: config
+          configMap: { name: {{ $name }} }
+        # how far it has read. On the node, or a new pod would count every request again
+        - name: position
+          hostPath: { path: /var/lib/egress-stack/{{ .Release.Namespace }}, type: DirectoryOrCreate }
+        - name: tmp
+          emptyDir: {}
+        - name: logs
+          hostPath: { path: /var/log/pods }

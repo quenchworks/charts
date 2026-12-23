@@ -1,0 +1,50 @@
+# egress-stack: Smokescreen is the way out, Vector reads its log, Loki keeps it, Grafana shows it.
+# Every value of the component charts works under its name.
+
+smokescreen:
+  fullnameOverride: egress-proxy
+  replicaCount: 2               # the closed namespaces have no other way out
+  podDisruptionBudget:
+    enabled: true
+  # The outside names that they may reach. Empty: every public name, so that you can first see what they use.
+  allowedDomains: []            # e.g. [api.stripe.com, "*.github.com"]
+  onlyWayOut:
+    # Namespaces that can leave the cluster only through the proxy. They must exist.
+    namespaces: []              # e.g. [shop, billing]
+
+# Reads the log of the proxy on each node, and names the app behind each request.
+vector:
+  image:
+    repository: ghcr.io/quenchworks/images/vector
+    digest: "sha256:222ea571115438da704f575cb95b265f588b63b33aebe0b98d9c732f7190ae65"
+    pullPolicy: IfNotPresent
+  tolerations: []               # the proxy's own, if you gave it any
+  resources:
+    requests: { cpu: 50m, memory: 128Mi }
+    limits: { cpu: 500m, memory: 512Mi }
+
+# An alert in Grafana for each app with more refused requests than this in 10 minutes. 0: no alert.
+# After a change: kubectl rollout restart the Grafana workload.
+alertAfterRefusals: 20
+
+loki:
+  fullnameOverride: egress-loki
+  extraArgs:
+    - -compactor.retention-enabled=true
+    - -store.retention=720h     # 30 days
+  networkPolicy:
+    allowExternal: false        # whoever reaches it can read the log and write to it
+  persistence:
+    size: 8Gi
+
+grafana:
+  extraVolumes:
+    - name: egress
+      configMap: { name: egress-grafana }
+  extraVolumeMounts:
+    - { name: egress, mountPath: /etc/grafana/provisioning/datasources/stack.yaml, subPath: datasource.yaml, readOnly: true }
+    - { name: egress, mountPath: /etc/grafana/provisioning/dashboards/stack.yaml, subPath: provider.yaml, readOnly: true }
+    - { name: egress, mountPath: /etc/grafana/provisioning/alerting/stack.yaml, subPath: alert.yaml, readOnly: true }
+    - { name: egress, mountPath: /var/lib/grafana/dashboards/egress.json, subPath: egress.json, readOnly: true }
+  persistence:
+    enabled: false              # the dashboard comes from the chart, the log is in Loki
