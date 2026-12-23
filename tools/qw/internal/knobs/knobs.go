@@ -46,6 +46,7 @@ type m = map[string]any
 var allow = map[string]map[string]string{
 	"vllm":         {"extraArgs": "its ci values replace the whole command line"},
 	"cilium-stack": {"global": "it renders only for kube-system"},
+	"mesh-stack":   {"global": "it renders only for istio-system"},
 }
 
 func render(chart string, set m) (string, error) {
