@@ -1,0 +1,53 @@
+# image-build-stack: BuildKit builds container images without a Docker socket, and Zot next to it keeps the images and the
+# build cache.
+# Every value of the component charts works under its name.
+
+buildkit:
+  extraArgs:
+    - --oci-worker-no-process-sandbox     # upstream's setting for a pod that is not privileged
+    - --config=/etc/buildkit/buildkitd.toml
+  extraVolumes:
+    - name: config
+      configMap: { name: image-build-buildkitd }
+  extraVolumeMounts:
+    - { name: config, mountPath: /etc/buildkit, readOnly: true }
+
+zot:
+  networkPolicy:
+    allowExternal: true     # false: only pods in this namespace reach the registry
+  persistence:
+    size: 50Gi              # images and build cache
+  extraVolumes:
+    # REQUIRED: the accounts that may push. Create it before you install. The README shows how.
+    - name: accounts
+      secret: { secretName: image-build-registry }
+  extraVolumeMounts:
+    - { name: accounts, mountPath: /auth, readOnly: true }
+  config:
+    # Everyone who reaches the registry may pull, and only the accounts may push. For a private registry, set
+    # anonymousPolicy to [].
+    configJson: |
+      {
+        "distSpecVersion": "1.1.1",
+        "storage": {
+          "rootDirectory": "/var/lib/registry",
+          "gc": true,
+          "gcDelay": "2h",
+          "gcInterval": "24h",
+          "retention": {
+            "delay": "24h",
+            "policies": [{ "repositories": ["**"], "deleteReferrers": true, "deleteUntagged": true }]
+          }
+        },
+        "http": {
+          "address": "0.0.0.0",
+          "port": "5000",
+          "auth": { "htpasswd": { "path": "/auth/htpasswd" } },
+          "accessControl": {
+            "repositories": {
+              "**": { "anonymousPolicy": ["read"], "defaultPolicy": ["read", "create", "update"] }
+            }
+          }
+        },
+        "log": { "level": "info" }
+      }
