@@ -77,6 +77,15 @@ jobs:
           test -n "$ok" || { echo "VictoriaMetrics 'up' query returned no data, promscrape not working"; exit 1; }
           echo "VictoriaMetrics promscrape confirmed (up has data)."
 
+          # kube-state-metrics keeps the name of the pod it describes
+          ok=""
+          for i in $(seq 1 30); do
+            body="$(curl -fsS 'http://127.0.0.1:8428/api/v1/query?query=kube_pod_info%7Bpod%3D%22rtest-grafana-0%22%7D' || true)"
+            if echo "$body" | >/dev/null grep -E '"result":\[[^]]'; then ok=1; break; fi
+            sleep 5
+          done
+          test -n "$ok" || { echo "kube_pod_info has no pod rtest-grafana-0: $body"; exit 1; }
+
           # ---- INTEGRATION ASSERT 2: Loki ready + Vector->Loki ingestion ----
           kubectl port-forward svc/rtest-loki 3100:3100 >/tmp/loki-pf.log 2>&1 &
           lpf=$!; trap 'kill $vmpf $lpf 2>/dev/null || true' EXIT
