@@ -1,12 +1,12 @@
 # Quenchworks kueue
 
-[Kueue](https://kueue.sigs.k8s.io) 0.20.6 on the QuenchWorks image (built from
+[Kueue](https://kueue.sigs.k8s.io) 0.21.2 on the QuenchWorks image (built from
 source, nonroot, CVE-gated at build, pinned by digest, cosign-signed). It decides
 when a batch workload may start and on which resource flavors: Jobs, JobSets,
 RayJobs and Kubeflow jobs wait in a `LocalQueue` until their `ClusterQueue` has
 quota, then Kueue unsuspends them.
 
-The chart is upstream's release manifest (`manifests.yaml` of v0.20.6) with the
+The chart is upstream's release manifest (`manifests.yaml` of v0.21.2) with the
 namespace and the image templated: the eleven CRDs, the controller, its webhooks
 and certificate rotation, the visibility API server, and upstream's RBAC
 including the aggregated `kueue-batch-admin`/`-user` roles.
@@ -25,10 +25,19 @@ NOTES shows a minimal `ResourceFlavor`, `ClusterQueue` and `LocalQueue`.
 |---|---|---|
 | `image.repository` / `.digest` | our image | pinned by digest |
 | `replicaCount` | `1` | leader election is on; extra replicas are standbys |
+| `config` | `{}` | controller settings, merged over upstream's |
+| `resources` | upstream's | of the controller |
 
-The controller configuration is upstream's `kueue-manager-config` ConfigMap. To
-enable integrations or change settings, edit `templates/kueue.yaml` in a fork or
-patch the ConfigMap and restart `kueue-controller-manager`.
+The controller starts with upstream's configuration
+([`files/controller-config.yaml`](files/controller-config.yaml)). `config` is merged over it, and a change restarts
+the controller. For example, to hold Jobs that name no queue:
+
+```yaml
+config:
+  manageJobsWithoutQueueName: true
+```
+
+A list replaces the default list, so `config.integrations.frameworks` has to name every kind of work that you want.
 
 ## Notes
 

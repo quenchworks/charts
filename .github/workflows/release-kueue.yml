@@ -128,6 +128,18 @@ jobs:
           restarts="$(kubectl -n kueue-system get pods -o jsonpath='{range .items[*]}{.status.containerStatuses[*].restartCount}{"\n"}{end}' | tr -d '\n' | tr -s ' ')"
           case "$restarts" in *[1-9]*) kubectl -n kueue-system get pods; echo "FAIL: the controller restarted"; exit 1 ;; esac
 
+          # 5. `config` reaches the controller: a Job that names no queue runs before the change and is held after it.
+          kubectl create job free --image=busybox:1.37 -- true
+          kubectl wait --for=condition=Complete job/free --timeout=180s
+          helm upgrade rtest "${CHART_DIR}" -n kueue-system -f "${CHART_DIR}/ci/default-values.yaml" \
+            --set config.manageJobsWithoutQueueName=true --wait --timeout 10m
+          kubectl -n kueue-system rollout status deployment/kueue-controller-manager --timeout=300s
+          for i in $(seq 1 60); do kubectl create job held --image=busybox:1.37 -- true && break; sleep 3; done
+          sleep 15
+          test "$(kubectl get job held -o jsonpath='{.spec.suspend}')" = true || { echo "FAIL: config.manageJobsWithoutQueueName had no effect"; exit 1; }
+          test "$(kubectl get clusterqueue gate -o jsonpath='{.metadata.name}')" = gate
+          echo "config changes what the controller does"
+
       # A failed install gate otherwise reports only "Progress deadline exceeded",
       # which says a pod never became ready and nothing about why: helm --wait
       # aborts before the smoke checks, so no logs are kept. Per container, not
