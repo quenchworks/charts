@@ -68,6 +68,7 @@ with `gh attestation verify oci://ghcr.io/quenchworks/images/nats --owner quench
 | `rbac.create` | `false` | Minimal Role/RoleBinding. |
 | `networkPolicy.enabled` | `true` | Restricts client ingress to the release namespace. |
 | `networkPolicy.allowExternal` | `false` | Set `true` to allow client ingress from any source. |
+| `networkPolicy.allowMonitoring` | `false` | Set `true` to let pods in the release namespace read the monitoring port, for example prometheus-nats-exporter. |
 | `podDisruptionBudget.enabled` | `true` | `minAvailable: 1`. |
 
 Plus the shared `quench-common` knobs: `podLabels`, `podAnnotations`, scheduling
