@@ -45,7 +45,7 @@ curl -H "Authorization: Bearer $KEY" http://127.0.0.1:4000/v1/models
 |---|---|---|
 | `config` | empty model list | the proxy `config.yaml` (models, router, general settings) |
 | `masterKey.existingSecret` | `""` | Secret with the master key; empty generates one |
-| `database.existingSecret` | `""` | Secret with `DATABASE_URL` (PostgreSQL) for keys, teams and spend |
+| `database.existingSecret` | `""` | Secret with `DATABASE_URL` (PostgreSQL) for keys, teams and spend. **Does not work yet:** the image lacks the Prisma engine and the proxy exits at startup ([images#340](https://github.com/quenchworks/images/issues/340)) |
 | `extraEnvVarsSecret` | `""` | provider API keys, referenced in the config as `os.environ/NAME` |
 | `numWorkers` | `""` | uvicorn workers per pod |
 | `service.port` | `4000` | API port |
