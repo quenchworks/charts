@@ -1,0 +1,81 @@
+# waf-stack: HAProxy asks Coraza, with the OWASP Core Rule Set, about every request before it passes one on.
+# Every value of the component charts works under its name.
+
+global:
+  waf:
+    # REQUIRED: the service to protect, as name.namespace:port. Plain HTTP.
+    app: ""
+    # block: attacks get 403. detect: everything passes, and the log shows what would have been blocked.
+    mode: block
+    # in block mode, when Coraza does not answer. deny: 500. allow: requests pass without a check.
+    onError: deny
+    # in block mode, a request with more than 48000 bytes of headers and body, which is too big to check.
+    # deny: 413. allow: it passes and only its first part is checked, so an attack behind enough padding gets through.
+    largeRequests: deny
+
+haproxy:
+  replicaCount: 2
+  extraEnvVars:
+    - { name: WAF_APP, value: '{{ .Values.global.waf.app }}' }
+    - { name: WAF_MODE, value: '{{ .Values.global.waf.mode }}' }
+    - { name: WAF_ON_ERROR, value: '{{ .Values.global.waf.onError }}' }
+    - { name: WAF_LARGE_REQUESTS, value: '{{ .Values.global.waf.largeRequests }}' }
+    - { name: WAF_AGENT, value: '{{ .Release.Name }}-coraza-spoa:9000' }
+  extraVolumes: [{ name: waf, configMap: { name: waf-spoe } }]
+  extraVolumeMounts: [{ name: waf, mountPath: /waf, readOnly: true }]
+  config:
+    haproxyConfig: |
+      global
+          log stdout format raw local0
+          maxconn 4096
+          # holds a request while it is checked: well above the 48000 bytes below, because every header takes extra room
+          tune.bufsize 65536
+          stats socket /var/lib/haproxy/admin.sock mode 660 level admin
+
+      defaults
+          log     global
+          mode    http
+          option  dontlognull
+          timeout connect 5s
+          timeout client  60s
+          timeout server  60s
+          timeout http-request 10s
+          timeout tunnel  1h
+
+      frontend stats
+          bind *:8404
+          option dontlog-normal
+          stats enable
+          stats uri /stats
+          monitor-uri /healthz
+
+      frontend waf
+          bind *:8080
+          log-format "${HAPROXY_HTTP_LOG_FMT} waf=%[var(txn.coraza.action)] rules=%[var(txn.coraza.rule_ids)] waf-error=%[var(txn.coraza.error)]"
+          option forwardfor
+          # wait for the body, so that form fields are checked too
+          option http-buffer-request
+          filter spoe engine coraza config /waf/coraza.cfg
+          http-request set-var(txn.coraza.app) str(default)
+          http-request send-spoe-group coraza coraza-req
+          http-request set-var(txn.headers) req.hdrs,length
+          http-request set-var(txn.held) req.body_len,add(txn.headers)
+          acl block env(WAF_MODE) -m str block
+          # body_size is what Content-Length says. A chunked body has none, so what arrived counts.
+          acl large req.body_size gt 48000
+          acl large var(txn.held) -m int gt 48000
+          http-request deny deny_status 413 if block large { env(WAF_LARGE_REQUESTS) -m str deny }
+          http-request deny deny_status 403 if block { var(txn.coraza.action) -m found }
+          http-request deny deny_status 500 if block { env(WAF_ON_ERROR) -m str deny } { var(txn.coraza.error) -m found }
+          default_backend app
+
+      backend app
+          server app "$WAF_APP"
+
+      backend coraza
+          mode spop
+          option spop-check
+          server coraza "$WAF_AGENT" check inter 2s
+
+coraza-spoa:
+  replicaCount: 2

@@ -1,0 +1,15 @@
+{{- $ns := .Release.Namespace }}{{ $r := .Release.Name }}{{ $w := .Values.global.waf -}}
+The firewall is at {{ $r }}-haproxy.{{ $ns }}:8080 and protects {{ $w.app }}.
+Point your Ingress, Gateway or load balancer at it instead of the app.
+{{ if eq $w.mode "detect" }}
+MODE: detect. Nothing is blocked. What block mode would refuse:
+{{- else }}
+MODE: block. Attacks get 403. What was refused:
+{{- end }}
+  kubectl -n {{ $ns }} logs -l app.kubernetes.io/name=haproxy --tail=-1 | grep waf=deny
+{{- if and (eq $w.mode "block") (eq $w.largeRequests "deny") }}
+
+Requests over 48000 bytes, file uploads too, get 413. See global.waf.largeRequests.
+{{- end }}
+
+Whatever can reach {{ $w.app }} directly skips the firewall: restrict it with a NetworkPolicy.
