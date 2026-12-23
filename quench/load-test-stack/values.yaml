@@ -1,0 +1,46 @@
+# load-test-stack: k6 runs your script, Prometheus keeps the results, Grafana compares the runs.
+# Every value of the component charts works under its name.
+
+k6:
+  mode: cronjob
+  # Your test. The default sends no request to anything.
+  #   --set-file k6.script=test.js
+  cronjob:
+    suspend: true               # nothing runs until you start a run or set this to false
+    schedule: "0 3 * * *"
+    successfulJobsHistoryLimit: 5
+    failedJobsHistoryLimit: 5
+  extraArgs:
+    - --out=experimental-prometheus-rw
+    - --tag=testid=$(RUN)       # the name of the Job is the name of the run
+  extraEnvVars:
+    - name: RUN
+      valueFrom: { fieldRef: { fieldPath: "metadata.labels['batch.kubernetes.io/job-name']" } }
+    - { name: K6_PROMETHEUS_RW_SERVER_URL, value: "http://load-test-prometheus:9090/api/v1/write" }
+    # whole histograms, so that a percentile covers all requests of a run
+    - { name: K6_PROMETHEUS_RW_TREND_AS_NATIVE_HISTOGRAM, value: "true" }
+    - { name: K6_NO_USAGE_REPORT, value: "true" }
+
+prometheus:
+  fullnameOverride: load-test-prometheus
+  networkPolicy:
+    allowExternal: false        # whoever reaches it can write results
+  config:
+    retentionTime: 365d
+    extraArgs:
+      - --web.enable-remote-write-receiver
+    prometheusYaml: |
+      global: {}                # it scrapes nothing: k6 sends the results
+  persistence:
+    size: 8Gi
+
+grafana:
+  extraVolumes:
+    - name: load-tests
+      configMap: { name: load-test-grafana }
+  extraVolumeMounts:
+    - { name: load-tests, mountPath: /etc/grafana/provisioning/datasources/stack.yaml, subPath: datasource.yaml, readOnly: true }
+    - { name: load-tests, mountPath: /etc/grafana/provisioning/dashboards/stack.yaml, subPath: provider.yaml, readOnly: true }
+    - { name: load-tests, mountPath: /var/lib/grafana/dashboards/load-tests.json, subPath: load-tests.json, readOnly: true }
+  persistence:
+    enabled: false              # the dashboard comes from the chart, the results are in Prometheus
