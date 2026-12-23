@@ -33,6 +33,6 @@ the Service maps 80/443 onto them.
 - "--certificatesresolvers.le.acme.tlschallenge=true"
 {{- end }}
 {{- with .Values.extraArgs }}
-{{- toYaml . }}
+{{ toYaml . }}
 {{- end }}
 {{- end -}}

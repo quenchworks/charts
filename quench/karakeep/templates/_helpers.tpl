@@ -33,5 +33,5 @@
 {{- range $k, $v := .Values.settings }}
 - { name: {{ $k }}, value: {{ $v | quote }} }
 {{- end }}
-{{- include "quench-common.extraEnvVars" . }}
+{{ include "quench-common.extraEnvVars" . }}
 {{- end -}}
