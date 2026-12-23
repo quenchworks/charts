@@ -83,9 +83,16 @@ spec:
               protocol: TCP
           {{- include "quench-common.probe" (dict "ctx" . "name" "liveness" "default" $liveness) | nindent 10 }}
           {{- include "quench-common.probe" (dict "ctx" . "name" "readiness" "default" $readiness) | nindent 10 }}
-          {{- with .Values.customStartupProbe }}
+          {{- if .Values.customStartupProbe }}
           startupProbe:
-            {{- toYaml . | nindent 12 }}
+            {{- toYaml .Values.customStartupProbe | nindent 12 }}
+          {{- else if .Values.database.existingSecret }}
+          # the first start creates the tables before it listens; the liveness probe must wait for it
+          startupProbe:
+            httpGet: { path: /health/liveliness, port: http, scheme: {{ $scheme }} }
+            periodSeconds: 5
+            timeoutSeconds: 5
+            failureThreshold: 120
           {{- end }}
           {{- include "quench-common.lifecycleHooks" . | nindent 10 }}
           resources:
