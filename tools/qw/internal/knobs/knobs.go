@@ -44,7 +44,8 @@ type m = map[string]any
 
 // dropped on purpose: chart -> setting -> why
 var allow = map[string]map[string]string{
-	"vllm": {"extraArgs": "its ci values replace the whole command line"},
+	"vllm":         {"extraArgs": "its ci values replace the whole command line"},
+	"cilium-stack": {"global": "it renders only for kube-system"},
 }
 
 func render(chart string, set m) (string, error) {
@@ -73,6 +74,11 @@ func render(chart string, set m) (string, error) {
 func check(chart string) (bad []string) {
 	var vals m
 	_ = yaml.Unmarshal([]byte(core.ReadFile(core.ChartsRoot, "quench", chart, "values.yaml")), &vals)
+	core.DepBuild(chart)
+	// Helm passes `global` to every subchart, so a schema that refuses it makes the chart unusable as a dependency
+	if _, err := render(chart, m{"global": m{}}); err != nil && allow[chart]["global"] == "" {
+		bad = append(bad, fmt.Sprintf("%s: global fails: %.200s", chart, strings.ReplaceAll(err.Error(), "\n", " ")))
+	}
 	all := m{}
 	for k, s := range settings {
 		def, offered := vals[k]
@@ -86,9 +92,8 @@ func check(chart string) (bad []string) {
 		}
 	}
 	if len(all) == 0 {
-		return nil
+		return bad
 	}
-	core.DepBuild(chart)
 	out, err := render(chart, all)
 	for k := range all {
 		o := out
