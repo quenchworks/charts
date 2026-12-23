@@ -18,7 +18,7 @@ spec:
     metadata:
       annotations:
         # Smokescreen reads its ACL and flags at start: a change rolls the pods
-        checksum/config: {{ toJson (list .Values.egressAcl .Values.allowRanges .Values.allowAddresses .Values.denyRanges .Values.denyAddresses) | sha256sum }}
+        checksum/config: {{ toJson (list (include "smokescreen.acl" .) (include "smokescreen.anonymous" .) .Values.allowRanges .Values.allowAddresses .Values.denyRanges .Values.denyAddresses) | sha256sum }}
         {{- with .Values.podAnnotations }}
         {{- toYaml . | nindent 8 }}
         {{- end }}
@@ -49,8 +49,11 @@ spec:
             {{- range .Values.denyAddresses }}
             - --deny-address={{ . }}
             {{- end }}
-            {{- if .Values.egressAcl }}
+            {{- if include "smokescreen.acl" . }}
             - --egress-acl-file=/etc/smokescreen/acl.yaml
+            {{- end }}
+            {{- if include "smokescreen.anonymous" . }}
+            - --config-file=/etc/smokescreen/config.yaml
             {{- end }}
             {{- if .Values.metrics.enabled }}
             - --expose-prometheus-metrics
@@ -84,16 +87,22 @@ spec:
           resources:
             {{- toYaml .Values.resources | nindent 12 }}
           volumeMounts:
-            {{- if .Values.egressAcl }}
+            {{- if include "smokescreen.acl" . }}
             - name: config
               mountPath: /etc/smokescreen/acl.yaml
               subPath: acl.yaml
               readOnly: true
+            {{- if include "smokescreen.anonymous" . }}
+            - name: config
+              mountPath: /etc/smokescreen/config.yaml
+              subPath: config.yaml
+              readOnly: true
+            {{- end }}
             {{- end }}
                         {{- include "quench-common.extraVolumeMounts" . | nindent 12 }}
         {{- include "quench-common.sidecars" . | nindent 8 }}
       volumes:
-        {{- if .Values.egressAcl }}
+        {{- if include "smokescreen.acl" . }}
         - name: config
           configMap:
             name: {{ include "quench-common.fullname" . }}
