@@ -59,6 +59,8 @@ then waits until the borrower's work ends.
   `kubectl -n <namespace> delete localqueue default` and `kubectl delete clusterqueue <team>`.
 - For different kinds of nodes, such as two GPU models, write your own `ResourceFlavor` and `ClusterQueue`. The chart makes one
   flavor for all nodes.
+- The controllers ask for 1.1 CPUs together. A new value under `kueue.config` starts a second Kueue pod before the first one
+  stops, so keep another 0.5 CPU free on a node, or the upgrade waits until it times out.
 - Install it once per cluster. If one of the three is already there, do not install it a second time.
 - Helm installs the CRDs with the first install and never upgrades them. Apply those of the component charts before you move
   to a new version of them.

@@ -18,7 +18,7 @@ until_ok() { # <seconds> <message> <command...>
 }
 helm dependency build "$chart" >/dev/null
 for n in batch red blue; do kubectl create namespace $n >/dev/null; done
-up() { helm upgrade --install rtest "$chart" -n batch -f "$chart/ci/default-values.yaml" --wait --wait-for-jobs --timeout 10m "$@" >/dev/null; }
+up() { helm upgrade --install rtest "$chart" -n batch -f "$chart/ci/default-values.yaml" --wait --wait-for-jobs --timeout 5m "$@" >/dev/null || { kubectl -n batch describe pods | grep -A12 '^Events' || true; fail "helm upgrade"; }; }
 up
 imgs="$(kubectl -n batch get pods -o jsonpath='{range .items[*]}{range .spec.containers[*]}{.image}{"\n"}{end}{end}' | sort -u)"
 echo "$imgs"
@@ -115,6 +115,9 @@ for s in kueue-webhook-service kubeflow-trainer-controller-manager; do
   [ "$n" = 1 ] || fail "$s sends traffic to $n pods"
 done
 
+# a new Kueue setting starts a second Kueue pod (500m) before the first one stops; a CI runner has 4 CPUs
+kubectl -n blue delete raycluster ray >/dev/null
+kubectl -n green delete job old new >/dev/null
 up "${team[@]}" --set kueue.config.manageJobsWithoutQueueName=true
 until_ok 60 "Kueue refuses a Job after the second upgrade" job default late 100m
 sleep 10; held default late || fail "manageJobsWithoutQueueName has no effect"
