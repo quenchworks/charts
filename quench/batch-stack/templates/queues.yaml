@@ -1,0 +1,114 @@
+{{- if .Values.teams }}
+{{- $n := printf "%s-batch-queues" .Release.Name }}
+# Kueue checks queues with a webhook that answers only once Kueue runs, so Helm cannot create them itself:
+# a Job applies them, and tries again until the webhook answers.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $n }}
+  labels:
+    {{- include "quench-common.labels" . | nindent 4 }}
+data:
+  queues.yaml: |
+    apiVersion: kueue.x-k8s.io/v1beta2
+    kind: ResourceFlavor
+    metadata: { name: batch-stack }
+    {{- range $t := .Values.teams }}
+    {{- range $r, $_ := $t.borrow }}{{ if not (hasKey $t.quota $r) }}{{ fail (printf "teams: %s borrows %s, which its quota does not name. Add it there, with 0 if the team has none of its own" $t.name $r) }}{{ end }}{{ end }}
+    ---
+    apiVersion: kueue.x-k8s.io/v1beta2
+    kind: ClusterQueue
+    metadata: { name: {{ $t.name }} }
+    spec:
+      cohortName: batch-stack
+      namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: {{ $t.namespace }} } }
+      preemption: { reclaimWithinCohort: {{ ternary "Any" "Never" $.Values.reclaim }} }
+      resourceGroups:
+        - coveredResources: {{ keys $t.quota | sortAlpha | toJson }}
+          flavors:
+            - name: batch-stack
+              resources:
+                {{- range $r := keys $t.quota | sortAlpha }}
+                - name: {{ $r }}
+                  nominalQuota: {{ index $t.quota $r | toString | quote }}
+                  {{- if hasKey ($t.borrow | default dict) $r }}
+                  borrowingLimit: {{ index $t.borrow $r | toString | quote }}
+                  {{- end }}
+                {{- end }}
+    ---
+    apiVersion: kueue.x-k8s.io/v1beta2
+    kind: LocalQueue
+    metadata: { name: default, namespace: {{ $t.namespace }} }
+    spec: { clusterQueue: {{ $t.name }} }
+    {{- end }}
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ $n }}
+  labels:
+    {{- include "quench-common.labels" . | nindent 4 }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: {{ $n }}
+  labels:
+    {{- include "quench-common.labels" . | nindent 4 }}
+rules:
+  - apiGroups: [kueue.x-k8s.io]
+    resources: [resourceflavors, clusterqueues, localqueues]
+    verbs: [get, create, patch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: {{ $n }}
+  labels:
+    {{- include "quench-common.labels" . | nindent 4 }}
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: {{ $n }} }
+subjects:
+  - { kind: ServiceAccount, name: {{ $n }}, namespace: {{ .Release.Namespace }} }
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ $n }}-{{ .Release.Revision }}
+  labels:
+    {{- include "quench-common.labels" . | nindent 4 }}
+spec:
+  backoffLimit: 12
+  ttlSecondsAfterFinished: 86400
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: batch-queues
+        app.kubernetes.io/instance: {{ .Release.Name }}
+    spec:
+      restartPolicy: OnFailure
+      serviceAccountName: {{ $n }}
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1001
+        runAsGroup: 1001
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: apply
+          image: "{{ .Values.setupJob.image.repository }}@{{ .Values.setupJob.image.digest }}"
+          args: [apply, --server-side, --field-manager=batch-stack, --cache-dir=/tmp/cache, -f, /queues/queues.yaml]
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: ["ALL"] }
+          resources:
+            requests: { cpu: 10m, memory: 32Mi }
+            limits: { cpu: 250m, memory: 128Mi }
+          volumeMounts:
+            - { name: queues, mountPath: /queues, readOnly: true }
+            - { name: tmp, mountPath: /tmp }
+      volumes:
+        - name: queues
+          configMap: { name: {{ $n }} }
+        - name: tmp
+          emptyDir: {}
+{{- end }}
