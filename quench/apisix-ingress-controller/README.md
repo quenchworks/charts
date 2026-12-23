@@ -38,8 +38,8 @@ accepts a GatewayClass, and fails every sync, nothing in pod status says so.
 Two things must exist first.
 
 **The Gateway API CRDs.** Cluster-scoped singletons, owned by the
-[`gateway-api-crds`](../gateway-api-crds) chart (1.6.1, the version this
-controller release targets). Not bundled here, and required while
+[`gateway-api-crds`](../gateway-api-crds) chart (this controller release is
+built against Gateway API 1.6; the test for this chart installs 1.7.1). Not bundled here, and required while
 `gatewayAPI.enabled` is left on.
 
 **An APISIX data plane with its Admin API reachable.**
@@ -179,7 +179,7 @@ with
 | `syncPeriod` | `1h` | Upstream's default; effectively event-driven only. Lower it to repair drift faster. |
 | `initSyncDelay` | `20m` | Delay before the first full sync after start-up. |
 | `execAdcTimeout` | `15s` | Per-sync timeout on the adc call. |
-| `gatewayAPI.enabled` | `true` | Off drops the Gateway API watches *and* the Gateway API RBAC, and breaks native Ingress in 2.2.0. |
+| `gatewayAPI.enabled` | `true` | Off drops the Gateway API watches *and* the Gateway API RBAC, and breaks native Ingress in 2.3.0. |
 | `config` | `{}` | Deep-merged over the rendered `config.yaml`. Full surface: upstream `config/manager/config.yaml`. |
 | `dataPlane.create` | `true` | Creates the GatewayProxy + IngressClass (+ GatewayClass). |
 | `dataPlane.mode` | `apisix` | See [Sync modes](#sync-modes). Immutable once created. |
@@ -242,13 +242,13 @@ different users.
 ## RBAC
 
 Transcribed from the controller's own `//+kubebuilder:rbac` markers at release
-2.2.0, the same source that generates upstream's `config/rbac/role.yaml`, not
+2.3.0, the same source that generates upstream's `config/rbac/role.yaml`, not
 inferred from what a controller probably needs.
 
 * **ClusterRole**: read-only on everything it watches (core `configmaps`,
   `namespaces`, `pods`, `secrets`, `services`; `discovery.k8s.io`
   `endpointslices`; the twelve `apisix.apache.org` kinds; `networking.k8s.io`
-  Ingress and IngressClass; the Gateway API kinds), `update` on ten CRD
+  Ingress and IngressClass; the Gateway API kinds), `update` on eleven CRD
   `/status` subresources plus `ingresses/status` and the Gateway API statuses,
   and `create`/`patch` on events. Cluster-wide because a route or a Secret may
   live in any namespace, and IngressClass and GatewayClass are cluster-scoped.
@@ -268,7 +268,7 @@ writes to APISIX, not to Kubernetes. Nothing at all is granted on core
 ## CRDs
 
 `crds/apisix.apache.org.crds.yaml` holds the twelve `apisix.apache.org` CRDs of
-release 2.2.0, vendored from the ASF source release's `config/crd/bases` with the
+release 2.3.0, vendored from the ASF source release's `config/crd/bases` with the
 two `config/crd/patches` schema validations folded in, `kustomize build
 config/crd` is upstream's own install step and those two `oneOf` rules cannot be
 expressed as controller-gen markers.
@@ -277,15 +277,38 @@ They live in `crds/`, matching every other CRD-bearing quench chart. Helm
 installs that directory once and never templates, upgrades or deletes it, which
 is what keeps `helm uninstall` from taking a cluster's ApisixRoutes with it. A
 chart upgrade that moves `appVersion` therefore leaves the old schemas in place;
-re-apply them yourself:
+re-apply them yourself, before the upgrade:
 
 ```bash
 helm show crds oci://ghcr.io/quenchworks/charts/apisix-ingress-controller \
-  | kubectl apply --server-side -f -
+  | kubectl apply --server-side --force-conflicts -f -
 ```
 
 `helm install --skip-crds` suppresses them, for clusters where CRDs are managed
 by a separate pipeline.
+
+## Upgrading from chart 1.0 (controller 2.2.0)
+
+Apply the new CRDs first, as above. Then read what 2.3.0 changes:
+
+* **Routes get new names and IDs, once.** The controller replaces every route,
+  service and stream route it made. Prometheus series and local rate-limit
+  counters that use a route or service ID start again.
+* **One APISIX, one `GatewayProxy`.** A second one that points at the same APISIX
+  is no longer synced and reports `DataPlaneAvailable=False`, reason
+  `TargetConflict`.
+* **Routes left behind are removed.** A route that no Gateway accepts any more, or
+  whose `ApisixPluginConfig` is gone, stops answering.
+* **HTTPS-only listeners.** An `HTTPRoute` attached only to `HTTPS` listeners no
+  longer answers plain HTTP. If TLS ends in front of APISIX, declare the listener
+  as `HTTP`.
+* **`Passthrough` no longer ends TLS.** Such a listener now passes the stream to
+  the backend, and needs APISIX 3.19 or later with `tls_passthrough` on that port.
+* **`$secret://` and `$env://`** are refused in Ingress annotations and route
+  filters.
+
+The full list is in the
+[upstream changelog](https://github.com/apache/apisix-ingress-controller/blob/master/CHANGELOG.md).
 
 ## Configuration examples
 
@@ -300,7 +323,7 @@ dataPlane:
     existingSecretKey: key
 ```
 
-Keep `gatewayAPI.enabled: true` even for native Ingress. With it off, 2.2.0
+Keep `gatewayAPI.enabled: true` even for native Ingress. With it off, 2.3.0
 never registers the HTTPRoutePolicy index and every Ingress fails with
 `Index with name field:targetRefs does not exist`.
 
@@ -353,15 +376,15 @@ kubectl logs deploy/aic-apisix-ingress-controller -c apisix-ingress-controller \
 ## Uninstall
 
 ```bash
+kubectl delete gatewayclass apisix   # only if gatewayClass.create was on
 helm uninstall aic
 ```
 
-**Delete your Gateways before the controller if `gatewayClass.create` was on.**
-The controller holds an `apisix.apache.org/gc-protection` finalizer on its
-GatewayClass and only removes it once no Gateway references the class. Uninstall
-with a Gateway still standing and the GatewayClass is left stuck `Terminating`
-forever, the controller that would clear the finalizer is gone, and the next
-`helm install --wait` blocks on it. Recover with
+**Delete your Gateways first, then the GatewayClass, then the release.** The
+controller holds an `apisix.apache.org/gc-protection` finalizer on its class and
+removes it once no Gateway uses the class. If the controller is gone first, the
+class stays `Terminating`, `helm uninstall --wait` runs into its timeout, and the
+next `helm install --wait` blocks on it. Recover with
 `kubectl patch gatewayclass <name> -p '{"metadata":{"finalizers":[]}}' --type merge`.
 
 Everything in `crds/` is left behind on purpose: deleting a CRD cascade-deletes

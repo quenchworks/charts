@@ -158,6 +158,74 @@ jobs:
           # 6. Nothing crash-looped on the way here, in EITHER container.
           test -z "$(kubectl get pods -o jsonpath='{range .items[*].status.containerStatuses[*]}{.restartCount}{"\n"}{end}' | grep -v '^0$')"
 
+      # From the last chart on controller 2.2.0 with adc 0.27.1. 2.3.0 renames every generated APISIX resource once, so
+      # this checks that the old route is replaced, not left beside the new one, and that deleting it still works.
+      - name: Upgrade gate (kind)
+        run: |
+          set -o pipefail
+          OLD=1.0.2026122000
+          kubectl delete httproute/rtest gateway/rtest apisixroute/rtest --timeout=120s
+          # before the controller goes: only it can clear the finalizer on its class
+          kubectl delete gatewayclass/apisix --timeout=120s
+          helm uninstall rtest --wait --timeout 5m
+          kubectl get crd -o name | grep '\.apisix\.apache\.org$' | xargs kubectl delete --timeout=120s
+
+          kubectl port-forward svc/dp-apisix 8080:9080 9180:9180 >/tmp/pf2.log 2>&1 &
+          pf=$!; trap 'kill $pf' EXIT; sleep 5
+          key="$(kubectl get secret dp-apisix-admin -o jsonpath='{.data.admin-key}' | base64 -d)"
+          routes() { curl -fsS -H "X-API-KEY: ${key}" http://127.0.0.1:9180/apisix/admin/routes | jq -r '.list[]?.value.name'; }
+          # until <expected number of routes>
+          count() {
+            for _ in $(seq 60); do
+              got="$(routes)"; n="$(printf '%s' "$got" | grep -c . || true)"
+              if [ "$n" = "$1" ]; then return 0; fi
+              sleep 3
+            done
+            echo "expected $1 routes in APISIX, found ${n}: ${got}"; return 1
+          }
+          controller() { kubectl get deploy rtest-apisix-ingress-controller -o jsonpath='{.spec.template.spec.containers[0].image}'; }
+
+          count 0
+          helm install rtest "${OCI_REPO}/apisix-ingress-controller" --version "$OLD" \
+            -f "${CHART_DIR}/ci/default-values.yaml" --wait --timeout 10m
+          before="$(controller)"
+          test "$before" = "ghcr.io/quenchworks/images/apisix-ingress-controller@sha256:d01c88818ebbe0c0ff6158901b30f9b604eccd217b56bee84bb6b71b05a73fef"
+          kubectl apply -f - <<'EOF'
+          apiVersion: apisix.apache.org/v2
+          kind: ApisixRoute
+          metadata: { name: kept, namespace: default }
+          spec:
+            ingressClassName: apisix
+            http:
+              - name: metrics
+                match: { paths: ["/apisix/prometheus/metrics"] }
+                backends: [{ serviceName: dp-apisix, servicePort: 9091 }]
+          EOF
+          kubectl wait --for=condition=Accepted --timeout=180s apisixroute/kept
+          count 1
+          name_before="$(routes)"
+
+          kubectl apply --server-side --force-conflicts -f "${CHART_DIR}/crds/"
+          helm upgrade rtest "${CHART_DIR}" -f "${CHART_DIR}/ci/default-values.yaml" --wait --timeout 10m
+          test "$(controller)" != "$before"
+          kubectl wait --for=condition=DataPlaneAvailable --timeout=180s gatewayproxy/rtest-apisix-ingress-controller
+
+          for _ in $(seq 60); do
+            name_after="$(routes)"
+            if [ "$name_after" != "$name_before" ]; then break; fi
+            sleep 3
+          done
+          echo "route name before: ${name_before}, after: ${name_after}"
+          test "$name_after" != "$name_before"
+          count 1
+          curl -fsS --retry 15 --retry-delay 3 --retry-all-errors http://127.0.0.1:8080/apisix/prometheus/metrics -o /tmp/kept.txt
+          grep -q '^apisix_' /tmp/kept.txt
+
+          kubectl delete apisixroute/kept --timeout=120s
+          count 0
+          code="$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8080/apisix/prometheus/metrics)"
+          test "$code" = "404"
+
       # A failed install gate otherwise reports only "Progress deadline exceeded",
       # which says a pod never became ready and nothing about why: helm --wait
       # aborts before the smoke checks, so no logs are kept. Per container, not
