@@ -24,7 +24,12 @@ if [ "${1:-}" = stack ]; then
   # mesh-stack: one install, the ambient wiring comes from the stack's own values
   [ "$(ver mesh-stack)" = "$v" ] || { echo "mesh-stack is $(ver mesh-stack), istiod is $v"; exit 1; }
   helm dependency build quench/mesh-stack >/dev/null
-  helm install mesh quench/mesh-stack -n "$ns" --create-namespace -f quench/mesh-stack/ci/default-values.yaml --wait --timeout 8m
+  if [ -n "${MESH_FROM:-}" ]; then
+    # upgrade gate: every check below then runs on a mesh that started as the published stack
+    helm install mesh oci://ghcr.io/quenchworks/charts/mesh-stack --version "$MESH_FROM" -n "$ns" --create-namespace -f quench/mesh-stack/ci/default-values.yaml --wait --timeout 8m
+  fi
+  helm upgrade --install mesh quench/mesh-stack -n "$ns" --create-namespace -f quench/mesh-stack/ci/default-values.yaml --wait --timeout 8m
+  for w in $(kubectl -n "$ns" get deploy,ds -o name); do kubectl -n "$ns" rollout status "$w" --timeout=300s; done
 else
   for c in istiod istio-cni ztunnel; do helm dependency build "quench/$c" >/dev/null; done
   helm install istiod quench/istiod -n "$ns" --create-namespace --set fullnameOverride=istiod --set waypoint.enabled=true --set gateway.enabled=true \
