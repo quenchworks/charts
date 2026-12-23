@@ -1,0 +1,36 @@
+# dns-filter-stack: Blocky answers DNS and refuses the names on the block lists. Everything else goes to Unbound, which
+# asks the root servers and the servers below them itself. No outside resolver sees the lookups.
+# Every value of the component charts works under its name.
+
+blocky:
+  replicaCount: 2
+  config:
+    upstreams:
+      groups:
+        default: ["tcp+udp:dns-filter-unbound:53"]
+    blocking:
+      denylists:
+        # ads, trackers and malware
+        ads: [https://raw.githubusercontent.com/StevenBlack/hosts/master/hosts]
+      clientGroupsBlock:
+        default: [ads]
+      loading:
+        # a pod answers only after it tried to load the lists
+        strategy: blocking
+        refreshPeriod: 24h
+        downloads: { timeout: 60s, attempts: 5, cooldown: 5s }
+    queryLog:
+      # Blocky's own default writes every lookup, with the address of the client, to the log
+      type: none
+    log:
+      # without this, a lookup that fails is logged with its name
+      privacy: true
+
+unbound:
+  # Blocky's upstream above. Change both or neither.
+  fullnameOverride: dns-filter-unbound
+  replicas: 2
+  config: |
+    server:
+      # pod addresses in this range are common on managed clusters
+      access-control: 100.64.0.0/10 allow
