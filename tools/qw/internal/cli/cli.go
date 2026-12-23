@@ -12,6 +12,7 @@ import (
 	"github.com/quenchworks/charts/tools/qw/internal/checkpins"
 	"github.com/quenchworks/charts/tools/qw/internal/core"
 	"github.com/quenchworks/charts/tools/qw/internal/gencrds"
+	"github.com/quenchworks/charts/tools/qw/internal/knobs"
 	"github.com/quenchworks/charts/tools/qw/internal/netpol"
 	"github.com/quenchworks/charts/tools/qw/internal/passwords"
 	"github.com/quenchworks/charts/tools/qw/internal/probe"
@@ -26,6 +27,7 @@ var commands = map[string]struct {
 	"check-pins":              {checkpins.Run, "[--lock path]", "every pin is a published image and every subchart is current"},
 	"check-default-passwords": {func([]string) int { return passwords.Run() }, "", "no chart ships a fixed default password"},
 	"check-config-restart":    {func([]string) int { return restart.Run() }, "", "a changed ConfigMap restarts the pods that read it"},
+	"check-knobs":             {knobs.Run, "[chart...]", "every common setting that a chart offers reaches its pods"},
 	"check-netpol-ports":      {netpol.Run, "[chart...]", "every listening port is allowed by the chart's NetworkPolicy"},
 	"repin":                   {repin.Pins, "<chart> <appVersion> <digest>", "move a chart to a new image digest and bump its version"},
 	"repin-stacks":            {repin.Stacks, "[--audit] | <image> <sha256:...> [...]", "re-pin the stacks that bundle an image"},
