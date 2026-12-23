@@ -96,10 +96,12 @@ jobs:
           helm uninstall mtest --wait
           kubectl delete pvc --all --wait=true --timeout=3m
           run() { kubectl exec deployment/up-mastodon-web -c web -- ruby launch.rb "$@"; }
-          helm install up oci://ghcr.io/quenchworks/charts/mastodon -f "${CHART_DIR}/ci/default-values.yaml" --wait --timeout 15m
+          # the ci values keep no data, and an upgrade that restarts PostgreSQL would lose the post
+          disks=(--set persistence.enabled=true --set postgresql.primary.persistence.enabled=true --set valkey.primary.persistence.enabled=true)
+          helm install up oci://ghcr.io/quenchworks/charts/mastodon -f "${CHART_DIR}/ci/default-values.yaml" "${disks[@]}" --wait --timeout 15m
           run tootctl accounts create upgradeuser --email quench-gate@gmail.com --confirmed --role Owner >/dev/null
           run rails runner 'PostStatusService.new.call(Account.find_local("upgradeuser"), text: "written before the upgrade")'
-          helm upgrade up "${CHART_DIR}" -f "${CHART_DIR}/ci/default-values.yaml" --wait --timeout 20m
+          helm upgrade up "${CHART_DIR}" -f "${CHART_DIR}/ci/default-values.yaml" "${disks[@]}" --wait --timeout 20m
           want="$(sed -n 's/^appVersion: *"\{0,1\}\([^"]*\)"\{0,1\}$/\1/p' "${CHART_DIR}/Chart.yaml")"
           run rails runner "abort(Mastodon::Version.to_s) unless Mastodon::Version.to_s == '${want}'"
           run rails runner 'abort("migrations pending") if ActiveRecord::Base.connection_pool.migration_context.needs_migration?'
