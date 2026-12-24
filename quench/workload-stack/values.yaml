@@ -1,0 +1,75 @@
+# workload-stack: alerts and a dashboard for the Pods, Deployments, StatefulSets and DaemonSets of the whole cluster. Every
+# value of the component charts works under its name.
+
+alerts:
+  # PodCrashLooping, ImagePullFailed, ContainerCannotStart and PodHasNoNode: broken for this many minutes
+  brokenAfterMinutes: 5
+  # WorkloadNotReady: fewer Pods ready than wanted for this many minutes. Longer than your slowest rollout
+  notReadyAfterMinutes: 15
+
+# more rules for Prometheus, as in the "groups" list of a rule file
+ruleGroups: []
+
+kube-state-metrics:
+  # prometheusYaml below names it
+  fullnameOverride: workload-kube-state-metrics
+  # This chart brings the ClusterRole: it may read these four kinds and nothing else.
+  extraArgs:
+    - --resources=pods,deployments,statefulsets,daemonsets
+    # only what the rules and the dashboard use: a large cluster has many Pods
+    - --metric-allowlist=kube_pod_info,kube_pod_status_phase,kube_pod_status_unschedulable,kube_pod_container_status_restarts_total,kube_pod_container_status_waiting_reason,kube_pod_container_status_last_terminated_reason,kube_deployment_spec_replicas,kube_deployment_status_replicas_available,kube_statefulset_replicas,kube_statefulset_status_replicas_ready,kube_daemonset_status_desired_number_scheduled,kube_daemonset_status_number_ready
+  rbac:
+    create: false
+
+prometheus:
+  config:
+    prometheusYaml: |
+      global:
+        scrape_interval: 30s
+        evaluation_interval: 30s
+      rule_files: [/etc/prometheus-rules/*.yml]
+      alerting:
+        alertmanagers:
+          - static_configs: [{ targets: ["workload-alertmanager:9093"] }]
+      scrape_configs:
+        - job_name: kube-state-metrics
+          # keep the namespace that a metric is about
+          honor_labels: true
+          static_configs: [{ targets: ["workload-kube-state-metrics:8080"] }]
+        - job_name: alertmanager
+          static_configs: [{ targets: ["workload-alertmanager:9093"] }]
+    # a changed limit takes effect without a restart
+    extraArgs: ["--enable-feature=auto-reload-config"]
+  extraVolumes:
+    - { name: rules, configMap: { name: workload-stack-rules } }
+  extraVolumeMounts:
+    - { name: rules, mountPath: /etc/prometheus-rules, readOnly: true }
+  persistence:
+    size: 4Gi
+
+alertmanager:
+  # prometheusYaml above names it
+  fullnameOverride: workload-alertmanager
+  # NOBODY IS TOLD until you add a receiver here: https://prometheus.io/docs/alerting/latest/configuration/#receiver
+  alertmanagerConfig: |
+    route:
+      receiver: nobody
+      group_by: [namespace]
+      group_wait: 30s
+      group_interval: 5m
+      repeat_interval: 24h
+    receivers:
+      - name: nobody
+
+grafana:
+  enabled: true
+  datasources: []
+  # the data source and the dashboard come from this chart on every start
+  persistence:
+    enabled: false
+  extraVolumes:
+    - { name: workloads, configMap: { name: workload-stack-grafana } }
+  extraVolumeMounts:
+    - { name: workloads, mountPath: /etc/grafana/provisioning/datasources/workloads.yaml, subPath: datasource.yaml, readOnly: true }
+    - { name: workloads, mountPath: /etc/grafana/provisioning/dashboards/workloads.yaml, subPath: provider.yaml, readOnly: true }
+    - { name: workloads, mountPath: /var/lib/grafana/dashboards/workloads.json, subPath: workloads.json, readOnly: true }

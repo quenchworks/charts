@@ -1,0 +1,78 @@
+groups:
+  - name: workload-stack
+    rules:
+      # Between two crashes a container runs for a moment, and an image pull changes between two reasons: look back 5
+      # minutes, the longest pause Kubernetes makes.
+      - alert: PodCrashLooping
+        expr: |
+          max by (namespace, pod, container) (
+            max_over_time(kube_pod_container_status_waiting_reason{reason=~"CrashLoopBackOff"}[5m])) == 1
+          and on (namespace, pod) kube_pod_info
+        for: __BROKEN__m
+        labels: { severity: critical }
+        annotations:
+          summary: "Pod {{ $labels.namespace }}/{{ $labels.pod }} keeps crashing"
+          description: "Container {{ $labels.container }} ends again and again. Its last words: kubectl -n {{ $labels.namespace }} logs {{ $labels.pod }} -c {{ $labels.container }} --previous"
+      - alert: ImagePullFailed
+        expr: |
+          max by (namespace, pod, container) (
+            max_over_time(kube_pod_container_status_waiting_reason{reason=~"ErrImagePull|ImagePullBackOff|InvalidImageName"}[5m])) == 1
+          and on (namespace, pod) kube_pod_info
+        for: __BROKEN__m
+        labels: { severity: critical }
+        annotations:
+          summary: "Pod {{ $labels.namespace }}/{{ $labels.pod }} cannot get its image"
+          description: "Wrong name or tag, no access to the registry, or the registry is down: kubectl -n {{ $labels.namespace }} describe pod {{ $labels.pod }}"
+      - alert: ContainerCannotStart
+        expr: |
+          max by (namespace, pod, container) (
+            max_over_time(kube_pod_container_status_waiting_reason{reason=~"CreateContainerConfigError|CreateContainerError|RunContainerError"}[5m])) == 1
+          and on (namespace, pod) kube_pod_info
+        for: __BROKEN__m
+        labels: { severity: critical }
+        annotations:
+          summary: "Pod {{ $labels.namespace }}/{{ $labels.pod }} cannot start"
+          description: "Often a Secret or ConfigMap that does not exist: kubectl -n {{ $labels.namespace }} describe pod {{ $labels.pod }}"
+      # from the first time, and until 15 minutes after the last
+      - alert: OutOfMemory
+        expr: |
+          max by (namespace, pod, container) (kube_pod_container_status_last_terminated_reason{reason="OOMKilled"}) == 1
+          and max by (namespace, pod, container) (increase(kube_pod_container_status_restarts_total[15m])) > 0
+        for: 0m
+        labels: { severity: warning }
+        annotations:
+          summary: "Pod {{ $labels.namespace }}/{{ $labels.pod }} ran out of memory"
+          description: "Kubernetes killed container {{ $labels.container }} because it used more than its memory limit. Raise the limit or find the leak."
+      - alert: PodHasNoNode
+        expr: |
+          max by (namespace, pod) (kube_pod_status_unschedulable) == 1
+        for: __BROKEN__m
+        labels: { severity: critical }
+        annotations:
+          summary: "Pod {{ $labels.namespace }}/{{ $labels.pod }} waits for a node"
+          description: "No node has enough free CPU or memory, or none matches its rules: kubectl -n {{ $labels.namespace }} describe pod {{ $labels.pod }}"
+      - alert: WorkloadNotReady
+        expr: |
+          label_replace(label_replace(
+            max by (namespace, deployment) (kube_deployment_spec_replicas - kube_deployment_status_replicas_available) > 0,
+            "workload", "$1", "deployment", "(.+)"), "kind", "Deployment", "", "")
+          or label_replace(label_replace(
+            max by (namespace, statefulset) (kube_statefulset_replicas - kube_statefulset_status_replicas_ready) > 0,
+            "workload", "$1", "statefulset", "(.+)"), "kind", "StatefulSet", "", "")
+          or label_replace(label_replace(
+            max by (namespace, daemonset) (kube_daemonset_status_desired_number_scheduled - kube_daemonset_status_number_ready) > 0,
+            "workload", "$1", "daemonset", "(.+)"), "kind", "DaemonSet", "", "")
+        for: __NOTREADY__m
+        labels: { severity: warning }
+        annotations:
+          summary: "{{ $labels.kind }} {{ $labels.namespace }}/{{ $labels.workload }} is not complete"
+          description: "{{ $value }} of its Pods are not ready: kubectl -n {{ $labels.namespace }} get pods"
+      # without these metrics every alert above is silent
+      - alert: WorkloadMonitoringDown
+        expr: |
+          absent(up{job="kube-state-metrics"} == 1)
+        for: 5m
+        labels: { severity: critical }
+        annotations:
+          summary: "No Pod or Deployment is being watched"
+          description: "Prometheus gets nothing from kube-state-metrics, so no other workload alert can fire."

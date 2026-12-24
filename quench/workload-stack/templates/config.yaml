@@ -1,0 +1,46 @@
+{{- $labels := include "quench-common.labels" . -}}
+{{- $a := .Values.alerts -}}
+{{- $rules := .Files.Get "files/rules.yml"
+      | replace "__BROKEN__" (toString (int $a.brokenAfterMinutes))
+      | replace "__NOTREADY__" (toString (int $a.notReadyAfterMinutes)) -}}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: workload-stack-rules
+  labels:
+    {{- $labels | nindent 4 }}
+data:
+  workloads.yml: |
+    {{- $rules | nindent 4 }}
+  {{- with .Values.ruleGroups }}
+  yours.yml: |
+    groups:
+      {{- toYaml . | nindent 6 }}
+  {{- end }}
+{{- if .Values.grafana.enabled }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: workload-stack-grafana
+  labels:
+    {{- $labels | nindent 4 }}
+data:
+  datasource.yaml: |
+    apiVersion: 1
+    datasources:
+      - name: Prometheus
+        type: prometheus
+        uid: prometheus
+        access: proxy
+        url: http://{{ .Release.Name }}-prometheus:{{ .Values.prometheus.service.port }}
+        isDefault: true
+  provider.yaml: |
+    apiVersion: 1
+    providers:
+      - name: workloads
+        type: file
+        options: { path: /var/lib/grafana/dashboards }
+  workloads.json: |
+    {{- .Files.Get "files/workloads.json" | nindent 4 }}
+{{- end }}
