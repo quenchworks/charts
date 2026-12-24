@@ -1,0 +1,64 @@
+{{- $labels := include "quench-common.labels" . -}}
+{{- $a := .Values.alerts -}}
+{{- $rules := .Files.Get "files/rules.yml"
+      | replace "__MAXAGE__" (toString $a.maxAgeHours)
+      | replace "__STUCK__" (toString $a.stuckAfterHours) -}}
+{{- $own := list -}}
+{{- range $a.limits }}
+{{- $own = append $own (dict "record" "backup:own_limit_hours" "labels" (dict "namespace" .namespace "plan" .plan) "expr" (printf "vector(%v)" .maxAgeHours)) }}
+{{- end }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: backup-health-stack-reader
+  labels:
+    {{- $labels | nindent 4 }}
+data:
+  read.yaml: |
+    {{- .Files.Get "files/read.yaml" | nindent 4 }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: backup-health-stack-rules
+  labels:
+    {{- $labels | nindent 4 }}
+data:
+  backups.yml: |
+    {{- $rules | nindent 4 }}
+  {{- with $own }}
+  limits.yml: |
+    {{- toYaml (dict "groups" (list (dict "name" "backup-health-stack-limits" "rules" .))) | nindent 4 }}
+  {{- end }}
+  {{- with .Values.ruleGroups }}
+  yours.yml: |
+    groups:
+      {{- toYaml . | nindent 6 }}
+  {{- end }}
+{{- if .Values.grafana.enabled }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: backup-health-stack-grafana
+  labels:
+    {{- $labels | nindent 4 }}
+data:
+  datasource.yaml: |
+    apiVersion: 1
+    datasources:
+      - name: Prometheus
+        type: prometheus
+        uid: prometheus
+        access: proxy
+        url: http://{{ .Release.Name }}-prometheus:{{ .Values.prometheus.service.port }}
+        isDefault: true
+  provider.yaml: |
+    apiVersion: 1
+    providers:
+      - name: backups
+        type: file
+        options: { path: /var/lib/grafana/dashboards }
+  backups.json: |
+    {{- .Files.Get "files/backups.json" | nindent 4 }}
+{{- end }}

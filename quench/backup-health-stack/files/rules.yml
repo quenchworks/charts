@@ -1,0 +1,115 @@
+groups:
+  - name: backup-health-stack-names
+    rules:
+      # One name for the same thing in every tool. A plan is a Schedule of Velero or K8up, a ReplicationSource of VolSync, a
+      # ScheduledBackup of CloudNativePG, or a Longhorn volume (its claim) that has at least one backup.
+      - record: backup:plan_created
+        expr: |
+          max by (tool, namespace, plan) (
+            label_replace(velero_schedule_created{off!="true"}, "tool", "Velero", "", "")
+            or label_replace(k8up_schedule_created{cron!=""}, "tool", "K8up", "", "")
+            or label_replace(volsync_source_created{cron!="", off!="true"}, "tool", "VolSync", "", "")
+            or label_replace(cnpg_schedule_created{off!="true"}, "tool", "CloudNativePG", "", "")
+            or label_replace(label_replace(
+              longhorn_volume_created and on (volume) (longhorn_volume_backed_up or longhorn_backup_created),
+              "tool", "Longhorn", "", ""), "plan", "$1", "claim", "(.*)")
+          )
+      # when the newest good backup ended
+      - record: backup:last_good
+        expr: |
+          max by (tool, namespace, plan) (
+            label_replace(velero_backup_ended{plan!="", result="Completed"}, "tool", "Velero", "", "")
+            or label_replace(k8up_backup_condition{plan!="", type="Completed", status="True", result="Succeeded"}, "tool", "K8up", "", "")
+            or label_replace(volsync_source_synced, "tool", "VolSync", "", "")
+            or label_replace(cnpg_backup_ended{plan!="", result="completed"}, "tool", "CloudNativePG", "", "")
+            or label_replace(label_replace(longhorn_volume_backed_up, "tool", "Longhorn", "", ""), "plan", "$1", "claim", "(.*)")
+          )
+      # when the newest failed one was asked for. VolSync keeps only the result of the last try, so that one counts as now.
+      - record: backup:last_failed
+        expr: |
+          max by (tool, namespace, plan) (
+            label_replace(velero_backup_created{plan!="", result=~"Failed|PartiallyFailed|FailedValidation"}, "tool", "Velero", "", "")
+            or label_replace(k8up_backup_condition{plan!="", type="Completed", status="True", result!="Succeeded"}, "tool", "K8up", "", "")
+            or label_replace(k8up_backup_condition{plan!="", type="PreBackupPodReady", status="False", result=~".*Failed"}, "tool", "K8up", "", "")
+            or label_replace(timestamp(volsync_source_created{result="Failed"}), "tool", "VolSync", "", "")
+            or label_replace(cnpg_backup_created{plan!="", result="failed"}, "tool", "CloudNativePG", "", "")
+            or label_replace(label_replace(
+              longhorn_backup_created{result="Error"} * on (volume) group_left (claim, namespace) (longhorn_volume_created > bool 0),
+              "tool", "Longhorn", "", ""), "plan", "$1", "claim", "(.*)")
+          )
+      # when the oldest one that has not ended was asked for
+      - record: backup:running
+        expr: |
+          min by (tool, namespace, plan) (
+            label_replace(velero_backup_created{plan!="", result!~"Completed|Failed|PartiallyFailed|FailedValidation|Deleting"}, "tool", "Velero", "", "")
+            or label_replace(k8up_backup_condition{plan!="", type="Progressing", status="True"}, "tool", "K8up", "", "")
+            or label_replace(volsync_source_started{result!="Failed"}, "tool", "VolSync", "", "")
+            or label_replace(cnpg_backup_created{plan!="", result!~"completed|failed"}, "tool", "CloudNativePG", "", "")
+            or label_replace(label_replace(
+              longhorn_backup_created{result!~"Completed|Error|Unknown|Deleting"} * on (volume) group_left (claim, namespace) (longhorn_volume_created > bool 0),
+              "tool", "Longhorn", "", ""), "plan", "$1", "claim", "(.*)")
+          )
+      # how many hours old the newest good backup may be: your own limit for this plan, or the general one
+      - record: backup:limit_hours
+        expr: |
+          max by (namespace, plan) (backup:own_limit_hours)
+          or max by (namespace, plan) (backup:plan_created > bool 0) * __MAXAGE__
+  - name: backup-health-stack
+    rules:
+      - alert: BackupFailed
+        expr: |
+          (backup:last_failed > (backup:last_good or 0 * backup:last_failed))
+          and backup:plan_created
+        for: 5m
+        labels: { severity: warning }
+        annotations:
+          summary: "The last backup of {{ $labels.namespace }}/{{ $labels.plan }} ({{ $labels.tool }}) failed"
+          description: "The older good backups are still there, and the next run may work. If this alert stays, look at the log of the tool."
+      - alert: BackupTooOld
+        expr: |
+          ((time() - backup:last_good) / 3600 and backup:plan_created)
+          > on (namespace, plan) group_left () backup:limit_hours
+        for: 5m
+        labels: { severity: critical }
+        annotations:
+          summary: "The newest good backup of {{ $labels.namespace }}/{{ $labels.plan }} ({{ $labels.tool }}) is {{ $value | printf \"%.0f\" }} hours old"
+          description: "Either backups fail, or they do not start at all: is the tool running, and is its schedule right?"
+      - alert: NoGoodBackup
+        expr: |
+          ((time() - backup:plan_created) / 3600 unless backup:last_good)
+          > on (namespace, plan) group_left () backup:limit_hours
+        for: 5m
+        labels: { severity: critical }
+        annotations:
+          summary: "{{ $labels.namespace }}/{{ $labels.plan }} ({{ $labels.tool }}) has no good backup at all"
+          description: "Its plan is {{ $value | printf \"%.0f\" }} hours old, and there is nothing to restore from."
+      - alert: BackupStuck
+        expr: (time() - backup:running) / 3600 > __STUCK__
+        for: 5m
+        labels: { severity: warning }
+        annotations:
+          summary: "A backup of {{ $labels.namespace }}/{{ $labels.plan }} ({{ $labels.tool }}) has been running for {{ $value | printf \"%.0f\" }} hours"
+          description: "It hangs or is very slow. Most tools start no second backup as long as one runs."
+      - alert: BackupStorageUnreachable
+        expr: |
+          label_replace(velero_storage_checked{result="Unavailable"} > bool 0, "tool", "Velero", "", "")
+          or label_replace(longhorn_storage_available{url!=""} == 0, "tool", "Longhorn", "", "")
+        for: 15m
+        labels: { severity: critical }
+        annotations:
+          summary: "{{ $labels.tool }} cannot reach its backup storage {{ $labels.storage }}"
+          description: "No new backup can be stored, and none can be restored. Check the address, the keys and the bucket."
+      - alert: NothingIsBackedUp
+        expr: absent(backup:plan_created) and on () up{job="kube-state-metrics"} == 1
+        for: 1h
+        labels: { severity: warning }
+        annotations:
+          summary: "No backup schedule was found in this cluster"
+          description: "The stack knows Velero, K8up, VolSync, CloudNativePG and Longhorn."
+      - alert: BackupMonitoringDown
+        expr: up{job="kube-state-metrics"} == 0
+        for: 5m
+        labels: { severity: critical }
+        annotations:
+          summary: "Nobody watches the backups"
+          description: "kube-state-metrics gives no data, so no other alert can fire."

@@ -1,0 +1,81 @@
+# backup-health-stack: alerts and a dashboard for the backup schedules of the whole cluster. Every value of the component
+# charts works under its name.
+
+alerts:
+  # BackupTooOld and NoGoodBackup: the newest good backup may be this many hours old. 26 fits a daily backup
+  maxAgeHours: 26
+  # BackupStuck: a backup runs longer than this many hours
+  stuckAfterHours: 6
+  # A plan with another rhythm, by the names on the dashboard
+  # - { namespace: shop, plan: weekly, maxAgeHours: 170 }
+  limits: []
+
+# more rules for Prometheus, as in the "groups" list of a rule file
+ruleGroups: []
+
+kube-state-metrics:
+  # prometheusYaml below names it
+  fullnameOverride: backup-health-reader
+  # It reads the schedules and results that the backup tools keep in Kubernetes. This chart brings the ClusterRole.
+  extraArgs:
+    - --custom-resource-state-only=true
+    - --custom-resource-state-config-file=/etc/reader/read.yaml
+  rbac:
+    create: false
+  extraVolumes:
+    - { name: reader, configMap: { name: backup-health-stack-reader } }
+  extraVolumeMounts:
+    - { name: reader, mountPath: /etc/reader, readOnly: true }
+
+prometheus:
+  config:
+    prometheusYaml: |
+      global:
+        scrape_interval: 30s
+        evaluation_interval: 30s
+      rule_files: [/etc/prometheus-rules/*.yml]
+      alerting:
+        alertmanagers:
+          - static_configs: [{ targets: ["backup-health-alertmanager:9093"] }]
+      scrape_configs:
+        - job_name: kube-state-metrics
+          # keep the namespace that a metric is about
+          honor_labels: true
+          static_configs: [{ targets: ["backup-health-reader:8080"] }]
+        - job_name: alertmanager
+          static_configs: [{ targets: ["backup-health-alertmanager:9093"] }]
+    # a changed limit takes effect without a restart
+    extraArgs: ["--enable-feature=auto-reload-config"]
+  extraVolumes:
+    - { name: rules, configMap: { name: backup-health-stack-rules } }
+  extraVolumeMounts:
+    - { name: rules, mountPath: /etc/prometheus-rules, readOnly: true }
+  persistence:
+    size: 4Gi
+
+alertmanager:
+  # prometheusYaml above names it
+  fullnameOverride: backup-health-alertmanager
+  # NOBODY IS TOLD until you add a receiver here: https://prometheus.io/docs/alerting/latest/configuration/#receiver
+  alertmanagerConfig: |
+    route:
+      receiver: nobody
+      group_by: [tool, namespace]
+      group_wait: 30s
+      group_interval: 5m
+      repeat_interval: 24h
+    receivers:
+      - name: nobody
+
+grafana:
+  enabled: true
+  datasources: []
+  # the data source and the dashboard come from this chart on every start
+  persistence:
+    enabled: false
+  extraVolumes:
+    - { name: backups, configMap: { name: backup-health-stack-grafana } }
+  extraVolumeMounts:
+    - { name: backups, mountPath: /etc/grafana/provisioning/datasources/backups.yaml, subPath: datasource.yaml, readOnly: true }
+    - { name: backups, mountPath: /etc/grafana/provisioning/dashboards/backups.yaml, subPath: provider.yaml, readOnly: true }
+    - { name: backups, mountPath: /var/lib/grafana/dashboards/backups.json, subPath: backups.json, readOnly: true }
