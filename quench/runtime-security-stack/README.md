@@ -13,9 +13,9 @@ Every image is built from source, CVE-gated, cosign-signed and pinned by digest.
 
 | Component | Chart | Workload |
 |---|---|---|
-| Falco 0.45.1 | `falco` 0.0.2 | DaemonSet `<release>-falco` |
-| Tetragon 1.7.1 agent | `tetragon` 0.0.6 | DaemonSet `<release>-tetragon-agent` |
-| Tetragon operator (CRDs) | `tetragon` 0.0.6 | Deployment `<release>-tetragon-operator` |
+| Falco | `falco` | DaemonSet `<release>-falco` |
+| Tetragon agent | `tetragon` | DaemonSet `<release>-tetragon-agent` |
+| Tetragon operator (CRDs) | `tetragon` | Deployment `<release>-tetragon-operator` |
 
 ## Install
 

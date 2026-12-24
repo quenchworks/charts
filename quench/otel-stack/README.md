@@ -8,9 +8,9 @@ by digest and cosign-signed.
 
 | Component | Chart | Name in the cluster |
 |---|---|---|
-| OpenTelemetry Operator 0.159.0 | opentelemetry-operator 1.0.2026121300 | Deployment `<release>-opentelemetry-operator`, CRDs `opentelemetry.io` |
-| OpenTelemetry Collector 0.165.0 | otel-collector 1.0.2026121300 | Deployment and Service `otel-collector` |
-| Jaeger 2.21.0 | jaeger 1.0.2026121000 | Deployment and Service `jaeger` |
+| OpenTelemetry Operator | `opentelemetry-operator` | Deployment `<release>-opentelemetry-operator`, CRDs `opentelemetry.io` |
+| OpenTelemetry Collector | `otel-collector` | Deployment and Service `otel-collector` |
+| Jaeger | `jaeger` | Deployment and Service `jaeger` |
 
 The stack wires the pieces together: the collector's traces pipeline exports OTLP to
 `jaeger:4317`, and the collector's NetworkPolicy admits every namespace (the component chart

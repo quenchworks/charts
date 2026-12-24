@@ -7,9 +7,9 @@ CVE-gated, pinned by digest and cosign-signed.
 
 | Component | Chart | Name in the cluster |
 |---|---|---|
-| Cilium 1.20.5 agent, operator, cilium-envoy | cilium 1.2.2026121300 | DaemonSets `<release>-cilium`, `<release>-cilium-envoy`, Deployment `<release>-cilium-operator` |
-| Hubble Relay 1.20.5 | hubble-relay 1.0.2026121000 | Deployment and Service `hubble-relay` |
-| Hubble UI 0.13.7 | hubble-ui 1.0.2026121000 | Deployment and Service `hubble-ui` |
+| Cilium agent, operator, cilium-envoy | `cilium` | DaemonSets `<release>-cilium`, `<release>-cilium-envoy`, Deployment `<release>-cilium-operator` |
+| Hubble Relay | `hubble-relay` | Deployment and Service `hubble-relay` |
+| Hubble UI | `hubble-ui` | Deployment and Service `hubble-ui` |
 
 ## Install
 

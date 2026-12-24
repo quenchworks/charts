@@ -7,9 +7,9 @@ QuenchWorks builds: CVE-gated, pinned by digest and cosign-signed.
 
 | Component | Chart | Name in the cluster |
 |---|---|---|
-| DefectDojo 3.5.400 | defectdojo 1.1.2026121400 | `<release>-defectdojo` (web, celery worker, celery beat), PostgreSQL `<release>-postgresql`, Valkey `<release>-valkey` |
-| Dependency-Track 5.1.2 | dependency-track 1.2.2026121400 | `<release>-dependency-track` (UI), `<release>-dependency-track-api`, PostgreSQL `dependency-track-postgresql` |
-| ZAP 2.17.1 | zap 0.0.4 | `<release>-zap` |
+| DefectDojo | `defectdojo` | `<release>-defectdojo` (web, celery worker, celery beat), PostgreSQL `<release>-postgresql`, Valkey `<release>-valkey` |
+| Dependency-Track | `dependency-track` | `<release>-dependency-track` (UI), `<release>-dependency-track-api`, PostgreSQL `dependency-track-postgresql` |
+| ZAP | `zap` | `<release>-zap` |
 
 DefectDojo and Dependency-Track each bundle a PostgreSQL, and both charts name it
 `<release>-postgresql` by default. The stack renames Dependency-Track's to

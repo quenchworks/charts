@@ -7,9 +7,9 @@ QuenchWorks builds: CVE-gated, pinned by digest and cosign-signed.
 
 | Component | Chart | Name in the cluster |
 |---|---|---|
-| Prometheus 3.15.1 | prometheus 1.0.2026121300 | `<release>-prometheus` |
-| Thanos 0.42.5 | thanos 1.0.2026121300 | `thanos-receive` (remote-write on 19291, TSDB on a PVC), `thanos-query` (PromQL on 10902) |
-| Grafana 13.1.9 | grafana 0.0.26 | `<release>-grafana`, datasource `Thanos` (uid `thanos`) |
+| Prometheus | `prometheus` | `<release>-prometheus` |
+| Thanos | `thanos` | `thanos-receive` (remote-write on 19291, TSDB on a PVC), `thanos-query` (PromQL on 10902) |
+| Grafana | `grafana` | `<release>-grafana`, datasource `Thanos` (uid `thanos`) |
 
 The stack wires them: Prometheus carries the external label `prometheus: thanos-stack` and
 remote-writes every sample to `http://thanos-receive:19291/api/v1/receive`, and Grafana's

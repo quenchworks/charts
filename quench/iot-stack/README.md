@@ -8,10 +8,10 @@ and cosign-signed.
 
 | Component | Chart | Name in the cluster |
 |---|---|---|
-| Mosquitto 2.1.4 | mosquitto 1.0.2026121400 | `mosquitto`, MQTT on 1883 |
-| Node-RED 5.0.10 | node-red 1.0.2026121400 | `node-red`, editor and API on 1880 |
-| InfluxDB 2.9.1 | influxdb 1.0.2026121400 | `influxdb` on 8086, org `quench`, bucket `default` |
-| Grafana 13.1.9 | grafana 1.0.2026121400 | `<release>-grafana`, datasource `InfluxDB` (uid `influxdb`, Flux) |
+| Mosquitto | `mosquitto` | `mosquitto`, MQTT on 1883 |
+| Node-RED | `node-red` | `node-red`, editor and API on 1880 |
+| InfluxDB | `influxdb` | `influxdb` on 8086, org `quench`, bucket `default` |
+| Grafana | `grafana` | `<release>-grafana`, datasource `InfluxDB` (uid `influxdb`, Flux) |
 
 The stack wires them: Node-RED gets `INFLUX_URL` and `INFLUX_TOKEN` (from Secret `influxdb`, key
 `admin-token`), and Grafana's provisioned datasource reads the same token from that Secret. The

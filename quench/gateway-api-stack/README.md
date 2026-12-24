@@ -8,10 +8,10 @@ hostname. All images are QuenchWorks builds: CVE-gated, pinned by digest and cos
 
 | Component | Chart | Name in the cluster |
 |---|---|---|
-| Gateway API CRDs 1.6.1 | gateway-api-crds 0.0.1 | CRDs in `gateway.networking.k8s.io` |
-| Envoy Gateway 1.10.1 | envoy-gateway 1.1.2026121300 | Deployment `<release>-envoy-gateway`; one Envoy fleet per Gateway |
-| cert-manager 1.21.3 | cert-manager 1.0.2026121002 | Deployments `<release>-cert-manager-{controller,webhook,cainjector}` |
-| ExternalDNS 0.23.0 | external-dns 1.0.2026121000 | Deployment `<release>-external-dns` |
+| Gateway API CRDs | `gateway-api-crds` | CRDs in `gateway.networking.k8s.io` |
+| Envoy Gateway | `envoy-gateway` | Deployment `<release>-envoy-gateway`; one Envoy fleet per Gateway |
+| cert-manager | `cert-manager` | Deployments `<release>-cert-manager-{controller,webhook,cainjector}` |
+| ExternalDNS | `external-dns` | Deployment `<release>-external-dns` |
 
 The stack turns on the two integrations that are off in the component charts: cert-manager's
 Gateway API support (`--enable-gateway-api`) and ExternalDNS's `gateway-httproute` source.

@@ -8,8 +8,8 @@ builds: nonroot, CVE-gated, pinned by digest and cosign-signed.
 
 | Component | Chart | Name in the cluster |
 |---|---|---|
-| PowerDNS Authoritative 5.1.4 | powerdns 0.0.2 | `dns-powerdns` (DNS), `dns-powerdns-api` (API) |
-| external-dns 0.23.0 | external-dns 0.0.7 | `dns-external-dns` |
+| PowerDNS Authoritative | `powerdns` | `dns-powerdns` (DNS), `dns-powerdns-api` (API) |
+| external-dns | `external-dns` | `dns-external-dns` |
 
 ## Install
 
