@@ -110,7 +110,7 @@ kubectl scale statefulset jobs-nats --replicas=1 >/dev/null; kubectl scale state
 want 900 QueueServerDown/tasks || fail "the alerts did not end after the servers came back"
 
 before="$(kubectl get pod rtest-prometheus-0 -o jsonpath='{.metadata.uid}')"
-helm upgrade rtest "$chart" "${flags[@]}" --set-json 'servers=[{"name":"late","type":"nats","address":"jobs-nats:8222"},{"name":"wrong","type":"rabbitmq","address":"nowhere:15692"}]' --wait --timeout 10m >/dev/null
+helm upgrade rtest "$chart" "${flags[@]}" --set-json 'servers=[{"name":"late","type":"nats","address":"jobs-nats-headless:8222"},{"name":"wrong","type":"rabbitmq","address":"nowhere:15692"}]' --wait --timeout 10m >/dev/null
 want 900 QueueServerDown/wrong || fail "a new server is not watched"
 [ "$(q 'server:answers{server="late"}' | jq -r '.data.result[0].value[1]//0')" = 1 ] || fail "the new server has no data"
 [ "$(kubectl get pod rtest-prometheus-0 -o jsonpath='{.metadata.uid}')" = "$before" ] || fail "Prometheus was restarted"

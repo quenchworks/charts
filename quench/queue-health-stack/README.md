@@ -20,7 +20,7 @@ to that namespace only. Two of the charts need one value:
 |---|---|---|
 | Kafka | none | `events-kafka:9092`, or several brokers with a comma between them |
 | RabbitMQ | `metrics.enabled: true` (chart 1.3 or newer) | the **headless** Service: `tasks-rabbitmq-headless:15692` |
-| NATS | `networkPolicy.allowMonitoring: true` | `jobs-nats:8222` |
+| NATS | `networkPolicy.allowMonitoring: true` | the **headless** Service: `jobs-nats-headless:8222` |
 
 For a server from elsewhere: RabbitMQ needs its `rabbitmq_prometheus` plugin, NATS its monitoring port (`-m 8222`).
 
@@ -96,6 +96,7 @@ Add your own rules under `ruleGroups`. Prometheus picks up a changed rule, limit
 
 ## Good to know
 
-- For a NATS cluster, list every server with the address of that one Pod. Each queue is counted once, by its leader.
+- For a NATS cluster, list every server with the address of that one Pod, such as `jobs-nats-0.jobs-nats-headless:8222`.
+  Each queue is counted once, by its leader.
 - The dashboard names a queue `topic/consumer group` for Kafka and `stream/consumer` for NATS.
 - Only Pods in the namespace of the stack can read the exporters' metrics.
