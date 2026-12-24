@@ -38,7 +38,7 @@ RBAC): the ordinal-0 pod seeds and the rest join, all in parallel with no
 split-brain race. Queues default to the quorum type, so their Raft log replicates
 across nodes and keeps serving while a majority is up. `pause_minority` stops the
 losing side of a network split so writes can't diverge, and a PodDisruptionBudget
-(`minAvailable: 2`) keeps a voluntary drain from dropping below the queue
+(`maxUnavailable: 1`) keeps a voluntary drain from dropping below the queue
 majority. Keep the node count odd (3 tolerates 1 loss, 5 tolerates 2). Losing the
 majority is a split-brain boundary that a human resolves, not auto-recovery.
 
@@ -83,7 +83,7 @@ gh attestation verify oci://ghcr.io/quenchworks/images/rabbitmq \
 | `serviceAccount.create` | `true` | Token automount is off. |
 | `rbac.create` | `false` | Minimal Role/RoleBinding. |
 | `networkPolicy.enabled` | `true` | Restricts ingress to the release namespace. |
-| `podDisruptionBudget.enabled` | `true` | `minAvailable: 1`. |
+| `podDisruptionBudget.enabled` | `true` | `maxUnavailable: 1`, so 2 of 3 stay. |
 
 ## Security
 

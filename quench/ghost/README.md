@@ -83,7 +83,7 @@ with `gh attestation verify oci://ghcr.io/quenchworks/images/ghost --owner quenc
 | `rbac.create`                                     | `false`                            | Minimal Role/RoleBinding.                                                                 |
 | `networkPolicy.enabled`                           | `true`                             | Restricts ingress to the release namespace.                                               |
 | `networkPolicy.allowExternal`                     | `false`                            | Set `true` to allow ingress from outside the namespace.                                   |
-| `podDisruptionBudget.enabled`                     | `true`                             | `minAvailable: 1`.                                                                        |
+| `podDisruptionBudget.enabled`                     | `true`                             | `maxUnavailable: 1`.                                                                        |
 | `containerSecurityContext.readOnlyRootFilesystem` | `false`                            | Relaxed for Ghost; see Architecture.                                                      |
 | `ingress.enabled`                                 | `false`                            | Create an Ingress for this chart. HTTP only.                                              |
 | `ingress.className`                               | `""`                               | IngressClass to claim it. Empty leaves it unset, so the cluster default applies.          |

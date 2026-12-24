@@ -80,7 +80,7 @@ for the failover behavior and its boundaries.
 - **Scheduling**: a soft `podAntiAffinity` spreads brokers across nodes when possible.
   Set `affinity` to a required anti-affinity block for a hard spread on a multi-node
   cluster.
-- **Disruption budget**: `podDisruptionBudget.minAvailable=2` keeps the quorum above
+- **Disruption budget**: `maxUnavailable: 1` keeps the quorum above
   majority during a voluntary drain.
 - **Boundary**: losing a majority of the quorum (2 of 3) is not auto-recovered: that
   is a split-brain risk a human must resolve.
@@ -127,7 +127,7 @@ gh attestation verify oci://ghcr.io/quenchworks/images/kafka \
 | `busybox.digest` | (pinned) | init container that writes the PKCS#8 key Kafka's PEM keystore reads |
 | `extraEnvVars` | `[]` | Inject any `KAFKA_*` property the entrypoint maps. |
 | `networkPolicy.enabled` | `true` | Restricts client ingress to the namespace; allows the controller port between brokers. |
-| `podDisruptionBudget.enabled` | `true` | `minAvailable: 2`. |
+| `podDisruptionBudget.enabled` | `true` | `maxUnavailable: 1`, so 2 of 3 stay. |
 
 Plus the shared `quench-common` knobs: `podLabels`, `podAnnotations`, scheduling
 (`affinity`/`nodeSelector`/`tolerations`/`topologySpreadConstraints`), `initContainers`,

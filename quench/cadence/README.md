@@ -93,7 +93,7 @@ Service/probe can reach the frontend (no shell/render step). Edit either value a
 | `tls.certManager.enabled` | `false` | request a cert-manager `Certificate` from `tls.certManager.issuerRef` (2nd choice) |
 | `tls.selfSigned.validityDays` | `365` | otherwise Helm generates a CA + certificate, kept across upgrades |
 | `networkPolicy.allowExternal` | `false` | Allow frontend ingress from outside the namespace. |
-| `podDisruptionBudget.enabled` | `true` | PDB (`minAvailable: 1`). |
+| `podDisruptionBudget.enabled` | `true` | PDB (`maxUnavailable: 1`). |
 
 Standard quench-common knobs (`resources`, `nodeSelector`, `affinity`, `tolerations`,
 `podSecurityContext`, `containerSecurityContext`, probe overrides, `extraEnvVars`,

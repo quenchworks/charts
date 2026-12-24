@@ -47,7 +47,7 @@ consensus, no sidecar or external operator.
   member 0 can't become Ready until its peers exist).
 - **Node spread**: a soft `podAntiAffinity` places members on distinct nodes
   when capacity allows (override with `.Values.affinity`).
-- **PodDisruptionBudget**: `minAvailable: 2` so a voluntary drain can never take
+- **PodDisruptionBudget**: `maxUnavailable: 1` so a voluntary drain can never take
   the 3-node cluster below quorum.
 - **Per-pod storage**: each member gets its own PVC (`volumeClaimTemplate`):
   never a shared disk.
@@ -111,7 +111,7 @@ gh attestation verify oci://ghcr.io/quenchworks/images/etcd \
 | `serviceAccount.create` | `true` | Token automount is off. |
 | `rbac.create` | `false` | Minimal Role/RoleBinding. |
 | `networkPolicy.enabled` | `true` | Peer traffic allowed between members; client ingress from the namespace. |
-| `podDisruptionBudget.enabled` | `true` | `minAvailable: 2` (quorum of 3). |
+| `podDisruptionBudget.enabled` | `true` | `maxUnavailable: 1`, so 2 of 3 stay. |
 | `affinity` | `{}` | Set to override the default soft node-spread anti-affinity. |
 
 ## Security
