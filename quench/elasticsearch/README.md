@@ -63,7 +63,7 @@ gh attestation verify oci://ghcr.io/quenchworks/images/elasticsearch \
 | `service.httpPort`            | `9200`                                     | REST API.                                                                                 |
 | `service.transportPort`       | `9300`                                     | Node transport (headless).                                                                |
 | `networkPolicy.enabled`       | `true`                                     | Restricts HTTP ingress to the release namespace.                                          |
-| `podDisruptionBudget.enabled` | `true`                                     | `minAvailable: 1`.                                                                        |
+| `podDisruptionBudget.enabled` | `true`                                     | `maxUnavailable: 1`.                                                                        |
 | `ingress.enabled`             | `false`                                    | Create an Ingress for this chart. HTTP only.                                              |
 | `ingress.className`           | `""`                                       | IngressClass to claim it. Empty leaves it unset, so the cluster default applies.          |
 | `ingress.annotations`         | `{}`                                       | Controller annotations (rewrite targets, body size, cert-manager issuer, ...).            |

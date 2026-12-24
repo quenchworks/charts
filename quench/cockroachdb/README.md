@@ -73,7 +73,7 @@ with `gh attestation verify oci://ghcr.io/quenchworks/images/cockroachdb --owner
 | `service.sqlPort`             | `26257`                                  | SQL / Postgres wire (client port).                                                        |
 | `service.httpPort`            | `8080`                                   | HTTP admin UI / health (`/health?ready=1`).                                               |
 | `networkPolicy.enabled`       | `true`                                   | Restricts ingress to the release namespace: the boundary in insecure mode.               |
-| `podDisruptionBudget.enabled` | `true`                                   | `minAvailable: 1`.                                                                        |
+| `podDisruptionBudget.enabled` | `true`                                   | `maxUnavailable: 1`.                                                                        |
 | `ingress.enabled`             | `false`                                  | Create an Ingress for this chart. HTTP only.                                              |
 | `ingress.className`           | `""`                                     | IngressClass to claim it. Empty leaves it unset, so the cluster default applies.          |
 | `ingress.annotations`         | `{}`                                     | Controller annotations (rewrite targets, body size, cert-manager issuer, ...).            |

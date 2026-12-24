@@ -93,7 +93,7 @@ and `config.dc` / `config.rack` (written to `cassandra-rackdc.properties`).
 | `service.cqlPort` | `9042` | CQL client port (ClusterIP + headless). |
 | `service.internodePort` | `7000` | Gossip/storage (headless only). |
 | `networkPolicy.enabled` | `true` | Ingress to internode (own pods) + CQL (clients). |
-| `podDisruptionBudget.enabled` | `true` | `minAvailable: 1`. |
+| `podDisruptionBudget.enabled` | `true` | `maxUnavailable: 1`. |
 | `tls.enabled` | `false` | CQL on 9042 requires TLS (client_encryption_options, optional: false; PKCS12 from an openssl init container); internode unchanged |
 | `tls.existingSecret` | `""` | a `kubernetes.io/tls` Secret to use (1st choice) |
 | `tls.certManager.enabled` | `false` | request a cert-manager `Certificate` from `tls.certManager.issuerRef` (2nd choice) |

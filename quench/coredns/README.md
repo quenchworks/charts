@@ -61,7 +61,7 @@ with `gh attestation verify oci://ghcr.io/quenchworks/images/coredns --owner que
 | `rbac.create` | `false` | Minimal Role/RoleBinding. |
 | `networkPolicy.enabled` | `true` | Restricts ingress. |
 | `networkPolicy.allowExternal` | `true` | Set `false` to restrict ingress to the release namespace. DNS is usually queried cluster-wide, so this defaults open. |
-| `podDisruptionBudget.enabled` | `true` | `minAvailable: 1`. |
+| `podDisruptionBudget.enabled` | `true` | `maxUnavailable: 1`. |
 
 Plus the shared `quench-common` knobs (scheduling, probes, sidecars, init
 containers, extra env/volumes, security contexts, update strategy).

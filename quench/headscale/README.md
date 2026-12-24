@@ -75,7 +75,7 @@ Each build also ships an SPDX SBOM and SLSA provenance attestation. Verify them 
 | `networkPolicy.enabled`            | `true`                                 | Client ingress from the release namespace.                                                |
 | `networkPolicy.allowExternal`      | `false`                                | Set `true` to allow ingress from any source.                                              |
 | `podDisruptionBudget.enabled`      | `true`                                 |                                                                                           |
-| `podDisruptionBudget.minAvailable` | `1`                                    |                                                                                           |
+| `podDisruptionBudget.minAvailable` | unset | Pods that must stay up. Unset, one Pod may leave at a time. |
 | `ingress.enabled`                  | `false`                                | Create an Ingress for this chart. With `tls.enabled` it routes to `service.httpsPort`: set the controller's backend protocol to HTTPS. |
 | `ingress.className`                | `""`                                   | IngressClass to claim it. Empty leaves it unset, so the cluster default applies.          |
 | `ingress.annotations`              | `{}`                                   | Controller annotations (rewrite targets, body size, cert-manager issuer, ...).            |

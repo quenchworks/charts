@@ -204,7 +204,7 @@ with
 | `rbac.create` | `true` | See [RBAC](#rbac). |
 | `networkPolicy.enabled` | `true` | |
 | `networkPolicy.allowExternal` | `false` | Only the metrics port is exposed, so ingress is namespace-local. |
-| `podDisruptionBudget.enabled` | `true` | `minAvailable: 1`. |
+| `podDisruptionBudget.enabled` | `true` | `maxUnavailable: 1`. |
 
 Plus the shared `quench-common` surface: `nameOverride`, `fullnameOverride`,
 `commonLabels`, `commonAnnotations`, `podLabels`, `podAnnotations`,

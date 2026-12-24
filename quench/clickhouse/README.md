@@ -70,7 +70,7 @@ gh attestation verify oci://ghcr.io/quenchworks/images/clickhouse \
 | `tls.certManager.enabled` | `false` | Request a cert-manager `Certificate` from `tls.certManager.issuerRef` (2nd choice). |
 | `tls.selfSigned.validityDays` | `365` | Otherwise Helm generates a CA + certificate, kept across upgrades. |
 | `networkPolicy.enabled`        | `true`                                  | Restricts ingress to the release namespace.                                               |
-| `podDisruptionBudget.enabled`  | `true`                                  | `minAvailable: 1`.                                                                        |
+| `podDisruptionBudget.enabled`  | `true`                                  | `maxUnavailable: 1`.                                                                        |
 | `ingress.enabled`              | `false`                                 | Create an Ingress for this chart. HTTP only.                                              |
 | `ingress.className`            | `""`                                    | IngressClass to claim it. Empty leaves it unset, so the cluster default applies.          |
 | `ingress.annotations`          | `{}`                                    | Controller annotations (rewrite targets, body size, cert-manager issuer, ...).            |

@@ -71,7 +71,7 @@ with `gh attestation verify oci://ghcr.io/quenchworks/images/distribution --owne
 | `rbac.create`                 | `false`                                   | Minimal Role/RoleBinding.                                                                     |
 | `networkPolicy.enabled`       | `true`                                    | Restricts ingress.                                                                            |
 | `networkPolicy.allowExternal` | `true`                                    | Set `false` to restrict ingress to the release namespace.                                     |
-| `podDisruptionBudget.enabled` | `true`                                    | `minAvailable: 1`.                                                                            |
+| `podDisruptionBudget.enabled` | `true`                                    | `maxUnavailable: 1`.                                                                            |
 | `ingress.enabled`             | `false`                                   | Create an Ingress for this chart. With `tls.enabled` it routes to `service.httpsPort`: set the controller's backend protocol to HTTPS. |
 | `ingress.className`           | `""`                                      | IngressClass to claim it. Empty leaves it unset, so the cluster default applies.              |
 | `ingress.annotations`         | `{}`                                      | Controller annotations (rewrite targets, body size, cert-manager issuer, ...).                |

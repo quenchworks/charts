@@ -98,7 +98,7 @@ with `gh attestation verify oci://ghcr.io/quenchworks/images/garage --owner quen
 | `rbac.create` | `false` | Minimal Role/RoleBinding. |
 | `networkPolicy.enabled` | `true` | Ingress to S3, and to admin from the release's own pods. |
 | `networkPolicy.allowExternal` | `false` | Restrict S3 to in-cluster pods. |
-| `podDisruptionBudget.enabled` | `true` | `minAvailable: 1`. |
+| `podDisruptionBudget.enabled` | `true` | `maxUnavailable: 1`. |
 
 Plus the shared `quench-common` knobs (`podLabels`, `podAnnotations`,
 `nodeSelector`, `affinity`, `tolerations`, `topologySpreadConstraints`,

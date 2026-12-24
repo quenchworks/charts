@@ -51,7 +51,7 @@ exporter.
 | `autoscaling.*` | disabled | Optional HPA on CPU. |
 | `ingress.*` | disabled | Optional Ingress. With `tls.enabled` it routes to 443: set the controller's backend protocol to HTTPS. |
 | `networkPolicy.*` | enabled, external allowed | Prometheus often scrapes from another namespace. |
-| `podDisruptionBudget.*` | enabled, `minAvailable: 1` | |
+| `podDisruptionBudget.*` | enabled, `maxUnavailable: 1` | |
 
 Standard quench-common knobs (`nodeSelector`, `affinity`, `tolerations`,
 `extraEnvVars`, `extraVolumes`, `sidecars`, probe overrides, security contexts) are

@@ -103,7 +103,7 @@ gh attestation verify oci://ghcr.io/quenchworks/images/grafana \
 | `tls.selfSigned.validityDays` | `365`                                | Otherwise Helm generates a CA + certificate, kept across upgrades.                        |
 | `networkPolicy.enabled`       | `true`                               | Ingress on port 3000.                                                                     |
 | `networkPolicy.allowExternal` | `true`                               | A dashboard UI is usually reached externally; set false to restrict to the namespace.     |
-| `podDisruptionBudget.enabled` | `true`                               | `minAvailable: 1`.                                                                        |
+| `podDisruptionBudget.enabled` | `true`                               | `maxUnavailable: 1`.                                                                        |
 | `ingress.enabled`             | `false`                              | Create an Ingress. With `tls.enabled` it routes to 443: set the backend protocol to HTTPS. |
 | `ingress.className`           | `""`                                 | IngressClass to claim it. Empty leaves it unset, so the cluster default applies.          |
 | `ingress.annotations`         | `{}`                                 | Controller annotations (rewrite targets, body size, cert-manager issuer, ...).            |

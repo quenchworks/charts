@@ -183,7 +183,7 @@ with `gh attestation verify oci://ghcr.io/quenchworks/images/apisix --owner quen
 | `rbac.create` | `false` | Minimal Role/RoleBinding. |
 | `networkPolicy.enabled` | `true` | Restricts ingress to the gateway's own ports. |
 | `networkPolicy.allowExternal` | `true` | Set `false` to restrict ingress to the release namespace. |
-| `podDisruptionBudget.enabled` | `true` | `minAvailable: 1`. |
+| `podDisruptionBudget.enabled` | `true` | `maxUnavailable: 1`. |
 | `ingress.enabled` | `false` | Create an Ingress in front of the proxy port. HTTP only. |
 | `ingress.className` | `""` | IngressClass to claim it. Empty leaves it unset, so the cluster default applies. |
 | `ingress.annotations` | `{}` | Controller annotations. |

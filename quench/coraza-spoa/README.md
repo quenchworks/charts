@@ -20,5 +20,5 @@ backend lines (upstream's `example/haproxy` has the full `coraza.cfg`).
 |---|---|---|
 | `config` | CRS, blocking | The whole `config.yaml`. Use `SecRuleEngine DetectionOnly` to tune a new site before blocking. `bind` must stay on :9000 |
 | `replicaCount` | `2` | Stateless; HAProxy spreads SPOE connections across the Service |
-| `podDisruptionBudget.enabled` | `true` | Keeps one agent up during drains, since HAProxy answers 500 when the agent is gone (with the example's error rule) |
+| `podDisruptionBudget.enabled` | `true` | One agent may leave at a time. Run at least two: HAProxy answers 500 when no agent is left (with the example's error rule) |
 | `networkPolicy.enabled` | `true` | Ingress allowed on 9000 only, from any namespace (HAProxy usually runs elsewhere) |

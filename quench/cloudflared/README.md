@@ -44,7 +44,7 @@ gh attestation verify oci://ghcr.io/quenchworks/images/cloudflared@<digest> --ow
 | `extraArgs` | `[]` | Extra `cloudflared tunnel` flags. |
 | `metrics.port` | `2000` | `/metrics`, `/ready` (connected), Service `<release>-cloudflared-metrics`. |
 | `networkPolicy.enabled` / `allowExternal` | `true` / `false` | Ingress to the metrics port only. |
-| `podDisruptionBudget.enabled` / `minAvailable` | `true` / `1` | Keep one connector during node drains. |
+| `podDisruptionBudget.enabled` | `true` | One connector may leave at a time, so the default two keep one during node drains. |
 | `resources` | 25m / 64Mi requests, 1 CPU / 256Mi limits | |
 
 The common QuenchWorks knobs (`podLabels`, `nodeSelector`, `tolerations`, `extraEnvVars`,
