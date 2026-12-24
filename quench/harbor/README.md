@@ -241,7 +241,7 @@ Storage, ingress, and cluster knobs.
 | `networkPolicy.enabled` | `true` | |
 | `networkPolicy.allowExternal` | `true` | Allow ingress to portal/core from outside the release namespace; backend components stay restricted. |
 | `podDisruptionBudget.enabled` | `true` | |
-| `podDisruptionBudget.minAvailable` | `1` | |
+| `podDisruptionBudget.minAvailable` | unset | Pods that must stay up. Unset, one Pod may leave at a time. |
 
 Plus the shared `quench-common` knobs applied to every component: `podLabels`,
 `podAnnotations`, `nodeSelector`, `affinity`, `tolerations`,

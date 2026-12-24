@@ -105,7 +105,7 @@ gh attestation verify oci://ghcr.io/quenchworks/images/miniflux \
 | `serviceAccount.create`       | `true`                                | Token automount is off.                                                                   |
 | `rbac.create`                 | `false`                               | Minimal empty Role/RoleBinding when enabled.                                              |
 | `networkPolicy.enabled`       | `true`                                | Client ingress from the namespace; set `allowExternal: true` to open it.                  |
-| `podDisruptionBudget.enabled` | `true`                                | `minAvailable: 1`.                                                                        |
+| `podDisruptionBudget.enabled` | `true`                                | `maxUnavailable: 1`.                                                                        |
 | `ingress.enabled`             | `false`                               | Create an Ingress. With `tls.enabled` it routes to 443: set the controller's backend protocol to HTTPS. |
 | `ingress.className`           | `""`                                  | IngressClass to claim it. Empty leaves it unset, so the cluster default applies.          |
 | `ingress.annotations`         | `{}`                                  | Controller annotations (rewrite targets, body size, cert-manager issuer, ...).            |

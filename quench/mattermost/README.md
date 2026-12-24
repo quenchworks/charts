@@ -102,7 +102,7 @@ siteUrl: https://chat.example.com
 | `postgresql.auth.{username,password,database}` | `mattermost` / `""` / `mattermost`      | Shared DB credentials                                                                     |
 | `externalDatabase.*`                           | `""`                                    | External DB connection (when `postgresql.enabled=false`)                                  |
 | `networkPolicy.enabled`                        | `true`                                  | Restrict traffic; egress opened to the DB port                                            |
-| `podDisruptionBudget.enabled`                  | `true`                                  | `minAvailable: 1`                                                                         |
+| `podDisruptionBudget.enabled`                  | `true`                                  | `maxUnavailable: 1`                                                                         |
 | `ingress.enabled`                              | `false`                                 | Create an Ingress. With `tls.enabled` it routes to 443: set the backend protocol to HTTPS. |
 | `ingress.className`                            | `""`                                    | IngressClass to claim it. Empty leaves it unset, so the cluster default applies.          |
 | `ingress.annotations`                          | `{}`                                    | Controller annotations (rewrite targets, body size, cert-manager issuer, ...).            |
