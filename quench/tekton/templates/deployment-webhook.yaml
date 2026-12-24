@@ -38,7 +38,31 @@ spec:
       securityContext:
         {{- include "quench-common.podSecurityContext" . | nindent 8 }}
       {{- include "quench-common.podSpecFields" . | nindent 6 }}
-      {{- include "quench-common.initContainers" . | nindent 6 }}
+      initContainers:
+        # crds/ cannot be templated, so the conversion address in the CRDs is corrected here (see values.yaml)
+        - name: conversion-address
+          image: "{{ .Values.kubectlImage.repository }}@{{ .Values.kubectlImage.digest }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          securityContext:
+            {{- include "quench-common.containerSecurityContext" . | nindent 12 }}
+          command:
+            - /usr/bin/kubectl
+            - patch
+            - customresourcedefinitions
+            - pipelines.tekton.dev
+            - pipelineruns.tekton.dev
+            - resolutionrequests.resolution.tekton.dev
+            - stepactions.tekton.dev
+            - tasks.tekton.dev
+            - taskruns.tekton.dev
+            - --type=merge
+            - --patch={"spec":{"conversion":{"webhook":{"clientConfig":{"service":{"name":"{{ include "tekton.webhookName" . }}","namespace":"{{ .Release.Namespace }}"}}}}}}
+          resources:
+            requests: { cpu: 50m, memory: 64Mi }
+            limits: { cpu: 500m, memory: 256Mi }
+        {{- with .Values.initContainers }}
+        {{- tpl (toYaml .) $ | nindent 8 }}
+        {{- end }}
       containers:
         - name: webhook
           image: {{ include "quench-common.image" . }}

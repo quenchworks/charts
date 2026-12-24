@@ -116,6 +116,9 @@ jobs:
             -o jsonpath='{range .items[0].spec.initContainers[*]}{.image}{"\n"}{end}{range .items[0].spec.containers[*]}{.image}{"\n"}{end}' \
             | grep -v '^ghcr.io/quenchworks/images/' || true)"
           test -z "$foreign" || { echo "foreign image in run pod: $foreign"; exit 1; }
+          # v1beta1 in, v1 out: the API server must reach the webhook to convert.
+          printf 'apiVersion: tekton.dev/v1beta1\nkind: Task\nmetadata: { name: old }\nspec: { steps: [{ name: s, image: busybox }] }\n' | kubectl apply -f -
+          kubectl get tasks.v1.tekton.dev old && kubectl get tasks.v1beta1.tekton.dev old
           # No crash-looping control plane.
           restarts="$(kubectl get pods -l app.kubernetes.io/instance=rtest \
             -o jsonpath='{.items[*].status.containerStatuses[*].restartCount}' | tr ' ' '\n' | sort -u | tr -d '\n')"

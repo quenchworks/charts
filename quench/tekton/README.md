@@ -104,6 +104,7 @@ place, or the next `helm upgrade` reverts your change.
 | --- | --- |
 | `image.repository` / `image.digest` | The Tekton image. Digest only, never a tag. |
 | `shellImage.repository` / `.digest` | `place-scripts` shell image for `script:` steps. |
+| `kubectlImage.repository` / `.digest` | Points the CRDs at this chart's webhook before it starts, so v1beta1 and v1 convert. |
 | `controller.replicaCount` | Reconciler replicas (leader-elected). |
 | `controller.extraArgs` | Extra controller flags. |
 | `controller.shellImageWin` | Windows `place-scripts` image; required by the controller. |
