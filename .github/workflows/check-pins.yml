@@ -88,3 +88,26 @@ jobs:
       - name: Every container port is admitted by the chart's NetworkPolicy
         run: |
           go -C tools/qw run . check-netpol-ports
+
+  # With one Pod and minAvailable: 1, kubectl drain waits for ever, and a cluster upgrade with it (about 180 charts until
+  # 2026-12-24). Renders every chart with its default values.
+  drain:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: azure/setup-helm@9bc31f4ebc9c6b171d7bfbaa5d006ae7abdb4310 # v5.0.1
+      - name: No disruption budget blocks a node drain
+        run: |
+          go -C tools/qw run . check-drain
+
+  # helm upgrade --reuse-values also keeps the old chart's defaults, and with them the old image digest: the upgrade
+  # reports success and the old image keeps running. Twelve charts advised it until 2026-12-25.
+  reuse-values:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: No chart advises --reuse-values
+        run: |
+          if grep -rnE -- '(^|[^-[:alnum:]])--reuse-values' quench; then
+            echo 'write --reset-then-reuse-values instead'; exit 1
+          fi
