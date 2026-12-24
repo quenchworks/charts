@@ -39,6 +39,7 @@ spec:
           securityContext:
             {{- include "quench-common.containerSecurityContext" $ | nindent 12 }}
           args:
+            # Prometheus waits 10 seconds. An exporter that waits longer for a silent server would look dead itself.
             - --web.listen-address=:{{ $port }}
             {{- if eq $db.type "postgresql" }}
             - --collector.database_wraparound
@@ -48,6 +49,8 @@ spec:
             {{- else if eq $db.type "mysql" }}
             - --mysqld.address={{ $db.address }}
             - --mysqld.username={{ $db.username }}
+            {{- else }}
+            - --connection-timeout=5s
             {{- end }}
             {{- range $db.extraArgs }}
             - {{ . | quote }}
@@ -56,7 +59,7 @@ spec:
             {{- $secret := dict "name" $db.existingSecret "key" (default "password" $db.passwordKey) }}
             {{- if eq $db.type "postgresql" }}
             - name: DATA_SOURCE_URI
-              value: {{ printf "%s/%s?sslmode=%s" $db.address (default "postgres" $db.database) (default "disable" $db.sslmode) | quote }}
+              value: {{ printf "%s/%s?sslmode=%s&connect_timeout=3" $db.address (default "postgres" $db.database) (default "disable" $db.sslmode) | quote }}
             - name: DATA_SOURCE_USER
               value: {{ $db.username | quote }}
             - name: DATA_SOURCE_PASS
