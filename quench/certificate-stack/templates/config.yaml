@@ -1,0 +1,49 @@
+{{- $labels := include "quench-common.labels" . -}}
+{{- $a := .Values.alerts -}}
+{{- $rules := .Files.Get "files/rules.yml"
+      | replace "__DAYS__" (toString (int $a.expiresWithinDays))
+      | replace "__MINUTES__" (toString (int $a.unreachableMinutes)) -}}
+{{- $sites := list -}}
+{{- range .Values.sites }}{{ $sites = append $sites (ternary . (printf "%s:443" .) (contains ":" .)) }}{{ end -}}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: certificate-stack-rules
+  labels:
+    {{- $labels | nindent 4 }}
+data:
+  certificates.yml: |
+    {{- $rules | nindent 4 }}
+  sites.json: {{ ternary (list (dict "targets" $sites)) list (gt (len $sites) 0) | toJson | quote }}
+  {{- with .Values.ruleGroups }}
+  yours.yml: |
+    groups:
+      {{- toYaml . | nindent 6 }}
+  {{- end }}
+{{- if .Values.grafana.enabled }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: certificate-stack-grafana
+  labels:
+    {{- $labels | nindent 4 }}
+data:
+  datasource.yaml: |
+    apiVersion: 1
+    datasources:
+      - name: Prometheus
+        type: prometheus
+        uid: prometheus
+        access: proxy
+        url: http://certificate-prometheus:{{ .Values.prometheus.service.port }}
+        isDefault: true
+  provider.yaml: |
+    apiVersion: 1
+    providers:
+      - name: certificates
+        type: file
+        options: { path: /var/lib/grafana/dashboards }
+  certificates.json: |
+    {{- .Files.Get "files/certificates.json" | nindent 4 }}
+{{- end }}

@@ -1,0 +1,115 @@
+# certificate-stack: alerts and a dashboard for the TLS certificates your sites serve. Every value of the component charts
+# works under its name.
+
+# Every host of an Ingress with TLS is checked without any setting. Add other addresses here: "host" (port 443) or
+# "host:port". For example: [example.com, "mail.example.com:993"]
+sites: []
+
+alerts:
+  # CertificateExpiresSoon: fewer than this many days left. Most tools renew 30 days before the end, so 14 means that
+  # renewal has failed for two weeks. Lower it for certificates that live only a few days.
+  expiresWithinDays: 14
+  # CertificateNotChecked: no TLS connection for this many minutes
+  unreachableMinutes: 15
+
+# more rules for Prometheus, as in the "groups" list of a rule file
+ruleGroups: []
+
+blackbox-exporter:
+  # prometheusYaml below names it
+  fullnameOverride: certificate-blackbox
+  config:
+    yaml: |
+      modules:
+        tls:
+          prober: tcp
+          timeout: 10s
+          tcp:
+            tls: true
+            preferred_ip_protocol: ip4
+            # only the dates matter here: a private CA must not hide them, and an expired certificate must still be read
+            tls_config: { insecure_skip_verify: true }
+
+prometheus:
+  # the ClusterRole of this chart names it
+  fullnameOverride: certificate-prometheus
+  config:
+    prometheusYaml: |
+      global:
+        scrape_interval: 1m
+        evaluation_interval: 30s
+      rule_files: [/etc/prometheus-rules/*.yml]
+      alerting:
+        alertmanagers:
+          - static_configs: [{ targets: ["certificate-alertmanager:9093"] }]
+      scrape_configs:
+        # every host of an Ingress with TLS; a wildcard host has no address to connect to
+        - job_name: ingress
+          metrics_path: /probe
+          params: { module: [tls] }
+          kubernetes_sd_configs: [{ role: ingress }]
+          relabel_configs:
+            - { source_labels: [__meta_kubernetes_ingress_scheme], regex: https, action: keep }
+            - { source_labels: [__meta_kubernetes_ingress_host], regex: '(\*.*)?', action: drop }
+            - { source_labels: [__meta_kubernetes_ingress_host], target_label: __param_target, replacement: "$1:443" }
+            - { source_labels: [__param_target], target_label: instance }
+            - { source_labels: [__meta_kubernetes_namespace], target_label: namespace }
+            - { source_labels: [__meta_kubernetes_ingress_name], target_label: ingress }
+            - { target_label: __address__, replacement: "certificate-blackbox:9115" }
+          metric_relabel_configs: &keep
+            - { source_labels: [__name__], regex: probe_success|probe_ssl_earliest_cert_expiry, action: keep }
+        # the list "sites"
+        - job_name: sites
+          metrics_path: /probe
+          params: { module: [tls] }
+          file_sd_configs: [{ files: [/etc/prometheus-rules/sites.json], refresh_interval: 1m }]
+          relabel_configs:
+            - { source_labels: [__address__], target_label: __param_target }
+            - { source_labels: [__param_target], target_label: instance }
+            - { target_label: __address__, replacement: "certificate-blackbox:9115" }
+          metric_relabel_configs: *keep
+        - job_name: blackbox
+          static_configs: [{ targets: ["certificate-blackbox:9115"] }]
+    # a changed limit takes effect without a restart
+    extraArgs: ["--enable-feature=auto-reload-config"]
+  extraVolumes:
+    - { name: rules, configMap: { name: certificate-stack-rules } }
+    # the token that lists the Ingresses
+    - name: token
+      projected:
+        sources:
+          - serviceAccountToken: { path: token, expirationSeconds: 3607 }
+          - configMap: { name: kube-root-ca.crt, items: [{ key: ca.crt, path: ca.crt }] }
+          - downwardAPI: { items: [{ path: namespace, fieldRef: { fieldPath: metadata.namespace } }] }
+  extraVolumeMounts:
+    - { name: rules, mountPath: /etc/prometheus-rules, readOnly: true }
+    - { name: token, mountPath: /var/run/secrets/kubernetes.io/serviceaccount, readOnly: true }
+  persistence:
+    size: 2Gi
+
+alertmanager:
+  # prometheusYaml above names it
+  fullnameOverride: certificate-alertmanager
+  # NOBODY IS TOLD until you add a receiver here: https://prometheus.io/docs/alerting/latest/configuration/#receiver
+  alertmanagerConfig: |
+    route:
+      receiver: nobody
+      group_by: [instance]
+      group_wait: 30s
+      group_interval: 5m
+      repeat_interval: 24h
+    receivers:
+      - name: nobody
+
+grafana:
+  enabled: true
+  datasources: []
+  # the data source and the dashboard come from this chart on every start
+  persistence:
+    enabled: false
+  extraVolumes:
+    - { name: certificates, configMap: { name: certificate-stack-grafana } }
+  extraVolumeMounts:
+    - { name: certificates, mountPath: /etc/grafana/provisioning/datasources/certificates.yaml, subPath: datasource.yaml, readOnly: true }
+    - { name: certificates, mountPath: /etc/grafana/provisioning/dashboards/certificates.yaml, subPath: provider.yaml, readOnly: true }
+    - { name: certificates, mountPath: /var/lib/grafana/dashboards/certificates.json, subPath: certificates.json, readOnly: true }

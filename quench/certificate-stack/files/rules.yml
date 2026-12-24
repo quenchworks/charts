@@ -1,0 +1,33 @@
+groups:
+  - name: certificate-stack
+    rules:
+      # the first certificate of the chain to expire, as the site serves it
+      - alert: CertificateExpiresSoon
+        expr: 0 < (probe_ssl_earliest_cert_expiry - time()) / 86400 < __DAYS__
+        for: 2m
+        labels: { severity: warning }
+        annotations:
+          summary: "The certificate of {{ $labels.instance }} expires in {{ $value | humanize }} days"
+          description: "Check that it is renewed{{ with $labels.ingress }} (Ingress {{ $labels.namespace }}/{{ . }}){{ end }}. If a new certificate exists already, the server has not loaded it."
+      - alert: CertificateExpired
+        expr: probe_ssl_earliest_cert_expiry <= time()
+        for: 1m
+        labels: { severity: critical }
+        annotations:
+          summary: "The certificate of {{ $labels.instance }} has expired"
+          description: "Clients refuse to connect{{ with $labels.ingress }} (Ingress {{ $labels.namespace }}/{{ . }}){{ end }}."
+      - alert: CertificateNotChecked
+        expr: probe_success == 0
+        for: __MINUTES__m
+        labels: { severity: warning }
+        annotations:
+          summary: "The certificate of {{ $labels.instance }} cannot be checked"
+          description: "No TLS connection for __MINUTES__ minutes: the name does not resolve, the port is closed, or the server does not answer with TLS."
+      # without the exporter every alert above is silent
+      - alert: CertificateMonitoringDown
+        expr: up{job="blackbox"} == 0 or absent(up{job="blackbox"})
+        for: 5m
+        labels: { severity: critical }
+        annotations:
+          summary: "No certificate is being watched"
+          description: "Prometheus cannot reach the blackbox exporter, so no other certificate alert can fire."
