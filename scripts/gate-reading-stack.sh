@@ -32,7 +32,7 @@ forward() {
   done
 }
 forward
-mini() { curl -sS -u "admin:$mini_pw" -X "$1" "$F/v1/$2" "${@:3}"; } # <method> <path> [curl options]
+mini() { curl -sS -H "Content-Type: application/json" -u "admin:$mini_pw" -X "$1" "$F/v1/$2" "${@:3}"; } # <method> <path> [curl options]
 
 feed='http://rtest-rss-bridge:8080/?action=display&bridge=DemoBridge&context=testCheckbox&format=Atom'
 out="$(mini POST feeds -d "$(jq -n --arg u "$feed" '{feed_url:$u}')")"
