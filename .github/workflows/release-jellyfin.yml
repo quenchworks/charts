@@ -67,15 +67,16 @@ jobs:
           # a four-second film made by the image's own ffmpeg, scanned from /media
           kubectl exec deploy/rtest-jellyfin -c jellyfin -- /usr/bin/ffmpeg -hide_banner -loglevel error -f lavfi -i testsrc=duration=4:size=320x240:rate=10 -f lavfi -i sine=duration=4 -pix_fmt yuv420p "/media/Gate Movie (2020).mkv"
           curl -fsS -H "$H" -H "$J" -d '{"LibraryOptions":{"PathInfos":[{"Path":"/media"}]}}' "$b/Library/VirtualFolders?name=Gate&collectionType=movies&refreshLibrary=true"
-          film() { curl -fsS -H "$H" "$b/Items?recursive=true&includeItemTypes=Movie" | jq -r '.Items[0] | "\(.Name) \(.ProductionYear) \((.RunTimeTicks // 0) / 10000000 | floor)"'; }
-          for _ in $(seq 1 45); do [ "$(film)" = "Gate Movie 2020 4" ] && break; sleep 2; done
-          want "the scanned film" "$(film)" "Gate Movie 2020 4"
+          # the file and its length: the title is looked up online and may come back as another film's
+          film() { curl -fsS -H "$H" "$b/Items?recursive=true&includeItemTypes=Movie&fields=Path" | jq -r '.Items[0] | "\(.Path) \((.RunTimeTicks // 0) / 10000000 | floor)"'; }
+          for _ in $(seq 1 45); do [ "$(film)" = "/media/Gate Movie (2020).mkv 4" ] && break; sleep 2; done
+          want "the scanned film" "$(film)" "/media/Gate Movie (2020).mkv 4"
           id=$(curl -fsS -H "$H" "$b/Items?recursive=true&includeItemTypes=Movie" | jq -er '.Items[0].Id')
           # converted to another size on the fly (first byte of a transport stream is 0x47)
           curl -fsS -o /tmp/film.ts -H "$H" "$b/Videos/$id/stream.ts?static=false&videoCodec=h264&audioCodec=aac&width=160&mediaSourceId=$id&deviceId=gate-1"
           [ "$(stat -c %s /tmp/film.ts)" -gt 10000 ]; want "a transport stream" "$(head -c 1 /tmp/film.ts)" G
           want "the library for a stranger" "$(code "$b/Items?recursive=true")" 401
-          kept() { want "the film" "$(film)" "Gate Movie 2020 4"; }
+          kept() { want "the film" "$(film)" "/media/Gate Movie (2020).mkv 4"; }
           # the volume keeps the account and the library: a new pod, then an upgrade (its setup Job must change nothing)
           kill $pf; kubectl delete pod -l app.kubernetes.io/name=jellyfin,app.kubernetes.io/instance=rtest --wait=true
           kubectl rollout status deployment/rtest-jellyfin --timeout=300s
