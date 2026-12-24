@@ -1,0 +1,160 @@
+# The digest below is the contract with the image factory. CI rewrites it from
+# manifests/fider.json after every green image build. It is never a tag.
+image:
+  repository: ghcr.io/quenchworks/images/fider
+  digest: "sha256:87895b6c81331be5328d0a681f824478bf03aeae471d991d07c3ce892c19eda3"
+  pullPolicy: IfNotPresent
+
+nameOverride: ""
+
+# All state lives in PostgreSQL, uploads included.
+replicaCount: 1
+
+# The hardened image runs nonroot (uid 1001) and binds this port.
+containerPort: 3000
+
+# The address people open, without a trailing slash. Links in emails use it, and
+# sign-in only works from this address: set it before you invite anyone.
+baseURL: http://localhost:3000
+
+# Language of the interface, e.g. en, de, fr, es, ar.
+locale: en
+
+# After the first start Fider asks for a site name and your email address, and
+# makes that person the administrator. Set this to true once that is done, so
+# nobody else can create a site.
+signUpDisabled: false
+
+# Signs the login sessions. Empty -> a random key is generated and kept across
+# upgrades. Changing it signs everybody out.
+jwtSecret:
+  value: ""
+  existingSecret: ""
+  existingSecretKey: jwt-secret
+
+# Fider signs people in with a link sent by email, so a working mail server is
+# needed for the first administrator too (or set OAuth keys through extraEnvVars).
+smtp:
+  from: noreply@example.com
+  # Empty -> Fider starts, but no email can be sent.
+  host: ""
+  port: 587
+  username: ""
+  password: ""
+  existingSecret: ""
+  existingSecretKey: smtp-password
+  startTLS: true
+  # TLS from the first byte, usually port 465. Turn startTLS off with it.
+  implicitTLS: false
+
+# --- Database ---------------------------------------------------------------
+# Two mutually exclusive modes:
+#
+#  1. Bundled PostgreSQL (default). postgresql.enabled=true pulls QuenchWorks'
+#     own hardened postgresql subchart. Fider's DATABASE_URL is built from
+#     postgresql.auth.* and points at the subchart's Service. The password below
+#     is SHARED with the subchart (both read the same value), so set a strong one
+#     for production or switch to externalDatabase.
+#
+#  2. External PostgreSQL. Set postgresql.enabled=false and fill externalDatabase.*
+#     (or supply externalDatabase.existingSecret holding a ready DATABASE_URL).
+externalDatabase:
+  host: ""
+  port: 5432
+  user: fider
+  password: ""
+  database: fider
+  sslmode: require
+  # Optional: an existing Secret already holding a full connection string.
+  existingSecret: ""
+  existingSecretURLKey: database-url
+
+postgresql:
+  enabled: true
+  auth:
+    # The bundled image's entrypoint only creates the extra database when its name
+    # differs from the user; keep the superuser as the owner of the fider DB.
+    username: postgres
+    # SHARED with Fider's DATABASE_URL. Override for production.
+    password: "fider"
+    database: fider
+  primary:
+    persistence:
+      enabled: true
+      size: 8Gi
+
+resources:
+  requests: { cpu: 50m, memory: 128Mi }
+  limits: { cpu: 500m, memory: 512Mi }
+
+service:
+  type: ClusterIP
+  port: 80
+
+# --- Common production knobs, wired through quench-common (all optional) ---
+podLabels: {}
+podAnnotations: {}
+nodeSelector: {}
+affinity: {}
+tolerations: []
+topologySpreadConstraints: []
+priorityClassName: ""
+schedulerName: ""
+terminationGracePeriodSeconds: 30
+updateStrategy: {}
+extraEnvVars: []
+extraEnvVarsCM: ""
+extraEnvVarsSecret: ""
+extraVolumes: []
+extraVolumeMounts: []
+# Run after the chart's own "migrate" step.
+initContainers: []
+sidecars: []
+lifecycleHooks: {}
+command: []
+args: []
+# Security contexts merge over the hardened quench-common defaults (your keys win).
+podSecurityContext: {}
+containerSecurityContext: {}
+# Probe timing overrides ({enabled, initialDelaySeconds, periodSeconds, ...}); a
+# customLivenessProbe/customReadinessProbe/customStartupProbe replaces the block.
+livenessProbe: {}
+readinessProbe: {}
+customLivenessProbe: {}
+customReadinessProbe: {}
+customStartupProbe: {}
+
+serviceAccount:
+  create: true
+  name: ""
+  annotations: {}
+
+rbac:
+  create: false
+
+networkPolicy:
+  enabled: true
+  # Fider is typically reached from outside the cluster (browser). Set true to
+  # allow ingress from any source; default restricts client traffic to the namespace.
+  allowExternal: false
+
+# With one replica a budget only blocks node drains. Turn it on with two or more.
+podDisruptionBudget:
+  enabled: false
+  minAvailable: 1
+
+# Optional Ingress (HTTP only). Disabled by default, so enabling it is an explicit
+# operator decision and this chart's behaviour is unchanged until then.
+ingress:
+  enabled: false
+  # IngressClass to claim this Ingress. Empty -> the cluster default applies.
+  className: ""
+  annotations: {}
+  # Service port to route to. Unset -> resolved from service.port, then
+  # service.ports.http / .https.
+  servicePort: null
+  # e.g. [{host: app.example.com, paths: [{path: /, pathType: Prefix}]}]
+  # `paths` may be omitted for the common "/" Prefix case.
+  hosts: []
+  # Standard Ingress TLS list, e.g. [{hosts: [app.example.com], secretName: app-tls}]
+  tls: []
