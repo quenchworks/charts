@@ -154,7 +154,7 @@ gh attestation verify oci://ghcr.io/quenchworks/images/postgrest \
 | `networkPolicy.enabled`                      | `true`                                 | Restricts ingress.                                                                        |
 | `networkPolicy.allowExternal`                | `false`                                | Namespace-only by default. Set `true`, or use `networkPolicy.extraFrom`, for wider access.|
 | `podDisruptionBudget.enabled`                | `true`                                 |                                                                                           |
-| `podDisruptionBudget.minAvailable`           | `1`                                    |                                                                                           |
+| `podDisruptionBudget.minAvailable` | unset | Pods that must stay up. Unset, one Pod may leave at a time. |
 | `ingress.enabled`                            | `false`                                | Create an Ingress for this chart. HTTP only.                                              |
 | `ingress.className`                          | `""`                                   | IngressClass to claim it. Empty leaves it unset, so the cluster default applies.          |
 | `ingress.annotations`                        | `{}`                                   | Controller annotations (rewrite targets, body size, cert-manager issuer, ...).            |

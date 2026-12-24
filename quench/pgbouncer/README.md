@@ -143,7 +143,7 @@ with `gh attestation verify oci://ghcr.io/quenchworks/images/pgbouncer --owner q
 | `tls.selfSigned.validityDays` | `365` | Otherwise Helm generates a CA + certificate, kept across upgrades. |
 | `networkPolicy.enabled` | `true` | Ingress 6432 (in-namespace), egress to DB + DNS. |
 | `networkPolicy.allowExternal` | `false` | Set true to accept connections from outside the namespace. |
-| `podDisruptionBudget.enabled` | `true` | `minAvailable: 1`. |
+| `podDisruptionBudget.enabled` | `true` | `maxUnavailable: 1`. |
 
 Plus the shared `quench-common` knobs (scheduling, probes, sidecars, extra
 env/volumes, security contexts).

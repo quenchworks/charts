@@ -198,7 +198,7 @@ with `gh attestation verify oci://ghcr.io/quenchworks/images/pgpool --owner quen
 | `service.pcpPort` | `9898` | PCP admin listener. |
 | `networkPolicy.enabled` | `true` | Ingress 9999/9898 (in-namespace), egress to backends + DNS. |
 | `networkPolicy.allowExternal` | `false` | Set true to accept connections from outside the namespace. |
-| `podDisruptionBudget.enabled` | `true` | `minAvailable: 1`. |
+| `podDisruptionBudget.enabled` | `true` | `maxUnavailable: 1`. |
 
 Plus the shared `quench-common` knobs (scheduling, probes, sidecars, extra
 env/volumes, security contexts).

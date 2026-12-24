@@ -98,7 +98,7 @@ with `gh attestation verify oci://ghcr.io/quenchworks/images/temporal --owner qu
 | `rbac.create`                                | `false`                               | Minimal Role/RoleBinding.                                                                 |
 | `networkPolicy.enabled`                      | `true`                                | Restricts ingress.                                                                        |
 | `networkPolicy.allowExternal`                | `false`                               | Set `true` to allow frontend ingress from outside the namespace.                          |
-| `podDisruptionBudget.enabled`                | `true`                                | `minAvailable: 1`.                                                                        |
+| `podDisruptionBudget.enabled`                | `true`                                | `maxUnavailable: 1`.                                                                        |
 | `ingress.enabled`                            | `false`                               | Create an Ingress for this chart. HTTP only.                                              |
 | `ingress.className`                          | `""`                                  | IngressClass to claim it. Empty leaves it unset, so the cluster default applies.          |
 | `ingress.annotations`                        | `{}`                                  | Controller annotations (rewrite targets, body size, cert-manager issuer, ...).            |
@@ -169,7 +169,7 @@ either and `helm upgrade`, the pod checksum annotation rolls the Deployment.
 | `schemaSetup.enabled`                          | `true`                                    | Run the schema-setup init container.                     |
 | `service.{grpcPort,httpPort,metricsPort}`      | `7233` / `7243` / `8000`                  | Service ports.                                     |
 | `networkPolicy.allowExternal`                  | `false`                                   | Allow frontend ingress from outside the namespace. |
-| `podDisruptionBudget.enabled`                  | `true`                                    | PDB (`minAvailable: 1`).                           |
+| `podDisruptionBudget.enabled`                  | `true`                                    | PDB (`maxUnavailable: 1`).                           |
 
 Standard quench-common knobs (`resources`, `nodeSelector`, `affinity`, `tolerations`,
 `podSecurityContext`, `containerSecurityContext`, probe overrides, `extraEnvVars`,

@@ -96,7 +96,7 @@ gh attestation verify oci://ghcr.io/quenchworks/images/skywalking \
 | `rbac.create` | `false` | Minimal Role/RoleBinding. |
 | `networkPolicy.enabled` | `true` | Ingress to the agent + query ports. |
 | `networkPolicy.allowExternal` | `false` | Set `true` when agents/UI live in other namespaces. |
-| `podDisruptionBudget.enabled` | `true` | `minAvailable: 1`. |
+| `podDisruptionBudget.enabled` | `true` | `maxUnavailable: 1`. |
 
 Plus the shared `quench-common` knobs (scheduling, probes, sidecars, init
 containers, extra env/volumes, security contexts, update strategy). Other storage
