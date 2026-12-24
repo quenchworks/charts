@@ -93,12 +93,12 @@ the component charts.
   static service names):
   - annotation-based pod scrape (`prometheus.io/scrape: "true"`, honoring
     `prometheus.io/port` and `prometheus.io/path`);
-  - the **kubelet** and **cAdvisor**, scraped through the apiserver proxy
-    (`/api/v1/nodes/<node>/proxy/metrics[/cadvisor]`);
+  - the **kubelet** and **cAdvisor**, scraped from each node directly (port
+    10250), so the nodes must accept that connection;
   - the **apiserver** endpoints.
 - **RBAC**: the umbrella creates a ClusterRole + binding for the
   `<release>-prometheus` ServiceAccount granting the read access discovery needs,
-  including `nodes/proxy` for the kubelet/cAdvisor scrape. It also projects the SA
+  including `nodes/metrics` for the kubelet/cAdvisor scrape. It also projects the SA
   token into the Prometheus pod (the hardened prometheus chart disables automount).
 - **kube-state-metrics**: a clean (no host access) Deployment + ClusterRole +
   Service, annotated for discovery.
@@ -263,3 +263,11 @@ with `gh attestation verify oci://ghcr.io/quenchworks/images/<component> --owner
 - node-exporter (and optional cAdvisor) are the only host-privileged pieces, both toggleable.
 
 [kps]: https://github.com/prometheus-community/helm-charts/tree/main/charts/kube-prometheus-stack
+
+## Upgrading to 1.16
+
+Prometheus no longer has the right to `nodes/proxy`, which also allowed it to run commands in every Pod. It reads the
+kubelet and cAdvisor from each node directly, on port 10250.
+If you have set your own `prometheus.config.prometheusYaml`, copy the jobs `kubelet` and `cadvisor` from the new
+`values.yaml` into it: the old ones get an error 403.
+The `instance` label of these metrics is now the name of the node instead of `kubernetes.default.svc:443`.

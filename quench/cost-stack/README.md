@@ -58,3 +58,11 @@ cosign verify ghcr.io/quenchworks/images/opencost \
   --certificate-identity-regexp 'https://github.com/quenchworks/.+' \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 ```
+
+## Upgrading to 1.7
+
+Prometheus no longer has the right to `nodes/proxy`, which also allowed it to run commands in every Pod. It reads the
+kubelet and cAdvisor from each node directly, on port 10250.
+If you have set your own `prometheus.config.prometheusYaml`, copy the job `kubernetes-cadvisor` from the new
+`values.yaml` into it: the old one gets an error 403.
+The `instance` label of these metrics is now the name of the node instead of `kubernetes.default.svc:443`.

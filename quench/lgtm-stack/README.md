@@ -87,7 +87,7 @@ and hardcodes `automountServiceAccountToken: false`. So this umbrella:
    `victoriametrics.extraVolumes` (so `kubernetes_sd` can authenticate), and
 2. Creates a **ClusterRole + binding** for the `<release>-victoriametrics` SA
    (`templates/victoriametrics-rbac.yaml`) with the same read perms the observability
-   stack's Prometheus uses: `pods, nodes, nodes/metrics, nodes/proxy, services,
+   stack's Prometheus uses: `pods, nodes, nodes/metrics, services,
    endpoints` (get/list/watch) + `/metrics`.
 
 ## How logs are ingested, Vector (automatic)
@@ -244,3 +244,9 @@ Each subchart's full value tree passes straight through under its key
 
 Apache-2.0 · [source](https://github.com/quenchworks/charts) ·
 [images](https://github.com/quenchworks/images) · maintained by QuenchWorks.
+
+## Upgrading to 1.11
+
+VictoriaMetrics no longer has the right to `nodes/proxy`, which also allowed it to run commands in every Pod. It reads the
+kubelet and cAdvisor from each node directly, on port 10250.
+The `instance` label of these metrics is now the name of the node instead of `kubernetes.default.svc:443`.

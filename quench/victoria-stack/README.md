@@ -73,3 +73,9 @@ prometheus.io/path: /metrics   # the default
 On a kind cluster, a pod writes a line. The line must be in VictoriaLogs under the pod's name, with the time it was
 written, and still be there after VictoriaLogs restarts. Grafana must find node, Kubernetes object and container
 metrics through its data source and list the four dashboards.
+
+## Upgrading to 1.1
+
+VictoriaMetrics no longer has the right to `nodes/proxy`, which also allowed it to run commands in every Pod. It reads the
+kubelet and cAdvisor from each node directly, on port 10250.
+The `instance` label of these metrics is now the name of the node instead of `kubernetes.default.svc:443`.
