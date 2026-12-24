@@ -1,0 +1,72 @@
+groups:
+  - name: cronjob-stack
+    rules:
+      # A failed Job that started after the last good run, or a last run that ended without one: the second also catches a
+      # failed Job that was already deleted, the first a CronJob whose next run is always already going.
+      - alert: CronJobFailed
+        expr: |
+          (
+            (
+              max by (namespace, cronjob) (label_replace(
+                kube_job_status_start_time
+                  * on (namespace, job_name) group_left (owner_name) kube_job_owner{owner_kind="CronJob"}
+                  and on (namespace, job_name) kube_job_failed{condition="true"} == 1,
+                "cronjob", "$1", "owner_name", "(.+)"))
+              or
+              max by (namespace, cronjob) (
+                kube_cronjob_status_last_schedule_time and on (namespace, cronjob) kube_cronjob_status_active == 0)
+            )
+            > on (namespace, cronjob) (
+              max by (namespace, cronjob) (kube_cronjob_status_last_successful_time)
+              or max by (namespace, cronjob) (kube_cronjob_created) * 0)
+          )
+          unless on (namespace, cronjob) kube_cronjob_labels{label_cronjob_stack_alerts="off"}
+        for: 1m
+        labels: { severity: critical }
+        annotations:
+          summary: "CronJob {{ $labels.namespace }}/{{ $labels.cronjob }} failed"
+          description: "Its last run did not succeed. See why: kubectl -n {{ $labels.namespace }} get jobs,pods"
+      # kube-state-metrics works out the next run from the last one and gives none for a suspended CronJob
+      - alert: CronJobLate
+        expr: |
+          (time() - max by (namespace, cronjob) (kube_cronjob_next_schedule_time) > __LATE__)
+          unless on (namespace, cronjob) kube_cronjob_spec_suspend == 1
+          unless on (namespace, cronjob) kube_cronjob_labels{label_cronjob_stack_alerts="off"}
+        for: 1m
+        labels: { severity: critical }
+        annotations:
+          summary: "CronJob {{ $labels.namespace }}/{{ $labels.cronjob }} did not start on time"
+          description: "It should have started {{ $value | humanizeDuration }} ago. A run that is still going can block it: kubectl -n {{ $labels.namespace }} describe cronjob {{ $labels.cronjob }}"
+      - alert: CronJobRunsLong
+        expr: |
+          (
+            time() - min by (namespace, cronjob) (label_replace(
+              kube_job_status_start_time
+                * on (namespace, job_name) group_left (owner_name) kube_job_owner{owner_kind="CronJob"}
+                and on (namespace, job_name) kube_job_status_active > 0,
+              "cronjob", "$1", "owner_name", "(.+)"))
+            > __LONG__
+          )
+          unless on (namespace, cronjob) kube_cronjob_labels{label_cronjob_stack_alerts="off"}
+        for: 1m
+        labels: { severity: warning }
+        annotations:
+          summary: "CronJob {{ $labels.namespace }}/{{ $labels.cronjob }} has been running for {{ $value | humanizeDuration }}"
+          description: "It may hang. kubectl -n {{ $labels.namespace }} get jobs"
+      - alert: CronJobSuspended
+        expr: |
+          max by (namespace, cronjob) (kube_cronjob_spec_suspend) == 1
+          unless on (namespace, cronjob) kube_cronjob_labels{label_cronjob_stack_alerts="off"}
+        for: __SUSPENDED__
+        labels: { severity: warning }
+        annotations:
+          summary: "CronJob {{ $labels.namespace }}/{{ $labels.cronjob }} is still suspended"
+          description: "It does not run. Start it again: kubectl -n {{ $labels.namespace }} patch cronjob {{ $labels.cronjob }} -p '{\"spec\":{\"suspend\":false}}'"
+      # without these metrics every alert above is silent
+      - alert: CronJobMonitoringDown
+        expr: absent(up{job="kube-state-metrics"} == 1)
+        for: 5m
+        labels: { severity: critical }
+        annotations:
+          summary: "CronJobs are not being watched"
+          description: "Prometheus gets nothing from kube-state-metrics, so no other CronJob alert can fire."

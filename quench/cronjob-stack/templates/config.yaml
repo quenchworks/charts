@@ -1,0 +1,47 @@
+{{- $labels := include "quench-common.labels" . -}}
+{{- $a := .Values.alerts -}}
+{{- $rules := .Files.Get "files/rules.yml"
+      | replace "__LATE__" (mul (int $a.lateAfterMinutes) 60 | toString)
+      | replace "__LONG__" (mul (int $a.longAfterMinutes) 60 | toString)
+      | replace "__SUSPENDED__" (printf "%dh" (int $a.suspendedAfterHours)) -}}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: cronjob-stack-rules
+  labels:
+    {{- $labels | nindent 4 }}
+data:
+  cronjobs.yml: |
+    {{- $rules | nindent 4 }}
+  {{- with .Values.ruleGroups }}
+  yours.yml: |
+    groups:
+      {{- toYaml . | nindent 6 }}
+  {{- end }}
+{{- if .Values.grafana.enabled }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: cronjob-stack-grafana
+  labels:
+    {{- $labels | nindent 4 }}
+data:
+  datasource.yaml: |
+    apiVersion: 1
+    datasources:
+      - name: Prometheus
+        type: prometheus
+        uid: prometheus
+        access: proxy
+        url: http://{{ .Release.Name }}-prometheus:{{ .Values.prometheus.service.port }}
+        isDefault: true
+  provider.yaml: |
+    apiVersion: 1
+    providers:
+      - name: cronjobs
+        type: file
+        options: { path: /var/lib/grafana/dashboards }
+  cronjobs.json: |
+    {{- .Files.Get "files/cronjobs.json" | nindent 4 }}
+{{- end }}
