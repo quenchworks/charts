@@ -93,7 +93,7 @@ echo "$n dashboard queries have data"
 echo "--- nobody reads, one broker is gone, RabbitMQ has no room"
 seq 7 | kf kafka-console-producer --topic orders; send mail; nc_ pub 150
 kubectl scale statefulset events-kafka --replicas=2 >/dev/null
-for i in 0 1 2; do kubectl exec "tasks-rabbitmq-$i" -- rabbitmqctl set_disk_free_limit 1000TB >/dev/null; done
+for i in 0 1 2; do kubectl exec "tasks-rabbitmq-$i" -- rabbitmqctl set_disk_free_limit 1000000000000000 >/dev/null; done
 want 1500 NobodyReads/{events,tasks,jobs} TooManyWaiting/jobs ReplicasMissing/events PublishersBlocked/tasks || fail "troubles: the wrong alerts"
 
 echo "--- repaired"
