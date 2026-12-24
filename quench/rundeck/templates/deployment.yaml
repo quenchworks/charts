@@ -1,0 +1,108 @@
+{{/* GET /health answers a few seconds before logins do; the startup probe gives a slow first start five minutes. */}}
+{{- $http := dict "path" "/health" "port" "http" -}}
+{{- $liveness := dict "httpGet" $http "periodSeconds" 20 "timeoutSeconds" 5 "failureThreshold" 3 -}}
+{{- $readiness := dict "httpGet" $http "periodSeconds" 10 "timeoutSeconds" 5 "failureThreshold" 3 -}}
+{{- $db := include "rundeck.db" . | fromJson -}}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "quench-common.fullname" . }}
+  labels:
+    {{- include "quench-common.labels" . | nindent 4 }}
+spec:
+  replicas: {{ .Values.replicaCount }}
+  {{- with .Values.updateStrategy }}
+  strategy:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+  selector:
+    matchLabels:
+      {{- include "quench-common.selectorLabels" . | nindent 6 }}
+  template:
+    metadata:
+      {{- include "quench-common.podAnnotations" . | nindent 6 }}
+      labels:
+        {{- include "quench-common.selectorLabels" . | nindent 8 }}
+        {{- include "quench-common.podLabels" . | nindent 8 }}
+    spec:
+      serviceAccountName: {{ include "rundeck.serviceAccountName" . }}
+      securityContext:
+        {{- include "quench-common.podSecurityContext" . | nindent 8 }}
+      {{- include "quench-common.podSpecFields" . | nindent 6 }}
+      # a Service named "rundeck" would inject RUNDECK_* variables
+      enableServiceLinks: false
+      initContainers:
+        - name: wait-for-database
+          image: {{ printf "%s@%s" .Values.busybox.repository .Values.busybox.digest }}
+          imagePullPolicy: {{ .Values.busybox.pullPolicy }}
+          command: ["sh", "-c", "until nc -z -w 3 \"$0\" \"$1\"; do echo waiting for the database; sleep 3; done", {{ $db.host | quote }}, {{ $db.port | quote }}]
+          securityContext:
+            {{- include "quench-common.containerSecurityContext" . | nindent 12 }}
+          resources:
+            requests: { cpu: 5m, memory: 8Mi }
+            limits: { cpu: 100m, memory: 32Mi }
+        {{- with .Values.initContainers }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      containers:
+        - name: rundeck
+          image: {{ include "quench-common.image" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          securityContext:
+            {{- include "quench-common.containerSecurityContext" . | nindent 12 }}
+          {{- include "quench-common.command" . | nindent 10 }}
+          {{- include "quench-common.args" . | nindent 10 }}
+          env:
+            - name: RUNDECK_GRAILS_URL
+              value: {{ .Values.baseURL | quote }}
+            - name: RUNDECK_MONITORING_ENABLED
+              value: {{ .Values.monitoring.enabled | quote }}
+            # read on the first start only
+            - name: RUNDECK_ADMIN_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.admin.existingSecret | default (include "quench-common.fullname" .) }}
+                  key: {{ ternary .Values.admin.existingSecretKey "admin-password" (ne .Values.admin.existingSecret "") }}
+            - name: DATASOURCE_DRIVERCLASSNAME
+              value: org.postgresql.Driver
+            - name: DATASOURCE_URL
+              value: {{ printf "jdbc:postgresql://%s:%v/%s?sslmode=%s" $db.host $db.port $db.database $db.sslmode | quote }}
+            - name: DATASOURCE_USERNAME
+              value: {{ $db.user | quote }}
+            - name: DATASOURCE_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $db.secret }}
+                  key: {{ $db.key }}
+            {{- include "quench-common.extraEnvVars" . | nindent 12 }}
+          {{- include "quench-common.envFrom" . | nindent 10 }}
+          ports:
+            - name: http
+              containerPort: 4440
+              protocol: TCP
+          {{- include "quench-common.probe" (dict "ctx" . "name" "liveness" "default" $liveness) | nindent 10 }}
+          {{- include "quench-common.probe" (dict "ctx" . "name" "readiness" "default" $readiness) | nindent 10 }}
+          startupProbe:
+            {{- toYaml (.Values.customStartupProbe | default (dict "httpGet" $http "periodSeconds" 5 "timeoutSeconds" 5 "failureThreshold" 60)) | nindent 12 }}
+          {{- include "quench-common.lifecycleHooks" . | nindent 10 }}
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+          volumeMounts:
+            # Read-only rootfs. Jobs run their scripts from /tmp.
+            - name: tmp
+              mountPath: /tmp
+            - name: data
+              mountPath: /home/rundeck
+            {{- include "quench-common.extraVolumeMounts" . | nindent 12 }}
+        {{- include "quench-common.sidecars" . | nindent 8 }}
+      volumes:
+        - name: tmp
+          emptyDir: {}
+        - name: data
+          {{- if .Values.persistence.enabled }}
+          persistentVolumeClaim:
+            claimName: {{ include "rundeck.pvcName" . }}
+          {{- else }}
+          emptyDir: {}
+          {{- end }}
+        {{- include "quench-common.extraVolumes" . | nindent 8 }}

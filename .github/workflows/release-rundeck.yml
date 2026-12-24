@@ -1,0 +1,179 @@
+name: release-rundeck
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "quench/rundeck/**"
+      - ".github/workflows/release-rundeck.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write        # push the OCI chart to GHCR
+  id-token: write
+
+env:
+  CHART_DIR: quench/rundeck
+  OCI_REPO: oci://ghcr.io/quenchworks/charts
+
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: azure/setup-helm@9bc31f4ebc9c6b171d7bfbaa5d006ae7abdb4310 # v5.0.1
+      - uses: helm/kind-action@1544676c07bb3570fcb70166beaa07c4528fd4aa # v1.15.1
+        with:
+          ignore_failed_clean: true
+      - uses: sigstore/cosign-installer@7e8b541eb2e61bf99390e1afd4be13a184e9ebc5 # v3.10.1
+
+      - name: Log in to GHCR (for cosign)
+        uses: docker/login-action@81c6f93d4bc991e510b342a00b419b3bb4efc5c6 # v4.7.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Lint and template
+        run: |
+          helm dependency build "${CHART_DIR}"
+          helm lint "${CHART_DIR}" -f "${CHART_DIR}/ci/default-values.yaml"
+          helm template "${CHART_DIR}" -f "${CHART_DIR}/ci/default-values.yaml" >/dev/null
+
+      - name: Install gate (kind)
+        run: |
+          set -o pipefail
+          # The puller ServiceAccount carries the registry credentials from pod creation on.
+          kubectl create secret docker-registry ghcr-pull \
+            --docker-server=ghcr.io \
+            --docker-username="${{ github.actor }}" \
+            --docker-password="${{ secrets.GITHUB_TOKEN }}"
+          kubectl create serviceaccount rundeck-puller
+          kubectl patch serviceaccount rundeck-puller \
+            -p '{"imagePullSecrets":[{"name":"ghcr-pull"}]}'
+          sa="--set serviceAccount.create=false --set serviceAccount.name=rundeck-puller"
+          helm install rtest "${CHART_DIR}" -f "${CHART_DIR}/ci/default-values.yaml" $sa --wait --timeout 10m
+          b=http://localhost:4440
+          pw=$(kubectl get secret rtest-rundeck -o jsonpath='{.data.admin-password}' | base64 -d); test ${#pw} -ge 20
+          forward() { kubectl port-forward svc/rtest-rundeck 4440:80 >/tmp/pf.log 2>&1 & pf=$!; sleep 5; }
+          trap 'kill $pf' EXIT
+          api() { local m=$1 p=$2; shift 2; curl -fsS -b /tmp/jar -c /tmp/jar -X "$m" -H 'Accept: application/json' "$@" "$b/api/50$p"; }
+          # logins answer a few seconds after /health does
+          login() {
+            for _ in $(seq 1 20); do
+              rm -f /tmp/jar; to=$(curl -s -c /tmp/jar -o /dev/null -w '%{redirect_url}' --data-urlencode "j_username=$1" --data-urlencode "j_password=$2" $b/j_security_check)
+              [ -n "$to" ] && break; sleep 3
+            done
+            case "$to" in */menu/home) return 0;; */user/error) return 1;; *) echo "login went to '$to'"; exit 1;; esac
+          }
+          signin() {
+            ! login admin admin || { echo "admin:admin works"; exit 1; }
+            ! login user user || { echo "user:user works"; exit 1; }
+            login admin "$pw" || { echo "the generated password is refused"; exit 1; }
+          }
+          run_job() {
+            x=$(api POST "/job/$job/run" -H 'Content-Type: application/json' -d '{}' | jq -r .id); st=
+            for _ in $(seq 1 30); do st=$(api GET "/execution/$x" | jq -r .status); [ "$st" = running ] || break; sleep 2; done
+            out=$(api GET "/execution/$x/output" | jq -r '.entries[].log'); echo "execution $x: $st: $out"
+            [ "$st" = succeeded ] && [[ "$out" == *exec-42* ]] && [[ "$out" == *script-43* ]]
+          }
+          forward; signin
+          code=$(curl -s -o /dev/null -w '%{http_code}' $b/monitoring/threaddump); [ "$code" = 404 ] || { echo "the thread dump answers: $code"; exit 1; }
+          api POST /projects -H 'Content-Type: application/json' -d '{"name":"gate"}' >/dev/null
+          api POST /storage/keys/gate -H 'Content-Type: application/x-rundeck-data-password' --data gate-secret-value >/dev/null
+          printf '%s\n' '- name: hello' '  loglevel: INFO' '  sequence:' '    commands:' '    - exec: echo exec-$((40+2))' '    - script: echo script-$((40+3))' > /tmp/job.yaml
+          job=$(api POST /project/gate/jobs/import -H 'Content-Type: application/yaml' --data-binary @/tmp/job.yaml | jq -r '.succeeded[0].id')
+          run_job
+          # everything is in PostgreSQL, and the stored key is not there in clear text (binary columns are dumped as hex)
+          q() { kubectl exec rtest-postgresql-0 -- env PGPASSWORD=quench-ci-pg "$@"; }
+          [ "$(q psql -h 127.0.0.1 -U postgres -d rundeck -Atc 'select count(*) from execution')" -ge 1 ]
+          q pg_dump -h 127.0.0.1 -U postgres -d rundeck > /tmp/dump.sql; [ "$(wc -l < /tmp/dump.sql)" -gt 100 ]
+          if grep -c -e gate-secret-value -e "$(printf gate-secret-value | od -An -tx1 | tr -d ' \n')" /tmp/dump.sql; then echo "the stored key is in clear text"; exit 1; fi
+          # an upgrade keeps the password, the job and the key, and takes over a new address
+          kill $pf
+          helm upgrade rtest "${CHART_DIR}" -f "${CHART_DIR}/ci/default-values.yaml" $sa --set baseURL=https://ops.example.com --wait --timeout 10m
+          forward; signin; run_job
+          api GET /storage/keys/gate | jq -r .path
+          api GET /projects | jq -r '.[0].url' | >/dev/null grep '^https://ops.example.com/'
+          echo "rundeck: default logins refused, thread dump closed, job run by exec and script, key encrypted, all kept across an upgrade"
+
+      # A failed install gate otherwise reports only "Progress deadline exceeded",
+      # which says a pod never became ready and nothing about why: helm --wait
+      # aborts before the smoke checks, so no logs are kept. Per container, not
+      # --all-containers, because a chatty sidecar spends the whole tail; and a
+      # large tail, because a crash floods the log with every open request failing
+      # at once and buries the error that triggered it.
+      - name: Why the install gate failed
+        if: failure()
+        run: |
+          kubectl get pods -o wide || true
+          kubectl describe pods || true
+          kubectl get events --sort-by=.lastTimestamp | tail -40 || true
+          for p in $(kubectl get pods -o name); do
+            for c in $(kubectl get "$p" -o jsonpath='{.spec.initContainers[*].name} {.spec.containers[*].name}'); do
+              echo "=== $p [$c] current"
+              kubectl logs "$p" -c "$c" --tail=400 || true
+              echo "=== $p [$c] previous"
+              kubectl logs "$p" -c "$c" --previous --tail=400 || true
+            done
+          done
+
+      # A push that edits this workflow re-runs the whole release, including for a
+      # chart whose version is already published (one bulk edit once fired 161
+      # releases). The gate above still runs, which is what a workflow edit needs;
+      # an existing version is never re-pushed, re-signed or overwritten. Manual
+      # dispatch always publishes: that is an explicit operator decision.
+      - name: Skip a version that is already published
+        id: published
+        run: |
+          name="$(awk '/^name:/{print $2; exit}' "${CHART_DIR}/Chart.yaml")"
+          ver="$(awk '/^version:/{print $2; exit}' "${CHART_DIR}/Chart.yaml")"
+          if [ "${{ github.event_name }}" = push ] && helm show chart "${OCI_REPO}/${name}" --version "${ver}" >/dev/null 2>&1; then
+            echo "::notice::${name} ${ver} is already on GHCR; gate ran, nothing re-published. Bump the chart version to release."
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Package and push (OCI)
+        if: steps.published.outputs.skip != 'true'
+        id: push
+        run: |
+          set -o pipefail
+          echo "${{ secrets.GITHUB_TOKEN }}" | helm registry login ghcr.io -u "${{ github.actor }}" --password-stdin
+          helm package "${CHART_DIR}" -d ./dist
+          # GHCR sometimes answers "failed to perform Tag on destination: not found" right after the upload; retry
+          set -o pipefail  # without it the pipe reports tee, and a failed push never retries
+          for try in 1 2 3; do
+            helm push ./dist/rundeck-*.tgz "${OCI_REPO}" 2>&1 | tee push.txt && break
+            test "$try" -lt 3 || exit 1
+            sleep 20
+          done
+          digest="$(awk '/Digest:/ {print $2}' push.txt)"
+          test -n "$digest"
+          echo "digest=${digest}" >> "$GITHUB_OUTPUT"
+
+      - name: Sign chart (cosign keyless)
+        if: steps.published.outputs.skip != 'true'
+        env:
+          COSIGN_YES: "true"
+        run: |
+          cosign sign "ghcr.io/quenchworks/charts/rundeck@${{ steps.push.outputs.digest }}"
+
+      - name: Set up oras
+        if: steps.published.outputs.skip != 'true'
+        uses: oras-project/setup-oras@5e2f2482b30b0cb3e14e67f89a80c88c659a7c63 # v2.0.3
+
+      - name: Publish ArtifactHub metadata (verified publisher)
+        if: steps.published.outputs.skip != 'true'
+        run: |
+          if grep -qE '^repositoryID:[[:space:]]*REPLACE_WITH' "${CHART_DIR}/artifacthub-repo.yml"; then
+            echo "::warning::artifacthub-repo.yml has a placeholder repositoryID; skipping metadata push."
+            exit 0
+          fi
+          echo "${{ secrets.GITHUB_TOKEN }}" | oras login ghcr.io -u "${{ github.actor }}" --password-stdin
+          cd "${CHART_DIR}"
+          oras push ghcr.io/quenchworks/charts/rundeck:artifacthub.io \
+            --config /dev/null:application/vnd.cncf.artifacthub.config.v1+yaml \
+            "artifacthub-repo.yml:application/vnd.cncf.artifacthub.repository-metadata.layer.v1.yaml"

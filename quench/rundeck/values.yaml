@@ -1,0 +1,153 @@
+# The digest below is the contract with the image factory. CI rewrites it from
+# manifests/rundeck.json after every green image build. It is never a tag.
+image:
+  repository: ghcr.io/quenchworks/images/rundeck
+  digest: "sha256:aca0f7b56d941edd47291449442896f026c4f8f3c7d6260f060ccb9e39b1d94b"
+  pullPolicy: IfNotPresent
+
+nameOverride: ""
+
+# One server on one volume. Clustering is a feature of the commercial edition.
+replicaCount: 1
+updateStrategy:
+  type: Recreate
+
+# The address people open, without a trailing slash. Links in the web UI, the API
+# and notifications use it. Applied at every start.
+baseURL: http://localhost:4440
+
+# The login "admin". Used on the first start only, when the account is created;
+# after that change the password in server/config/realm.properties on the volume.
+admin:
+  # Empty -> a random password is generated into the Secret <fullname>.
+  password: ""
+  existingSecret: ""
+  existingSecretKey: admin-password
+
+# Opens /monitoring (metrics, Prometheus, thread dump). It asks for no login, so
+# leave it off unless the network in front of it is closed.
+monitoring:
+  enabled: false
+
+# The volume at /home/rundeck: configuration, encryption key of the stored
+# passwords, project files, execution logs and plugins. Losing it loses the key.
+persistence:
+  enabled: true
+  existingClaim: ""
+  accessModes: [ReadWriteOnce]
+  size: 10Gi
+  storageClass: ""
+  annotations: {}
+
+# Helper image that waits for the database. Pinned by digest.
+busybox:
+  repository: ghcr.io/quenchworks/images/busybox
+  digest: "sha256:2353d488624b6ffd6d1e9730a3b0ce23cd1bc61d5e8a07e7fa26c41badd4c004"
+  pullPolicy: IfNotPresent
+
+# --- Database ---------------------------------------------------------------
+# Projects, jobs, executions and the encrypted keys. Two modes:
+#
+#  1. Bundled PostgreSQL (default). The password below is SHARED with the
+#     subchart: set a strong one for production.
+#  2. External PostgreSQL: postgresql.enabled=false and externalDatabase.*.
+externalDatabase:
+  host: ""
+  port: 5432
+  user: rundeck
+  password: ""
+  database: rundeck
+  sslmode: require
+  # Optional: an existing Secret that holds the password.
+  existingSecret: ""
+  existingSecretKey: password
+
+postgresql:
+  enabled: true
+  auth:
+    # The bundled image only creates the extra database when its name differs
+    # from the user.
+    username: postgres
+    password: "rundeck"
+    database: rundeck
+  primary:
+    persistence:
+      enabled: true
+      size: 8Gi
+
+# Java takes 75% of the memory limit. Rundeck needs about 1 GiB when idle.
+resources:
+  requests: { cpu: 200m, memory: 1Gi }
+  limits: { cpu: "2", memory: 2Gi }
+
+service:
+  type: ClusterIP
+  port: 80
+
+# --- Common production knobs, wired through quench-common (all optional) ---
+podLabels: {}
+podAnnotations: {}
+nodeSelector: {}
+affinity: {}
+tolerations: []
+topologySpreadConstraints: []
+priorityClassName: ""
+schedulerName: ""
+# Time for running jobs to be recorded before a stop.
+terminationGracePeriodSeconds: 60
+extraEnvVars: []
+extraEnvVarsCM: ""
+extraEnvVarsSecret: ""
+extraVolumes: []
+extraVolumeMounts: []
+# Run after the chart's own wait for the database.
+initContainers: []
+sidecars: []
+lifecycleHooks: {}
+command: []
+args: []
+# Security contexts merge over the hardened quench-common defaults (your keys win).
+podSecurityContext: {}
+containerSecurityContext: {}
+# Probe timing overrides ({enabled, initialDelaySeconds, periodSeconds, ...}); a
+# customLivenessProbe/customReadinessProbe/customStartupProbe replaces the block.
+livenessProbe: {}
+readinessProbe: {}
+customLivenessProbe: {}
+customReadinessProbe: {}
+customStartupProbe: {}
+
+serviceAccount:
+  create: true
+  name: ""
+  annotations: {}
+
+rbac:
+  create: false
+
+networkPolicy:
+  enabled: true
+  # Rundeck is typically reached from outside the cluster (browser). Set true to
+  # allow ingress from any source; default restricts client traffic to the namespace.
+  allowExternal: false
+
+# With one replica a budget only blocks node drains. Turn it on with two or more.
+podDisruptionBudget:
+  enabled: false
+  minAvailable: 1
+
+# Optional Ingress (HTTP only). Disabled by default, so enabling it is an explicit
+# operator decision and this chart's behaviour is unchanged until then.
+ingress:
+  enabled: false
+  # IngressClass to claim this Ingress. Empty -> the cluster default applies.
+  className: ""
+  annotations: {}
+  # Service port to route to. Unset -> resolved from service.port, then
+  # service.ports.http / .https.
+  servicePort: null
+  # e.g. [{host: app.example.com, paths: [{path: /, pathType: Prefix}]}]
+  # `paths` may be omitted for the common "/" Prefix case.
+  hosts: []
+  # Standard Ingress TLS list, e.g. [{hosts: [app.example.com], secretName: app-tls}]
+  tls: []

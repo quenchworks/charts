@@ -1,0 +1,32 @@
+Quenchworks rundeck is installed as {{ include "quench-common.fullname" . }}. The first start takes about a minute.
+
+Links point at {{ .Values.baseURL }} (value baseURL).
+{{- if hasPrefix "http://localhost:" .Values.baseURL }}
+To open it from your laptop:
+
+  kubectl port-forward -n {{ .Release.Namespace }} svc/{{ include "quench-common.fullname" . }} {{ trimPrefix "http://localhost:" .Values.baseURL }}:{{ .Values.service.port }}
+{{- end }}
+
+Sign in as admin. The password:
+
+  kubectl get secret -n {{ .Release.Namespace }} {{ .Values.admin.existingSecret | default (include "quench-common.fullname" .) }} -o jsonpath='{.data.{{ ternary .Values.admin.existingSecretKey "admin-password" (ne .Values.admin.existingSecret "") }}}' | base64 -d ; echo
+
+BACK UP THE VOLUME AND THE DATABASE TOGETHER: stored keys are in the database,
+and the key that decrypts them is on the volume.
+{{- if .Values.postgresql.enabled }}
+{{- if eq .Values.postgresql.auth.password "rundeck" }}
+
+WARNING: the bundled PostgreSQL uses the default password. Set
+postgresql.auth.password before you put this in front of anyone.
+{{- end }}
+{{- end }}
+{{- if .Values.monitoring.enabled }}
+
+WARNING: /monitoring is open and asks for no login, a thread dump included.
+{{- end }}
+
+The image is pinned by digest and signed. Verify it:
+
+  cosign verify {{ .Values.image.repository }} \
+    --certificate-identity-regexp 'https://github.com/quenchworks/.+' \
+    --certificate-oidc-issuer https://token.actions.githubusercontent.com
