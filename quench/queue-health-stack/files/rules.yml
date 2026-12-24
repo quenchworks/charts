@@ -1,0 +1,84 @@
+groups:
+  - name: queue-health-stack-names
+    rules:
+      # one name for the same thing in Kafka, RabbitMQ and NATS
+      - record: queue:waiting
+        expr: |
+          sum by (server, type, vhost, queue) (
+            label_join(clamp_min(kafka_consumergroup_lag_sum, 0), "queue", "/", "topic", "consumergroup")
+            or label_join(jetstream_consumer_num_pending{is_consumer_leader="true"}, "queue", "/", "stream_name", "consumer_name")
+            or rabbitmq_detailed_queue_messages_ready
+          )
+      # goes up with every message that a reader has finished
+      - record: queue:finished
+        expr: |
+          sum by (server, type, vhost, queue) (
+            label_join(kafka_consumergroup_current_offset_sum, "queue", "/", "topic", "consumergroup")
+            or label_join(jetstream_consumer_ack_floor_stream_seq{is_consumer_leader="true"}, "queue", "/", "stream_name", "consumer_name")
+          )
+      - record: queue:readers
+        expr: sum by (server, type, vhost, queue) (rabbitmq_detailed_queue_consumers)
+      # Listed by you, and proven to answer. The NATS exporter repeats old numbers for a server that is gone, and the
+      # Kafka one stops, hangs or counts no brokers: only this list shows all of that.
+      - record: server:answers
+        expr: |
+          max by (server, type) (
+            kafka_brokers > bool 0
+            or gnatsd_healthz_status_value{value="ok"}
+            or up{job=~"rabbitmq-.*"}
+            or 0 * server:max_waiting
+          )
+  - name: queue-health-stack
+    rules:
+      - alert: QueueServerDown
+        expr: server:answers == 0
+        for: __DOWN__m
+        labels: { severity: critical }
+        annotations:
+          summary: "Queue server {{ $labels.server }} does not answer"
+          description: "It is down or unreachable, or refuses the login. For Kafka and NATS: kubectl logs deploy/queue-{{ $labels.server }}"
+      - alert: NobodyReads
+        expr: |
+          (
+            queue:waiting{queue!~"__IGNORE__"} > 0
+            and (delta(queue:finished[5m]) == 0 or queue:readers == 0)
+          ) and on (server) server:answers == 1
+        for: __READ__m
+        labels: { severity: critical }
+        annotations:
+          summary: "{{ $value }} messages wait in {{ $labels.queue }} on {{ $labels.server }}, and nobody reads them"
+          description: "The reader is gone, hangs, or fails on the first message again and again. Look at the app that reads this queue."
+      - alert: TooManyWaiting
+        expr: |
+          queue:waiting{queue!~"__IGNORE__"} > on (server) group_left () server:max_waiting
+          and on (server) server:answers == 1
+        for: 10m
+        labels: { severity: warning }
+        annotations:
+          summary: "{{ $value }} messages wait in {{ $labels.queue }} on {{ $labels.server }}"
+          description: "More arrive than the readers can finish. Add readers, or raise maxWaiting if this is normal here."
+      # RabbitMQ then stops every connection that publishes, without an error for the app
+      - alert: PublishersBlocked
+        expr: |
+          max by (server, type) (rabbitmq_alarms_free_disk_space_watermark or rabbitmq_alarms_memory_used_watermark) == 1
+        labels: { severity: critical }
+        annotations:
+          summary: "{{ $labels.server }} accepts no new messages"
+          description: "RabbitMQ is almost out of disk or memory and blocks every publisher. Read the waiting messages, or give it more."
+      - alert: ReplicasMissing
+        expr: |
+          sum by (server, type) (kafka_topic_partition_under_replicated_partition) > 0
+          and on (server) server:answers == 1
+        for: 10m
+        labels: { severity: warning }
+        annotations:
+          summary: "{{ $value }} partitions on {{ $labels.server }} miss a copy"
+          description: "A broker is gone or too slow. When one more is lost, messages can be lost or refused."
+      - alert: StorageAlmostFull
+        expr: |
+          100 * max by (server, type) (gnatsd_varz_jetstream_stats_storage / (gnatsd_varz_jetstream_config_max_storage > 0)) >= __STORAGE__
+        for: 5m
+        labels: { severity: warning }
+        annotations:
+          summary: "The JetStream storage of {{ $labels.server }} is almost full"
+          description: "{{ $value | printf \"%.0f\" }}% is used. At 100% every publish fails. Limit the streams with max_age or max_bytes, or give it more."

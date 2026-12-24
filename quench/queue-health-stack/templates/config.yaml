@@ -1,0 +1,71 @@
+{{- $labels := include "quench-common.labels" . -}}
+{{- $a := .Values.alerts -}}
+{{- $rules := .Files.Get "files/rules.yml"
+      | replace "__DOWN__" (toString (int $a.downAfterMinutes))
+      | replace "__READ__" (toString (int $a.notReadMinutes))
+      | replace "__STORAGE__" (toString (int $a.storagePercent))
+      | replace "\"__IGNORE__\"" (toJson $a.ignoreQueues) -}}
+{{- $jobs := list -}}
+{{- $limits := list -}}
+{{- $seen := dict -}}
+{{- range $s := .Values.servers }}
+{{- if hasKey $seen $s.name }}{{ fail (printf "servers: two entries are named %s" $s.name) }}{{ end }}
+{{- $_ := set $seen $s.name true }}
+{{- $l := dict "server" $s.name "type" $s.type }}
+{{- $limits = append $limits (dict "record" "server:max_waiting" "labels" $l "expr" (printf "vector(%d)" (int (default $a.maxWaiting $s.maxWaiting)))) }}
+{{- if eq $s.type "rabbitmq" }}
+{{- $host := splitList ":" $s.address }}
+{{- /* every node lists only the queues that it leads, so ask each Pod behind the headless Service */}}
+{{- $sd := list (dict "names" (list (first $host)) "type" "A" "port" (int (default "15692" (index (append $host "") 1)))) }}
+{{- $rl := list (dict "target_label" "server" "replacement" $s.name) (dict "target_label" "type" "replacement" $s.type) }}
+{{- $jobs = append $jobs (dict "job_name" (printf "rabbitmq-%s" $s.name) "dns_sd_configs" $sd "relabel_configs" $rl) }}
+{{- $jobs = append $jobs (dict "job_name" (printf "queues-%s" $s.name) "metrics_path" "/metrics/detailed" "params" (dict "family" (list "queue_coarse_metrics" "queue_consumer_count")) "dns_sd_configs" $sd "relabel_configs" $rl) }}
+{{- else }}
+{{- $jobs = append $jobs (dict "job_name" (printf "%s-%s" $s.type $s.name) "static_configs" (list (dict "targets" (list (printf "queue-%s:%d" $s.name (ternary 9308 7777 (eq $s.type "kafka")))) "labels" $l))) }}
+{{- end }}
+{{- end }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: queue-health-stack-rules
+  labels:
+    {{- $labels | nindent 4 }}
+data:
+  scrape.yaml: |
+    {{- toYaml (dict "scrape_configs" $jobs) | nindent 4 }}
+  servers.yml: |
+    {{- toYaml (dict "groups" (list (dict "name" "queue-health-stack-servers" "rules" $limits))) | nindent 4 }}
+  queues.yml: |
+    {{- $rules | nindent 4 }}
+  {{- with .Values.ruleGroups }}
+  yours.yml: |
+    groups:
+      {{- toYaml . | nindent 6 }}
+  {{- end }}
+{{- if .Values.grafana.enabled }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: queue-health-stack-grafana
+  labels:
+    {{- $labels | nindent 4 }}
+data:
+  datasource.yaml: |
+    apiVersion: 1
+    datasources:
+      - name: Prometheus
+        type: prometheus
+        uid: prometheus
+        access: proxy
+        url: http://{{ .Release.Name }}-prometheus:{{ .Values.prometheus.service.port }}
+        isDefault: true
+  provider.yaml: |
+    apiVersion: 1
+    providers:
+      - name: queues
+        type: file
+        options: { path: /var/lib/grafana/dashboards }
+  queues.json: |
+    {{- .Files.Get "files/queues.json" | nindent 4 }}
+{{- end }}

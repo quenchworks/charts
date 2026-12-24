@@ -1,0 +1,89 @@
+# queue-health-stack: alerts and a dashboard for your Kafka, RabbitMQ and NATS JetStream servers. Every value of the
+# component charts works under its name.
+
+# The servers to watch. The README says what each type needs. Example:
+#   - name: events                     # short name, used in alerts
+#     type: kafka                      # kafka, rabbitmq or nats
+#     address: events-kafka:9092       # kafka: the brokers. rabbitmq: the headless Service, port 15692. nats: port 8222
+#     maxWaiting: 50000                # instead of alerts.maxWaiting, for this server
+#     username: monitor                # kafka with a login only
+#     existingSecret: events-monitor   # a Secret in the namespace of this stack
+#     passwordKey: password            # its key (default password)
+#     saslMechanism: plain             # plain, scram-sha256 or scram-sha512 (default plain)
+#     extraArgs: []                    # more flags for the exporter of a kafka or nats server
+servers: []
+
+alerts:
+  # QueueServerDown: no answer for this many minutes
+  downAfterMinutes: 3
+  # NobodyReads: messages wait and none is finished for this many minutes
+  notReadMinutes: 15
+  # TooManyWaiting: more messages than this wait in one queue for 10 minutes
+  maxWaiting: 10000
+  # StorageAlmostFull: this share of the JetStream storage is in use
+  storagePercent: 85
+  # queues that are never read on purpose, such as dead-letter queues: a regular expression for the whole name
+  ignoreQueues: ""
+
+# more rules for Prometheus, as in the "groups" list of a rule file
+ruleGroups: []
+
+# one exporter Pod for each kafka and nats server. RabbitMQ answers Prometheus itself.
+exporters:
+  images:
+    kafka: "ghcr.io/quenchworks/images/kafka-exporter@sha256:71c92028f35bdd1b0199fd3c09ce09894da3370e91c7d5d7ad1db0ba17a135cb"
+    nats: "ghcr.io/quenchworks/images/prometheus-nats-exporter@sha256:1feb8e2e7c0c6d17e1630c09c584f8ca700fd6e8568fd6f01ca8a97408e01ea2"
+  resources:
+    requests: { cpu: 10m, memory: 32Mi }
+    limits: { memory: 128Mi }
+
+prometheus:
+  config:
+    prometheusYaml: |
+      global:
+        scrape_interval: 30s
+        evaluation_interval: 30s
+      rule_files: [/etc/prometheus-rules/*.yml]
+      alerting:
+        alertmanagers:
+          - static_configs: [{ targets: ["queue-alertmanager:9093"] }]
+      # this chart writes one job for each server
+      scrape_config_files: [/etc/prometheus-rules/scrape.yaml]
+      scrape_configs:
+        - job_name: alertmanager
+          static_configs: [{ targets: ["queue-alertmanager:9093"] }]
+    # a changed limit takes effect without a restart
+    extraArgs: ["--enable-feature=auto-reload-config"]
+  extraVolumes:
+    - { name: rules, configMap: { name: queue-health-stack-rules } }
+  extraVolumeMounts:
+    - { name: rules, mountPath: /etc/prometheus-rules, readOnly: true }
+  persistence:
+    size: 4Gi
+
+alertmanager:
+  # prometheusYaml above names it
+  fullnameOverride: queue-alertmanager
+  # NOBODY IS TOLD until you add a receiver here: https://prometheus.io/docs/alerting/latest/configuration/#receiver
+  alertmanagerConfig: |
+    route:
+      receiver: nobody
+      group_by: [server]
+      group_wait: 30s
+      group_interval: 5m
+      repeat_interval: 24h
+    receivers:
+      - name: nobody
+
+grafana:
+  enabled: true
+  datasources: []
+  # the data source and the dashboard come from this chart on every start
+  persistence:
+    enabled: false
+  extraVolumes:
+    - { name: queues, configMap: { name: queue-health-stack-grafana } }
+  extraVolumeMounts:
+    - { name: queues, mountPath: /etc/grafana/provisioning/datasources/queues.yaml, subPath: datasource.yaml, readOnly: true }
+    - { name: queues, mountPath: /etc/grafana/provisioning/dashboards/queues.yaml, subPath: provider.yaml, readOnly: true }
+    - { name: queues, mountPath: /var/lib/grafana/dashboards/queues.json, subPath: queues.json, readOnly: true }

@@ -1,0 +1,107 @@
+{{- $exported := false -}}
+{{- range $s := .Values.servers }}
+{{- if ne $s.type "rabbitmq" }}
+{{- $exported = true }}
+{{- $kafka := eq $s.type "kafka" }}
+{{- if and $s.username (not $s.existingSecret) }}{{ fail (printf "servers: %s has a username but no existingSecret" $s.name) }}{{ end }}
+{{- $id := dict "app.kubernetes.io/component" "exporter" "quench-works.com/queue-server" $s.name }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: queue-{{ $s.name }}
+  labels:
+    {{- include "quench-common.labels" $ | nindent 4 }}
+    {{- toYaml $id | nindent 4 }}
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      {{- include "quench-common.selectorLabels" $ | nindent 6 }}
+      {{- toYaml $id | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "quench-common.selectorLabels" $ | nindent 8 }}
+        {{- toYaml $id | nindent 8 }}
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        {{- include "quench-common.podSecurityContext" $ | nindent 8 }}
+      containers:
+        - name: exporter
+          image: {{ index $.Values.exporters.images $s.type | quote }}
+          securityContext:
+            {{- include "quench-common.containerSecurityContext" $ | nindent 12 }}
+          args:
+            {{- if $kafka }}
+            {{- range splitList "," $s.address }}
+            - --kafka.server={{ trim . }}
+            {{- end }}
+            {{- if $s.username }}
+            - --sasl.enabled
+            - --sasl.mechanism={{ default "plain" $s.saslMechanism }}
+            - --sasl.username={{ $s.username }}
+            # the exporter takes the password only as a flag; the kubelet fills it in from the Secret
+            - --sasl.password=$(SASL_PASSWORD)
+            {{- end }}
+            {{- else }}
+            - -port=7777
+            - -varz
+            - -healthz
+            - -jsz=all
+            {{- end }}
+            {{- range $s.extraArgs }}
+            - {{ . | quote }}
+            {{- end }}
+            {{- if not $kafka }}
+            - {{ ternary $s.address (printf "http://%s" $s.address) (contains "://" $s.address) | quote }}
+            {{- end }}
+          {{- if and $kafka $s.username }}
+          env:
+            - name: SASL_PASSWORD
+              valueFrom:
+                secretKeyRef: { name: {{ $s.existingSecret | quote }}, key: {{ default "password" $s.passwordKey | quote }} }
+          {{- end }}
+          ports:
+            - { name: metrics, containerPort: {{ ternary 9308 7777 $kafka }}, protocol: TCP }
+          # Not /metrics: that asks the server, and a restart of the exporter does not repair a server.
+          readinessProbe:
+            tcpSocket: { port: metrics }
+          resources:
+            {{- toYaml $.Values.exporters.resources | nindent 12 }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: queue-{{ $s.name }}
+  labels:
+    {{- include "quench-common.labels" $ | nindent 4 }}
+    {{- toYaml $id | nindent 4 }}
+spec:
+  selector:
+    {{- include "quench-common.selectorLabels" $ | nindent 4 }}
+    {{- toYaml $id | nindent 4 }}
+  ports:
+    - { name: metrics, port: {{ ternary 9308 7777 $kafka }}, targetPort: metrics, protocol: TCP }
+{{- end }}
+{{- end }}
+{{- if $exported }}
+---
+# only Pods of this namespace may read the metrics
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: queue-exporters
+  labels:
+    {{- include "quench-common.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "quench-common.selectorLabels" . | nindent 6 }}
+      app.kubernetes.io/component: exporter
+  policyTypes: [Ingress]
+  ingress:
+    - from: [{ podSelector: {} }]
+      ports: [{ port: metrics, protocol: TCP }]
+{{- end }}
