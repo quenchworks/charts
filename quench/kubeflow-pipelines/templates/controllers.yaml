@@ -25,17 +25,20 @@ spec:
       containers:
         - name: {{ $c.name }}
           {{- include "kfp.container" $c | nindent 10 }}
+          # Without --namespace they watch the whole cluster, which their Roles do not allow.
+          args:
+            - --logtostderr=true
+            - --logLevel=info
+            - --namespace=$(POD_NAMESPACE)
+            {{- if eq $c.component "persistence-agent" }}
+            - --ttlSecondsAfterWorkflowFinish={{ int64 $.Values.workflowTTLSeconds }}
+            {{- end }}
           env:
-            - name: NAMESPACE
-              valueFrom: { fieldRef: { fieldPath: metadata.namespace } }
             - name: POD_NAMESPACE
               valueFrom: { fieldRef: { fieldPath: metadata.namespace } }
             - name: POD_NAME
               valueFrom: { fieldRef: { fieldPath: metadata.name } }
-            {{- if eq $c.component "persistence-agent" }}
-            - name: TTL_SECONDS_AFTER_WORKFLOW_FINISH
-              value: {{ $.Values.workflowTTLSeconds | quote }}
-            {{- else }}
+            {{- if eq $c.component "scheduled-workflow" }}
             - name: LEADER_ELECT
               value: "true"
             - name: CRON_SCHEDULE_TIMEZONE
