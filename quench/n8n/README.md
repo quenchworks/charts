@@ -190,7 +190,7 @@ n8n:
 | `networkPolicy.enabled`                         | `true`                                   | Create a NetworkPolicy.                                                                   |
 | `networkPolicy.allowExternal`                   | `true`                                   | Allow HTTP ingress from outside the namespace.                                            |
 | `podDisruptionBudget.enabled`                   | `true`                                   | Create a PodDisruptionBudget.                                                             |
-| `podDisruptionBudget.minAvailable`              | `1`                                      | PDB minimum available.                                                                    |
+| `podDisruptionBudget.minAvailable` | unset | Pods that must stay up. Unset, one Pod may leave at a time. |
 | `ingress.enabled`                               | `false`                                  | Create an Ingress. With `tls.enabled` it routes to 443: set the controller's backend protocol to HTTPS. |
 | `ingress.className`                             | `""`                                     | IngressClass to claim it. Empty leaves it unset, so the cluster default applies.          |
 | `ingress.annotations`                           | `{}`                                     | Controller annotations (rewrite targets, body size, cert-manager issuer, ...).            |

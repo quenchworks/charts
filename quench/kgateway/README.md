@@ -109,7 +109,7 @@ Each build also ships an SPDX SBOM and SLSA provenance attestation. Verify them 
 | `serviceAccount.create` | `true` | |
 | `rbac.create` | `true` | Cluster-scoped by necessity, see [RBAC](#rbac). |
 | `networkPolicy.enabled` | `true` | Ingress to xDS/metrics/health allowed cluster-wide by default: the fleet dials from any namespace. |
-| `podDisruptionBudget.enabled` | `true` | `minAvailable: 1`. |
+| `podDisruptionBudget.enabled` | `true` | `maxUnavailable: 1`. |
 
 Plus the usual quench-common knobs: `podLabels`, `podAnnotations`, `nodeSelector`,
 `affinity`, `tolerations`, `topologySpreadConstraints`, `priorityClassName`,

@@ -85,7 +85,7 @@ gh attestation verify oci://ghcr.io/quenchworks/images/nginx-gateway-fabric-ngin
 | `service.type` / `.port` | `ClusterIP` / `443` | the agent gRPC endpoint; the port is effectively fixed |
 | `rbac.create` | `true` | one ClusterRole, plus a Role for leader election |
 | `networkPolicy.enabled` | `true` | allows `agent-grpc` from anywhere by default |
-| `podDisruptionBudget.enabled` | `true` | `minAvailable: 1` |
+| `podDisruptionBudget.enabled` | `true` | `maxUnavailable: 1` |
 
 Plus the usual quench-common knobs: `podLabels`, `podAnnotations`, `nodeSelector`,
 `affinity`, `tolerations`, `topologySpreadConstraints`, `priorityClassName`,

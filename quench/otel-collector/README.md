@@ -112,7 +112,7 @@ with `gh attestation verify oci://ghcr.io/quenchworks/images/otel-collector --ow
 | `service.exposeMetrics` | `true` | Publish `:8888` on the Service for scraping. |
 | `service.exposeHealth` | `false` | Publish `:13133` on the Service. |
 | `networkPolicy.enabled` | `true` | Restricts ingress to the release namespace. |
-| `podDisruptionBudget.enabled` | `true` | `minAvailable: 1`. |
+| `podDisruptionBudget.enabled` | `true` | `maxUnavailable: 1`. |
 | `tls.enabled` | `false` | OTLP gRPC and HTTP receivers serve TLS (cert at `/tls`); health and metrics stay plain |
 | `tls.existingSecret` | `""` | a `kubernetes.io/tls` Secret to use (1st choice) |
 | `tls.certManager.enabled` | `false` | request a cert-manager `Certificate` from `tls.certManager.issuerRef` (2nd choice) |

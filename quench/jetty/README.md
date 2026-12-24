@@ -59,7 +59,7 @@ and an unknown context to return 404.
 | `autoscaling.enabled`         | `false`                             | Optional CPU HPA (`minReplicas`/`maxReplicas`).                                           |
 | `networkPolicy.enabled`       | `true`                              | Ingress to port 8080.                                                                     |
 | `networkPolicy.allowExternal` | `true`                              | A web server usually wants external ingress; set `false` to restrict to the namespace.    |
-| `podDisruptionBudget.enabled` | `true`                              | `minAvailable: 1`.                                                                        |
+| `podDisruptionBudget.enabled` | `true`                              | `maxUnavailable: 1`.                                                                        |
 | `ingress.enabled`             | `false`                             | Create an Ingress for this chart. HTTP only.                                              |
 | `ingress.className`           | `""`                                | IngressClass to claim it. Empty leaves it unset, so the cluster default applies.          |
 | `ingress.annotations`         | `{}`                                | Controller annotations (rewrite targets, body size, cert-manager issuer, ...).            |

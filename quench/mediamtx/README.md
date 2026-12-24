@@ -62,7 +62,7 @@ with `gh attestation verify oci://ghcr.io/quenchworks/images/mediamtx --owner qu
 | `rbac.create` | `false` | Minimal Role/RoleBinding. |
 | `networkPolicy.enabled` | `true` | Restricts ingress. |
 | `networkPolicy.allowExternal` | `true` | Streaming ports are usually reached across the cluster; set `false` to restrict to the release namespace. |
-| `podDisruptionBudget.enabled` | `true` | `minAvailable: 1`. |
+| `podDisruptionBudget.enabled` | `true` | `maxUnavailable: 1`. |
 
 Plus the shared `quench-common` knobs (scheduling, probes, sidecars, init
 containers, extra env/volumes, security contexts, update strategy).

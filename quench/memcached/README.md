@@ -66,7 +66,7 @@ gh attestation verify oci://ghcr.io/quenchworks/images/memcached \
 | `tls.selfSigned.validityDays` | `365` | Otherwise Helm generates a CA + certificate, kept across upgrades. |
 | `autoscaling.enabled` | `false` | HPA on CPU when true. |
 | `networkPolicy.enabled` | `true` | Restricts ingress to the release namespace. |
-| `podDisruptionBudget.enabled` | `true` | `minAvailable: 1`. |
+| `podDisruptionBudget.enabled` | `true` | `maxUnavailable: 1`. |
 
 Plus the shared `quench-common` knobs: `podLabels`, `podAnnotations`, scheduling
 (`affinity`/`nodeSelector`/`tolerations`/`topologySpreadConstraints`), `initContainers`,

@@ -85,7 +85,7 @@ gh attestation verify oci://ghcr.io/quenchworks/images/perses \
 | `networkPolicy.enabled`                      | `true`                              | Restricts ingress.                                                                        |
 | `networkPolicy.allowExternal`                | `true`                              | Set `false` to restrict ingress to the release namespace.                                 |
 | `podDisruptionBudget.enabled`                | `true`                              |                                                                                           |
-| `podDisruptionBudget.minAvailable`           | `1`                                 |                                                                                           |
+| `podDisruptionBudget.minAvailable` | unset | Pods that must stay up. Unset, one Pod may leave at a time. |
 | `ingress.enabled`                            | `false`                             | Create an Ingress. With `tls.enabled` it routes to 443: set the backend protocol to HTTPS. |
 | `ingress.className`                          | `""`                                | IngressClass to claim it. Empty leaves it unset, so the cluster default applies.          |
 | `ingress.annotations`                        | `{}`                                | Controller annotations (rewrite targets, body size, cert-manager issuer, ...).            |

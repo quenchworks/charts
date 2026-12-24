@@ -64,7 +64,7 @@ with `gh attestation verify oci://ghcr.io/quenchworks/images/mosquitto --owner q
 | `rbac.create` | `false` | Minimal Role/RoleBinding. |
 | `networkPolicy.enabled` | `true` | Restricts ingress. |
 | `networkPolicy.allowExternal` | `true` | MQTT clients usually connect across the cluster; set `false` to restrict to the release namespace. |
-| `podDisruptionBudget.enabled` | `true` | `minAvailable: 1`. |
+| `podDisruptionBudget.enabled` | `true` | `maxUnavailable: 1`. |
 
 Plus the shared `quench-common` knobs (scheduling, probes, sidecars, init
 containers, extra env/volumes, security contexts). The chart already wires a

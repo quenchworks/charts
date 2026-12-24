@@ -132,7 +132,7 @@ with `gh attestation verify oci://ghcr.io/quenchworks/images/mongodb --owner que
 | `metrics.extraArgs` | `[]` | Extra mongodb_exporter flags, e.g. `--collect-all`. |
 | `metrics.serviceMonitor.enabled` | `false` | Prometheus Operator ServiceMonitor. |
 | `metrics.prometheusRule.enabled` | `false` | Alerting rules (instance down). |
-| `podDisruptionBudget.enabled` | `true` | `minAvailable: 1`. |
+| `podDisruptionBudget.enabled` | `true` | `maxUnavailable: 1`. |
 
 Plus the shared `quench-common` knobs (scheduling, probes, sidecars, extra
 env/volumes, security contexts).

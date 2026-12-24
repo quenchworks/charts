@@ -59,7 +59,7 @@ gh attestation verify oci://ghcr.io/quenchworks/images/mariadb \
 | `metrics.prometheusRule.enabled` | `false` | Alerting rules (down, connection saturation). |
 | `rbac.create` | `false` | Minimal Role/RoleBinding. |
 | `networkPolicy.enabled` | `true` | Restricts ingress to the release namespace. |
-| `podDisruptionBudget.enabled` | `true` | `minAvailable: 1` standalone; quorum (2 of 3) in Galera mode. |
+| `podDisruptionBudget.enabled` | `true` | `maxUnavailable: 1` standalone; quorum (2 of 3) in Galera mode. |
 | `architecture` | `standalone` | Set to `galera` for the HA cluster. |
 | `galera.replicaCount` | `3` | Node count. Keep it odd (3, 5, ...). |
 | `galera.clusterName` | `quench-galera` | wsrep cluster name. |

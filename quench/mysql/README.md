@@ -59,7 +59,7 @@ gh attestation verify oci://ghcr.io/quenchworks/images/mysql \
 | `metrics.prometheusRule.enabled` | `false` | Alerting rules (down, connection saturation). |
 | `rbac.create` | `false` | Minimal Role/RoleBinding. |
 | `networkPolicy.enabled` | `true` | Restricts ingress to the release namespace. |
-| `podDisruptionBudget.enabled` | `true` | `minAvailable: 1` standalone; quorum (2 of 3) in HA mode. |
+| `podDisruptionBudget.enabled` | `true` | `maxUnavailable: 1` standalone; quorum (2 of 3) in HA mode. |
 | `architecture` | `standalone` | Set to `group-replication` for the HA cluster. |
 | `ha.replicaCount` | `3` | Group size. Keep it odd (3, 5, ...) for a clear majority. |
 | `ha.groupName` | (UUID) | Fixed `group_replication_group_name` shared by all members. |

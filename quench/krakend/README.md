@@ -128,7 +128,7 @@ Deployment yourself after editing the ConfigMap.
 | `autoscaling.enabled` | `false` | Optional CPU HPA (`minReplicas`/`maxReplicas`). |
 | `networkPolicy.enabled` | `true` | Ingress to the `http` port. |
 | `networkPolicy.allowExternal` | `false` | Set `true` when clients live outside the namespace. |
-| `podDisruptionBudget.enabled` | `true` | `minAvailable: 1`. |
+| `podDisruptionBudget.enabled` | `true` | `maxUnavailable: 1`. |
 | `ingress.enabled` | `false` | Create an Ingress for this chart. HTTP only. |
 | `ingress.className` | `""` | IngressClass to claim it. Empty leaves it unset, so the cluster default applies. |
 | `ingress.annotations` | `{}` | Controller annotations (rewrite targets, body size, cert-manager issuer, ...). |

@@ -94,7 +94,7 @@ gh attestation verify oci://ghcr.io/quenchworks/images/postgres-documentdb \
 | `networkPolicy.enabled` | `true` | Restricts ingress to the release namespace. |
 | `networkPolicy.allowExternal` | `false` | Set `true` to allow ingress from any source. |
 | `podDisruptionBudget.enabled` | `true` | |
-| `podDisruptionBudget.minAvailable` | `1` | |
+| `podDisruptionBudget.minAvailable` | unset | Pods that must stay up. Unset, one Pod may leave at a time. |
 
 Plus the shared `quench-common` knobs: `podLabels`, `podAnnotations`,
 `nodeSelector`, `affinity`, `tolerations`, `topologySpreadConstraints`,
