@@ -53,7 +53,7 @@ trap 'kill $pf1 $pf2 2>/dev/null || true' EXIT
 pw="$(kubectl get secret rtest-grafana -o jsonpath='{.data.admin-password}' | base64 -d)"
 gf() { curl -fsS --retry 10 --retry-all-errors --retry-delay 2 -u "admin:$pw" "$@"; }
 q() { gf -G --data-urlencode "query=$1" http://127.0.0.1:13000/api/datasources/proxy/uid/prometheus/api/v1/query; }
-alerts() { curl -fsS --retry 5 --retry-all-errors --retry-delay 2 'http://127.0.0.1:19093/api/v2/alerts?active=true' | jq -r '.[].labels|.alertname+"/"+(.workload//((.pod//"-")|split("-")[0]))' | LC_ALL=C sort -u; }
+alerts() { curl -fsS --retry 5 --retry-all-errors --retry-delay 2 'http://127.0.0.1:19093/api/v2/alerts?active=true' | jq -r '.[].labels|.alertname+"/"+(.workload//(if .pod then .pod|split("-")[0] else "-" end))' | LC_ALL=C sort -u; }
 # "crash" and "oom" are ready for a moment between two crashes: whether they also count as not ready, and "oom" also as
 # crashing, depends on that moment. Their own alert is what is tested.
 want() { # seconds, expected lines
