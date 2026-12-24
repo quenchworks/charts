@@ -46,7 +46,15 @@ app.kubernetes.io/component: {{ .component }}
 {{/* Everything of a pod template above its containers. */}}
 {{- define "kfp.podHead" -}}
 metadata:
+  {{- if .config }}
+  annotations:
+    checksum/config: {{ .config | sha256sum }}
+    {{- with .ctx.Values.podAnnotations }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+  {{- else }}
   {{- include "quench-common.podAnnotations" .ctx | nindent 2 }}
+  {{- end }}
   labels:
     {{- include "kfp.selectorLabels" . | nindent 4 }}
     {{- include "quench-common.podLabels" .ctx | nindent 4 }}
