@@ -13,9 +13,10 @@ BB=ghcr.io/quenchworks/images/busybox@sha256:5c357f5a8445ac363c19e994059a1bc2b5a
 fail() { echo "::error::$1"; exit 1; }
 
 echo "--- the backup tools"
-for c in "$chart" quench/{backup-stack,k8up,volsync,cloudnative-pg,longhorn}; do helm dependency build "$c" >/dev/null; done
+for c in "$chart" quench/{backup-stack,k8up,snapshot-controller,volsync,cloudnative-pg,longhorn}; do helm dependency build "$c" >/dev/null; done
 helm install backup quench/backup-stack --set seaweedfs.persistence.size=2Gi --wait --timeout 10m >/dev/null
 helm install k8up quench/k8up --wait --timeout 10m >/dev/null
+helm install snap quench/snapshot-controller -n kube-system --wait --timeout 5m >/dev/null   # VolSync exits without its CRDs
 helm install volsync quench/volsync --wait --timeout 10m >/dev/null
 kubectl annotate pvc --all k8up.io/backup=false >/dev/null   # not the backup store itself
 crds() { python3 -c '
