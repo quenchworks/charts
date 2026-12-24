@@ -1,0 +1,136 @@
+{{- $ports := dict "postgresql" 9187 "mysql" 9104 "redis" 9121 -}}
+{{- $seen := dict -}}
+{{- range $db := .Values.databases }}
+{{- if hasKey $seen $db.name }}{{ fail (printf "databases: two entries are named %s" $db.name) }}{{ end }}
+{{- $_ := set $seen $db.name true }}
+{{- if and (ne $db.type "redis") (not (and $db.username $db.existingSecret)) }}{{ fail (printf "databases: %s needs username and existingSecret" $db.name) }}{{ end }}
+{{- $port := index $ports $db.type }}
+{{- $id := dict "app.kubernetes.io/component" "exporter" "quench-works.com/database" $db.name }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: database-{{ $db.name }}
+  labels:
+    {{- include "quench-common.labels" $ | nindent 4 }}
+    {{- toYaml $id | nindent 4 }}
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      {{- include "quench-common.selectorLabels" $ | nindent 6 }}
+      {{- toYaml $id | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "quench-common.selectorLabels" $ | nindent 8 }}
+        {{- toYaml $id | nindent 8 }}
+      {{- if eq $db.type "postgresql" }}
+      annotations:
+        checksum/queries: {{ $.Files.Get "files/postgres-queries.yml" | sha256sum }}
+      {{- end }}
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        {{- include "quench-common.podSecurityContext" $ | nindent 8 }}
+      containers:
+        - name: exporter
+          image: {{ index $.Values.exporters.images $db.type | quote }}
+          securityContext:
+            {{- include "quench-common.containerSecurityContext" $ | nindent 12 }}
+          args:
+            - --web.listen-address=:{{ $port }}
+            {{- if eq $db.type "postgresql" }}
+            - --collector.database_wraparound
+            - --collector.postmaster
+            # the exporter cannot tell that a replica lost its primary: its lag stays 0
+            - --extend.query-path=/queries/postgres-queries.yml
+            {{- else if eq $db.type "mysql" }}
+            - --mysqld.address={{ $db.address }}
+            - --mysqld.username={{ $db.username }}
+            {{- end }}
+            {{- range $db.extraArgs }}
+            - {{ . | quote }}
+            {{- end }}
+          env:
+            {{- $secret := dict "name" $db.existingSecret "key" (default "password" $db.passwordKey) }}
+            {{- if eq $db.type "postgresql" }}
+            - name: DATA_SOURCE_URI
+              value: {{ printf "%s/%s?sslmode=%s" $db.address (default "postgres" $db.database) (default "disable" $db.sslmode) | quote }}
+            - name: DATA_SOURCE_USER
+              value: {{ $db.username | quote }}
+            - name: DATA_SOURCE_PASS
+              valueFrom:
+                secretKeyRef: {{- toYaml $secret | nindent 18 }}
+            {{- else if eq $db.type "mysql" }}
+            - name: MYSQLD_EXPORTER_PASSWORD
+              valueFrom:
+                secretKeyRef: {{- toYaml $secret | nindent 18 }}
+            {{- else }}
+            - name: REDIS_ADDR
+              value: {{ ternary $db.address (printf "redis://%s" $db.address) (contains "://" $db.address) | quote }}
+            {{- with $db.username }}
+            - name: REDIS_USER
+              value: {{ . | quote }}
+            {{- end }}
+            {{- if $db.existingSecret }}
+            - name: REDIS_PASSWORD
+              valueFrom:
+                secretKeyRef: {{- toYaml $secret | nindent 18 }}
+            {{- end }}
+            {{- end }}
+          ports:
+            - { name: metrics, containerPort: {{ $port }}, protocol: TCP }
+          # the exporter answers here even when the database is down
+          readinessProbe:
+            httpGet: { path: /, port: metrics }
+          livenessProbe:
+            httpGet: { path: /, port: metrics }
+            periodSeconds: 30
+          resources:
+            {{- toYaml $.Values.exporters.resources | nindent 12 }}
+          {{- if eq $db.type "postgresql" }}
+          volumeMounts:
+            - { name: queries, mountPath: /queries, readOnly: true }
+          {{- end }}
+      {{- if eq $db.type "postgresql" }}
+      volumes:
+        - name: queries
+          configMap:
+            name: database-health-stack-rules
+            items: [{ key: postgres-queries, path: postgres-queries.yml }]
+      {{- end }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: database-{{ $db.name }}
+  labels:
+    {{- include "quench-common.labels" $ | nindent 4 }}
+    {{- toYaml $id | nindent 4 }}
+spec:
+  selector:
+    {{- include "quench-common.selectorLabels" $ | nindent 4 }}
+    {{- toYaml $id | nindent 4 }}
+  ports:
+    - { name: metrics, port: {{ $port }}, targetPort: metrics, protocol: TCP }
+{{- end }}
+{{- if .Values.databases }}
+---
+# only Pods of this namespace may read the metrics
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: database-exporters
+  labels:
+    {{- include "quench-common.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "quench-common.selectorLabels" . | nindent 6 }}
+      app.kubernetes.io/component: exporter
+  policyTypes: [Ingress]
+  ingress:
+    - from: [{ podSelector: {} }]
+      ports: [{ port: metrics, protocol: TCP }]
+{{- end }}

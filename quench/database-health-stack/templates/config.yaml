@@ -1,0 +1,57 @@
+{{- $labels := include "quench-common.labels" . -}}
+{{- $a := .Values.alerts -}}
+{{- $rules := .Files.Get "files/rules.yml"
+      | replace "__DOWN__" (toString (int $a.downAfterMinutes))
+      | replace "__CONNECTIONS__" (toString (int $a.connectionsPercent))
+      | replace "__LAG__" (toString (int $a.replicaLagSeconds))
+      | replace "__TRANSACTION__" (toString (int $a.transactionMinutes)) -}}
+{{- $ports := dict "postgresql" 9187 "mysql" 9104 "redis" 9121 -}}
+{{- $targets := list -}}
+{{- range .Values.databases }}
+{{- $targets = append $targets (dict "targets" (list (printf "database-%s:%d" .name (index $ports .type))) "labels" (dict "database" .name "type" .type)) }}
+{{- end }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: database-health-stack-rules
+  labels:
+    {{- $labels | nindent 4 }}
+data:
+  databases.json: |
+    {{- toJson $targets | nindent 4 }}
+  postgres-queries: |
+    {{- .Files.Get "files/postgres-queries.yml" | nindent 4 }}
+  databases.yml: |
+    {{- $rules | nindent 4 }}
+  {{- with .Values.ruleGroups }}
+  yours.yml: |
+    groups:
+      {{- toYaml . | nindent 6 }}
+  {{- end }}
+{{- if .Values.grafana.enabled }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: database-health-stack-grafana
+  labels:
+    {{- $labels | nindent 4 }}
+data:
+  datasource.yaml: |
+    apiVersion: 1
+    datasources:
+      - name: Prometheus
+        type: prometheus
+        uid: prometheus
+        access: proxy
+        url: http://{{ .Release.Name }}-prometheus:{{ .Values.prometheus.service.port }}
+        isDefault: true
+  provider.yaml: |
+    apiVersion: 1
+    providers:
+      - name: databases
+        type: file
+        options: { path: /var/lib/grafana/dashboards }
+  databases.json: |
+    {{- .Files.Get "files/databases.json" | nindent 4 }}
+{{- end }}

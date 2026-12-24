@@ -1,0 +1,99 @@
+groups:
+  - name: database-health-stack
+    rules:
+      - alert: DatabaseDown
+        expr: |
+          max by (database, type) (pg_up or mysql_up or redis_up) == 0
+        for: __DOWN__m
+        labels: { severity: critical }
+        annotations:
+          summary: "Database {{ $labels.database }} does not answer"
+          description: "It is down, unreachable, or refuses the login: kubectl logs deploy/database-{{ $labels.database }}"
+      - alert: ConnectionsAlmostFull
+        expr: |
+          100 * (
+            sum by (database, type) (pg_stat_activity_count{backend_type="client backend"})
+              / max by (database, type) (pg_settings_max_connections)
+            or max by (database, type) (mysql_global_status_threads_connected)
+              / max by (database, type) (mysql_global_variables_max_connections)
+            or max by (database, type) (redis_connected_clients)
+              / max by (database, type) (redis_config_maxclients)
+          ) >= __CONNECTIONS__
+        for: 5m
+        labels: { severity: warning }
+        annotations:
+          summary: "Database {{ $labels.database }} is running out of connections"
+          description: "{{ $value | printf \"%.0f\" }}% are in use. At 100% new clients are refused. Look for an app that does not close them, or add a pool."
+      # MySQL since 8.4 says source and replica, MariaDB and older MySQL say master and slave
+      - alert: ReplicaBehind
+        expr: |
+          (
+            max by (database, type) (pg_replication_lag_seconds and pg_replication_is_replica == 1)
+            or max by (database, type) ({__name__=~"mysql_slave_status_seconds_behind_(source|master)"})
+          ) > __LAG__
+        for: 5m
+        labels: { severity: warning }
+        annotations:
+          summary: "Replica {{ $labels.database }} is behind its primary"
+          description: "It shows data that is {{ $value | humanizeDuration }} old."
+      # a replica that lost its primary answers as before, and a PostgreSQL one still reports a lag of 0
+      - alert: ReplicationStopped
+        expr: |
+          (
+            min by (database, type) (pg_replica_streaming)
+            or min by (database, type) ({__name__=~"mysql_slave_status_(replica|slave)_(io|sql)_running"})
+            or min by (database, type) (redis_master_link_up)
+          ) == 0
+        for: 2m
+        labels: { severity: critical }
+        annotations:
+          summary: "Replica {{ $labels.database }} gets no changes any more"
+          description: "Its data is getting old, and it is no safe replacement for the primary. Look at the log of the replica."
+      - alert: LongTransaction
+        expr: |
+          max by (database, type) (pg_stat_activity_max_tx_duration{backend_type="client backend"}) > 60 * __TRANSACTION__
+        labels: { severity: warning }
+        annotations:
+          summary: "A transaction in {{ $labels.database }} is open for {{ $value | humanizeDuration }}"
+          description: "It can block others, and PostgreSQL cannot clean up old rows. Find it: SELECT pid, usename, xact_start, query FROM pg_stat_activity ORDER BY xact_start;"
+      - alert: Deadlocks
+        expr: |
+          sum by (database, type) (increase(pg_stat_database_deadlocks[15m])) > 0
+        labels: { severity: warning }
+        annotations:
+          summary: "Transactions in {{ $labels.database }} blocked each other"
+          description: "PostgreSQL ended one of them, so an app got an error. Both queries are in the log of the database."
+      # PostgreSQL refuses every write at about 2.1 billion; it cleans up by itself from 200 million on
+      - alert: TransactionIdsRunningOut
+        expr: |
+          max by (database, type) (pg_database_wraparound_age_datfrozenxid) > 1e9
+        labels: { severity: critical }
+        annotations:
+          summary: "{{ $labels.database }} will stop accepting writes"
+          description: "Autovacuum does not keep up, often because of a very old transaction, a replication slot that nobody reads, or a prepared transaction."
+      # with an eviction policy a full memory is normal
+      - alert: MemoryAlmostFull
+        expr: |
+          100 * max by (database, type) (redis_memory_used_bytes / (redis_memory_max_bytes > 0)) >= 90
+          and on (database) redis_instance_info{maxmemory_policy="noeviction"}
+        for: 5m
+        labels: { severity: warning }
+        annotations:
+          summary: "{{ $labels.database }} is almost out of memory"
+          description: "{{ $value | printf \"%.0f\" }}% of maxmemory is used. At 100% every write fails."
+      - alert: SaveFailed
+        expr: |
+          max by (database, type) (redis_rdb_last_bgsave_status) == 0
+        labels: { severity: critical }
+        annotations:
+          summary: "{{ $labels.database }} cannot save its data"
+          description: "The last snapshot failed, often because the disk is full. By default it refuses writes until a snapshot works."
+      # without these metrics every alert above is silent
+      - alert: DatabaseNotWatched
+        expr: |
+          max by (database, type) (up{job="databases"}) == 0
+        for: 5m
+        labels: { severity: critical }
+        annotations:
+          summary: "Database {{ $labels.database }} is not being watched"
+          description: "Its exporter does not answer: kubectl get pods -l quench-works.com/database={{ $labels.database }}"

@@ -1,0 +1,88 @@
+# database-health-stack: alerts and a dashboard for your PostgreSQL, MySQL, MariaDB, Redis and Valkey servers. Every value
+# of the component charts works under its name.
+
+# The databases to watch. The README has the read-only user that each type needs. Example:
+#   - name: shop                       # short name, used in alerts
+#     type: postgresql                 # postgresql, mysql (also MariaDB) or redis (also Valkey)
+#     address: shop-postgresql.shop:5432
+#     username: monitor
+#     existingSecret: shop-monitor     # a Secret in the namespace of this stack
+#     passwordKey: password            # its key (default password)
+#     sslmode: require                 # postgresql only (default disable)
+#     extraArgs: []                    # more flags for this database's exporter
+databases: []
+
+alerts:
+  # DatabaseDown: no answer, or the login fails, for this many minutes
+  downAfterMinutes: 2
+  # ConnectionsAlmostFull: this share of the allowed connections is in use
+  connectionsPercent: 85
+  # ReplicaBehind: a replica is this far behind its primary
+  replicaLagSeconds: 60
+  # LongTransaction: one PostgreSQL transaction is open for this long
+  transactionMinutes: 60
+
+# more rules for Prometheus, as in the "groups" list of a rule file
+ruleGroups: []
+
+# one exporter Pod for each database
+exporters:
+  images:
+    postgresql: "ghcr.io/quenchworks/images/postgres-exporter@sha256:0d6978014a6f62003364cf277cbe4eb3db395e32fa483b874919a0bbf669d84f"
+    mysql: "ghcr.io/quenchworks/images/mysqld-exporter@sha256:366ef1b69785ecbe9a6cd666ee3fb6fcd279846d67786f2433734baa534edb69"
+    redis: "ghcr.io/quenchworks/images/redis-exporter@sha256:3b17cfe39d6ba3db6b4af2babc8de1f9e7d9ace033e727d198a8f9a7f9896e94"
+  resources:
+    requests: { cpu: 10m, memory: 32Mi }
+    limits: { memory: 128Mi }
+
+prometheus:
+  config:
+    prometheusYaml: |
+      global:
+        scrape_interval: 30s
+        evaluation_interval: 30s
+      rule_files: [/etc/prometheus-rules/*.yml]
+      alerting:
+        alertmanagers:
+          - static_configs: [{ targets: ["database-alertmanager:9093"] }]
+      scrape_configs:
+        - job_name: databases
+          # this chart writes the file from the "databases" list
+          file_sd_configs: [{ files: [/etc/prometheus-rules/databases.json] }]
+        - job_name: alertmanager
+          static_configs: [{ targets: ["database-alertmanager:9093"] }]
+    # a changed limit takes effect without a restart
+    extraArgs: ["--enable-feature=auto-reload-config"]
+  extraVolumes:
+    - { name: rules, configMap: { name: database-health-stack-rules } }
+  extraVolumeMounts:
+    - { name: rules, mountPath: /etc/prometheus-rules, readOnly: true }
+  persistence:
+    size: 4Gi
+
+alertmanager:
+  # prometheusYaml above names it
+  fullnameOverride: database-alertmanager
+  # NOBODY IS TOLD until you add a receiver here: https://prometheus.io/docs/alerting/latest/configuration/#receiver
+  alertmanagerConfig: |
+    route:
+      receiver: nobody
+      group_by: [database]
+      group_wait: 30s
+      group_interval: 5m
+      repeat_interval: 24h
+    receivers:
+      - name: nobody
+
+grafana:
+  enabled: true
+  datasources: []
+  # the data source and the dashboard come from this chart on every start
+  persistence:
+    enabled: false
+  extraVolumes:
+    - { name: databases, configMap: { name: database-health-stack-grafana } }
+  extraVolumeMounts:
+    - { name: databases, mountPath: /etc/grafana/provisioning/datasources/databases.yaml, subPath: datasource.yaml, readOnly: true }
+    - { name: databases, mountPath: /etc/grafana/provisioning/dashboards/databases.yaml, subPath: provider.yaml, readOnly: true }
+    - { name: databases, mountPath: /var/lib/grafana/dashboards/databases.json, subPath: databases.json, readOnly: true }
