@@ -1,0 +1,59 @@
+{{- /* The two controllers: one copies run states into the database, one starts recurring runs. Both sign in to the API
+server with a short-lived token of their own. */}}
+{{- range $c := list
+  (dict "component" "persistence-agent" "image" "persistenceAgent" "name" "ml-pipeline-persistenceagent" "token" "persistenceagent-sa-token")
+  (dict "component" "scheduled-workflow" "image" "scheduledWorkflow" "name" "ml-pipeline-scheduledworkflow" "token" "scheduledworkflow-sa-token") }}
+{{- $_ := set $c "ctx" $ }}
+{{- $_ = set $c "serviceAccount" $c.name }}
+{{- $_ = set $c "waitFor" (list (dict "name" "api-server" "host" "ml-pipeline" "port" 8888)) }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $c.name }}
+  labels:
+    {{- include "kfp.labels" $c | nindent 4 }}
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      {{- include "kfp.selectorLabels" $c | nindent 6 }}
+  template:
+    {{- include "kfp.podHead" $c | nindent 4 }}
+      containers:
+        - name: {{ $c.name }}
+          {{- include "kfp.container" $c | nindent 10 }}
+          env:
+            - name: NAMESPACE
+              valueFrom: { fieldRef: { fieldPath: metadata.namespace } }
+            - name: POD_NAMESPACE
+              valueFrom: { fieldRef: { fieldPath: metadata.namespace } }
+            - name: POD_NAME
+              valueFrom: { fieldRef: { fieldPath: metadata.name } }
+            {{- if eq $c.component "persistence-agent" }}
+            - name: TTL_SECONDS_AFTER_WORKFLOW_FINISH
+              value: {{ $.Values.workflowTTLSeconds | quote }}
+            {{- else }}
+            - name: LEADER_ELECT
+              value: "true"
+            - name: CRON_SCHEDULE_TIMEZONE
+              value: {{ $.Values.timezone | quote }}
+            {{- end }}
+          resources:
+            {{- toYaml $.Values.controllers.resources | nindent 12 }}
+          volumeMounts:
+            - { name: token, mountPath: /var/run/secrets/kubeflow/tokens, readOnly: true }
+            - { name: tmp, mountPath: /tmp }
+      volumes:
+        - name: tmp
+          emptyDir: {}
+        - name: token
+          projected:
+            sources:
+              - serviceAccountToken:
+                  path: {{ $c.token }}
+                  expirationSeconds: 3600
+                  audience: pipelines.kubeflow.org
+{{- end }}

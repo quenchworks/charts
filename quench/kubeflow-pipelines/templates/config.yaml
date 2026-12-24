@@ -1,0 +1,76 @@
+{{- $s3 := include "kfp.store" . | fromJson }}
+{{- $labels := include "quench-common.labels" . }}
+{{- $o := .Values.objectStoreSecret }}
+# Read by every pipeline step: where artifacts go, and which Secret opens the store.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: kfp-launcher
+  labels:
+    {{- $labels | nindent 4 }}
+data:
+  defaultPipelineRoot: {{ printf "minio://%s/v2/artifacts" .Values.bucket | quote }}
+  providers: |
+    minio:
+      default:
+        endpoint: {{ include "kfp.endpoint" . | quote }}
+        region: {{ $s3.region | quote }}
+        disableSSL: {{ not $s3.secure }}
+        credentials:
+          fromEnv: false
+          secretRef:
+            secretName: {{ $o.name }}
+            accessKeyKey: {{ $o.accessKey }}
+            secretKeyKey: {{ $o.secretKey }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: workflow-controller-configmap
+  labels:
+    {{- $labels | nindent 4 }}
+data:
+  config: |
+    artifactRepository:
+      archiveLogs: true
+      s3:
+        endpoint: {{ include "kfp.endpoint" . | quote }}
+        region: {{ $s3.region | quote }}
+        bucket: {{ .Values.bucket | quote }}
+        insecure: {{ not $s3.secure }}
+        keyFormat: "artifacts/{{`{{workflow.name}}/{{workflow.creationTimestamp.Y}}/{{workflow.creationTimestamp.m}}/{{workflow.creationTimestamp.d}}/{{pod.name}}`}}"
+        accessKeySecret: { name: {{ $o.name }}, key: {{ $o.accessKey }} }
+        secretKeySecret: { name: {{ $o.name }}, key: {{ $o.secretKey }} }
+    executor:
+      resources:
+        requests: { cpu: 10m, memory: 32Mi }
+        limits: { cpu: 500m, memory: 256Mi }
+      securityContext:
+        runAsNonRoot: true
+        allowPrivilegeEscalation: false
+        capabilities: { drop: [ALL] }
+---
+{{- $ui := lookup "v1" "Secret" .Release.Namespace "ml-pipeline-ui" }}
+apiVersion: v1
+kind: Secret
+metadata:
+  name: ml-pipeline-ui
+  labels:
+    {{- $labels | nindent 4 }}
+type: Opaque
+data:
+  signing-secret: {{ if $ui }}{{ index $ui.data "signing-secret" }}{{ else }}{{ randAlphaNum 48 | b64enc }}{{ end }}
+{{- if .Values.seaweedfs.enabled }}
+{{- $s := lookup "v1" "Secret" .Release.Namespace $o.name }}
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: {{ $o.name }}
+  labels:
+    {{- $labels | nindent 4 }}
+type: Opaque
+data:
+  {{ $o.accessKey }}: {{ if $s }}{{ index $s.data $o.accessKey }}{{ else }}{{ randAlphaNum 20 | b64enc }}{{ end }}
+  {{ $o.secretKey }}: {{ if $s }}{{ index $s.data $o.secretKey }}{{ else }}{{ randAlphaNum 40 | b64enc }}{{ end }}
+{{- end }}

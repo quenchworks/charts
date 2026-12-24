@@ -1,0 +1,170 @@
+name: release-kubeflow-pipelines
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "quench/kubeflow-pipelines/**"
+      - ".github/workflows/release-kubeflow-pipelines.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write        # push the OCI chart to GHCR
+  id-token: write
+
+env:
+  CHART_DIR: quench/kubeflow-pipelines
+  OCI_REPO: oci://ghcr.io/quenchworks/charts
+
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: azure/setup-helm@9bc31f4ebc9c6b171d7bfbaa5d006ae7abdb4310 # v5.0.1
+      - uses: helm/kind-action@1544676c07bb3570fcb70166beaa07c4528fd4aa # v1.15.1
+        with:
+          ignore_failed_clean: true
+      - uses: sigstore/cosign-installer@7e8b541eb2e61bf99390e1afd4be13a184e9ebc5 # v3.10.1
+
+      - name: Log in to GHCR (for cosign)
+        uses: docker/login-action@81c6f93d4bc991e510b342a00b419b3bb4efc5c6 # v4.7.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Lint and template
+        run: |
+          helm dependency build "${CHART_DIR}"
+          helm lint "${CHART_DIR}" -f "${CHART_DIR}/ci/default-values.yaml"
+          helm template "${CHART_DIR}" -f "${CHART_DIR}/ci/default-values.yaml" >/dev/null
+
+      - name: Install gate (kind)
+        run: |
+          set -o pipefail
+          helm install rtest "${CHART_DIR}" -f "${CHART_DIR}/ci/default-values.yaml" --wait --timeout 12m
+          b=http://localhost:8080
+          forward() { kubectl port-forward svc/ml-pipeline-ui 8080:80 >/tmp/pf.log 2>&1 & pf=$!; sleep 5; }
+          trap 'kill $pf' EXIT
+          # through the web UI's own server, as a browser would
+          api() { local m=$1 p=$2; shift 2; curl -fsS -X "$m" -H 'Content-Type: application/json' "$@" "$b/pipeline/apis/v2beta1$p"; }
+          finish() { # <run id>: wait for it, print its steps
+            for _ in $(seq 1 90); do st=$(api GET "/runs/$1" | jq -r .state); case "$st" in SUCCEEDED|FAILED|CANCELED) break;; esac; sleep 4; done
+            api GET "/runs/$1" | jq -c '{state, error, steps: [.run_details.task_details[]? | {display_name, state}]}'
+            [ "$st" = SUCCEEDED ]
+          }
+          run() { # <name> <word>
+            api POST /runs -d "$(jq -n --arg n "$1" --arg w "$2" --arg p "$pid" --arg v "$vid" '{display_name:$n, pipeline_version_reference:{pipeline_id:$p, pipeline_version_id:$v}, runtime_config:{parameters:{word:$w}}}')" | jq -r .run_id
+          }
+          forward
+          curl -fsS "$b/" | >/dev/null grep -i '<title>'
+          pid=$(curl -fsS -F "uploadfile=@${CHART_DIR}/ci/pipeline.yaml" "$b/pipeline/apis/v2beta1/pipelines/upload?name=gate" | jq -r .pipeline_id)
+          vid=$(api GET "/pipelines/$pid/versions" | jq -r '.pipeline_versions[0].pipeline_version_id')
+          r1=$(run first one); finish "$r1"
+          pods() { kubectl get pods -l "pipeline/runid=$1" -o name | wc -l; }
+          echo "pods of the first run: $(pods "$r1")"
+          # the same step with the same input is not run again; another input is
+          r2=$(run cached one); finish "$r2"; echo "pods of the cached run: $(pods "$r2")"
+          kubectl get pods -l "pipeline/runid=$r2" -o name
+          [ "$(pods "$r2")" -lt "$(pods "$r1")" ]
+          r3=$(run other two); finish "$r3"; [ "$(pods "$r3")" = "$(pods "$r1")" ]
+          # the metadata of the runs, over gRPC-Web as the UI asks for it
+          printf '\0\0\0\0\0' | curl -fsS -X POST -H 'Content-Type: application/grpc-web+proto' -H 'X-Grpc-Web: 1' --data-binary @- "$b/ml_metadata.MetadataStoreService/GetExecutionTypes" | >/dev/null grep -a system.ContainerExecution
+          # a step may not read the database password, nor manage pods
+          can() { kubectl auth can-i "$@" --as=system:serviceaccount:default:pipeline-runner || true; }
+          [ "$(can get secret/rtest-mysql)" = no ]; [ "$(can create pods)" = no ]; [ "$(can get secret/mlpipeline-minio-artifact)" = yes ]
+          # a recurring run starts by itself
+          rr=$(api POST /recurringruns -d "$(jq -n --arg p "$pid" --arg v "$vid" '{display_name:"every-minute", mode:"ENABLE", max_concurrency:"1", trigger:{periodic_schedule:{interval_second:"60"}}, pipeline_version_reference:{pipeline_id:$p, pipeline_version_id:$v}, runtime_config:{parameters:{word:"three"}}}')" | jq -r .recurring_run_id)
+          rs=
+          for _ in $(seq 1 60); do rs=$(api GET '/runs?page_size=50' | jq -r --arg r "$rr" '[.runs[]?|select(.recurring_run_id==$r)][0].run_id // empty'); [ -n "$rs" ] && break; sleep 5; done
+          finish "$rs"; api POST "/recurringruns/$rr:disable" >/dev/null
+          # restarted database, store and servers, and an upgrade: runs, metadata and artifacts are still there
+          kill $pf; kubectl delete pod rtest-mysql-0 rtest-seaweedfs-0
+          helm upgrade rtest "${CHART_DIR}" -f "${CHART_DIR}/ci/default-values.yaml" --set runsRetention=720h --wait --timeout 12m
+          kubectl rollout status deploy/metadata-grpc --timeout=5m; forward
+          [ "$(api GET "/runs/$r1" | jq -r .state)" = SUCCEEDED ]
+          r4=$(run after-upgrade one); finish "$r4"; [ "$(pods "$r4")" -lt "$(pods "$r3")" ]
+          r5=$(run new-after-upgrade four); finish "$r5"
+          echo "kubeflow-pipelines: a file passed between steps, cache, schedule, metadata over gRPC-Web, all kept across a restart and an upgrade"
+
+      # A failed install gate otherwise reports only "Progress deadline exceeded",
+      # which says a pod never became ready and nothing about why: helm --wait
+      # aborts before the smoke checks, so no logs are kept. Per container, not
+      # --all-containers, because a chatty sidecar spends the whole tail; and a
+      # large tail, because a crash floods the log with every open request failing
+      # at once and buries the error that triggered it.
+      - name: Why the install gate failed
+        if: failure()
+        run: |
+          kubectl get pods -o wide || true
+          kubectl describe pods || true
+          kubectl get events --sort-by=.lastTimestamp | tail -40 || true
+          for p in $(kubectl get pods -o name); do
+            for c in $(kubectl get "$p" -o jsonpath='{.spec.initContainers[*].name} {.spec.containers[*].name}'); do
+              echo "=== $p [$c] current"
+              kubectl logs "$p" -c "$c" --tail=400 || true
+              echo "=== $p [$c] previous"
+              kubectl logs "$p" -c "$c" --previous --tail=400 || true
+            done
+          done
+
+      # A push that edits this workflow re-runs the whole release, including for a
+      # chart whose version is already published (one bulk edit once fired 161
+      # releases). The gate above still runs, which is what a workflow edit needs;
+      # an existing version is never re-pushed, re-signed or overwritten. Manual
+      # dispatch always publishes: that is an explicit operator decision.
+      - name: Skip a version that is already published
+        id: published
+        run: |
+          name="$(awk '/^name:/{print $2; exit}' "${CHART_DIR}/Chart.yaml")"
+          ver="$(awk '/^version:/{print $2; exit}' "${CHART_DIR}/Chart.yaml")"
+          if [ "${{ github.event_name }}" = push ] && helm show chart "${OCI_REPO}/${name}" --version "${ver}" >/dev/null 2>&1; then
+            echo "::notice::${name} ${ver} is already on GHCR; gate ran, nothing re-published. Bump the chart version to release."
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Package and push (OCI)
+        if: steps.published.outputs.skip != 'true'
+        id: push
+        run: |
+          set -o pipefail
+          echo "${{ secrets.GITHUB_TOKEN }}" | helm registry login ghcr.io -u "${{ github.actor }}" --password-stdin
+          helm package "${CHART_DIR}" -d ./dist
+          # GHCR sometimes answers "failed to perform Tag on destination: not found" right after the upload; retry
+          set -o pipefail  # without it the pipe reports tee, and a failed push never retries
+          for try in 1 2 3; do
+            helm push ./dist/kubeflow-pipelines-*.tgz "${OCI_REPO}" 2>&1 | tee push.txt && break
+            test "$try" -lt 3 || exit 1
+            sleep 20
+          done
+          digest="$(awk '/Digest:/ {print $2}' push.txt)"
+          test -n "$digest"
+          echo "digest=${digest}" >> "$GITHUB_OUTPUT"
+
+      - name: Sign chart (cosign keyless)
+        if: steps.published.outputs.skip != 'true'
+        env:
+          COSIGN_YES: "true"
+        run: |
+          cosign sign "ghcr.io/quenchworks/charts/kubeflow-pipelines@${{ steps.push.outputs.digest }}"
+
+      - name: Set up oras
+        if: steps.published.outputs.skip != 'true'
+        uses: oras-project/setup-oras@5e2f2482b30b0cb3e14e67f89a80c88c659a7c63 # v2.0.3
+
+      - name: Publish ArtifactHub metadata (verified publisher)
+        if: steps.published.outputs.skip != 'true'
+        run: |
+          if grep -qE '^repositoryID:[[:space:]]*REPLACE_WITH' "${CHART_DIR}/artifacthub-repo.yml"; then
+            echo "::warning::artifacthub-repo.yml has a placeholder repositoryID; skipping metadata push."
+            exit 0
+          fi
+          echo "${{ secrets.GITHUB_TOKEN }}" | oras login ghcr.io -u "${{ github.actor }}" --password-stdin
+          cd "${CHART_DIR}"
+          oras push ghcr.io/quenchworks/charts/kubeflow-pipelines:artifacthub.io \
+            --config /dev/null:application/vnd.cncf.artifacthub.config.v1+yaml \
+            "artifacthub-repo.yml:application/vnd.cncf.artifacthub.repository-metadata.layer.v1.yaml"

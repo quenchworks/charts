@@ -1,0 +1,56 @@
+# Two steps: one writes a file, the other, in its own pod, reads it back from the artifact store.
+pipelineInfo:
+  name: gate
+root:
+  dag:
+    tasks:
+      write:
+        taskInfo: { name: write }
+        cachingOptions: { enableCache: true }
+        componentRef: { name: comp-write }
+        inputs:
+          parameters:
+            word: { componentInputParameter: word }
+      read:
+        taskInfo: { name: read }
+        cachingOptions: { enableCache: true }
+        componentRef: { name: comp-read }
+        dependentTasks: [write]
+        inputs:
+          artifacts:
+            text: { taskOutputArtifact: { outputArtifactKey: text, producerTask: write } }
+          parameters:
+            word: { componentInputParameter: word }
+  inputDefinitions:
+    parameters:
+      word: { parameterType: STRING }
+components:
+  comp-write:
+    executorLabel: exec-write
+    inputDefinitions:
+      parameters:
+        word: { parameterType: STRING }
+    outputDefinitions:
+      artifacts:
+        text: { artifactType: { schemaTitle: system.Artifact, schemaVersion: 0.0.1 } }
+  comp-read:
+    executorLabel: exec-read
+    inputDefinitions:
+      artifacts:
+        text: { artifactType: { schemaTitle: system.Artifact, schemaVersion: 0.0.1 } }
+      parameters:
+        word: { parameterType: STRING }
+deploymentSpec:
+  executors:
+    exec-write:
+      container:
+        image: ghcr.io/quenchworks/images/busybox@sha256:2353d488624b6ffd6d1e9730a3b0ce23cd1bc61d5e8a07e7fa26c41badd4c004
+        command: [sh, -c]
+        args: ['mkdir -p "$(dirname "$0")" && echo "kept-$1" > "$0"', "{{$.outputs.artifacts['text'].path}}", "{{$.inputs.parameters['word']}}"]
+    exec-read:
+      container:
+        image: ghcr.io/quenchworks/images/busybox@sha256:2353d488624b6ffd6d1e9730a3b0ce23cd1bc61d5e8a07e7fa26c41badd4c004
+        command: [sh, -c]
+        args: ['cat "$0" && grep -x "kept-$1" "$0"', "{{$.inputs.artifacts['text'].path}}", "{{$.inputs.parameters['word']}}"]
+schemaVersion: 2.1.0
+sdkVersion: kfp-2.18.3

@@ -1,0 +1,86 @@
+{{- $c := dict "ctx" . "component" "ui" "image" "frontend" "serviceAccount" "ml-pipeline-ui" }}
+{{- $s3 := include "kfp.store" . | fromJson }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ml-pipeline-ui
+  labels:
+    {{- include "kfp.labels" $c | nindent 4 }}
+spec:
+  replicas: {{ .Values.ui.replicaCount }}
+  selector:
+    matchLabels:
+      {{- include "kfp.selectorLabels" $c | nindent 6 }}
+  template:
+    {{- include "kfp.podHead" $c | nindent 4 }}
+      containers:
+        - name: ml-pipeline-ui
+          {{- include "kfp.container" $c | nindent 10 }}
+          env:
+            - name: ML_PIPELINE_SERVICE_HOST
+              value: ml-pipeline
+            - name: ML_PIPELINE_SERVICE_PORT
+              value: "8888"
+            - name: METADATA_ENVOY_SERVICE_SERVICE_HOST
+              value: metadata-envoy-service
+            - name: METADATA_ENVOY_SERVICE_SERVICE_PORT
+              value: "9090"
+            - name: FRONTEND_SERVER_NAMESPACE
+              valueFrom: { fieldRef: { fieldPath: metadata.namespace } }
+            - name: CLUSTER_DOMAIN
+              value: {{ printf ".svc.%s" .Values.clusterDomain | quote }}
+            # the host already carries its namespace
+            - name: MINIO_NAMESPACE
+              value: ""
+            - name: MINIO_HOST
+              value: {{ $s3.host | quote }}
+            - name: MINIO_PORT
+              value: {{ $s3.port | quote }}
+            - name: MINIO_SSL
+              value: {{ $s3.secure | quote }}
+            - name: MINIO_ACCESS_KEY
+              valueFrom: { secretKeyRef: { name: {{ .Values.objectStoreSecret.name }}, key: {{ .Values.objectStoreSecret.accessKey }} } }
+            - name: MINIO_SECRET_KEY
+              valueFrom: { secretKeyRef: { name: {{ .Values.objectStoreSecret.name }}, key: {{ .Values.objectStoreSecret.secretKey }} } }
+            - name: ARGO_ARCHIVE_LOGS
+              value: "true"
+            - name: ARGO_ARCHIVE_BUCKETNAME
+              value: {{ .Values.bucket | quote }}
+            - name: ALLOW_CUSTOM_VISUALIZATIONS
+              value: "false"
+            - name: DISABLE_GKE_METADATA
+              value: "true"
+            - name: TENSORBOARD_PROXY_SIGNING_SECRET
+              valueFrom: { secretKeyRef: { name: ml-pipeline-ui, key: signing-secret } }
+          ports:
+            - { name: http, containerPort: 3000, protocol: TCP }
+          readinessProbe:
+            httpGet: { path: /apis/v2beta1/healthz, port: http }
+            periodSeconds: 10
+            timeoutSeconds: 5
+          # its own page, so an API server restart does not restart the UI
+          livenessProbe:
+            httpGet: { path: /, port: http }
+            initialDelaySeconds: 10
+            periodSeconds: 20
+            timeoutSeconds: 5
+          resources:
+            {{- toYaml .Values.ui.resources | nindent 12 }}
+          volumeMounts:
+            - { name: tmp, mountPath: /tmp }
+      volumes:
+        - name: tmp
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: ml-pipeline-ui
+  labels:
+    {{- include "kfp.labels" $c | nindent 4 }}
+spec:
+  type: {{ .Values.service.type }}
+  selector:
+    {{- include "kfp.selectorLabels" $c | nindent 4 }}
+  ports:
+    - { name: http, port: {{ .Values.service.port }}, targetPort: http, protocol: TCP }

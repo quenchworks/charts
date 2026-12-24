@@ -1,0 +1,118 @@
+{{- $db := include "kfp.db" . | fromJson }}
+{{- $c := dict "ctx" . "component" "metadata" "image" "mlMetadata" "waitFor" (list (dict "name" "database" "host" $db.host "port" $db.port)) }}
+{{- $p := dict "ctx" . "component" "metadata-proxy" "image" "envoy" }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: metadata-grpc
+  labels:
+    {{- include "kfp.labels" $c | nindent 4 }}
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      {{- include "kfp.selectorLabels" $c | nindent 6 }}
+  template:
+    {{- include "kfp.podHead" $c | nindent 4 }}
+      containers:
+        - name: metadata
+          {{- include "kfp.container" $c | nindent 10 }}
+          env:
+            - name: DB_PASSWORD
+              valueFrom: { secretKeyRef: { name: {{ $db.secret }}, key: {{ $db.key }} } }
+          args:
+            - --grpc_port=8080
+            - --mysql_config_host={{ $db.host }}
+            - --mysql_config_port={{ $db.port }}
+            - --mysql_config_user={{ $db.user }}
+            - --mysql_config_password=$(DB_PASSWORD)
+            - --mysql_config_database={{ .Values.databases.metadata }}
+            - --enable_database_upgrade=true
+            - --grpc_channel_arguments=grpc.max_metadata_size=16384,grpc.max_receive_message_length=104857600,grpc.max_send_message_length=104857600
+          ports:
+            - { name: grpc, containerPort: 8080, protocol: TCP }
+          startupProbe:
+            tcpSocket: { port: grpc }
+            periodSeconds: 5
+            failureThreshold: 60
+          readinessProbe:
+            tcpSocket: { port: grpc }
+            periodSeconds: 10
+          livenessProbe:
+            tcpSocket: { port: grpc }
+            periodSeconds: 20
+          resources:
+            {{- toYaml .Values.metadata.resources | nindent 12 }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: metadata-grpc-service
+  labels:
+    {{- include "kfp.labels" $c | nindent 4 }}
+spec:
+  selector:
+    {{- include "kfp.selectorLabels" $c | nindent 4 }}
+  ports:
+    - { name: grpc-api, port: 8080, targetPort: grpc, protocol: TCP }
+---
+# The web UI speaks gRPC-Web, the metadata server only gRPC: Envoy translates.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: metadata-envoy
+  labels:
+    {{- include "kfp.labels" $p | nindent 4 }}
+data:
+  envoy.yaml: |
+    {{- .Files.Get "files/envoy.yaml" | nindent 4 }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: metadata-envoy
+  labels:
+    {{- include "kfp.labels" $p | nindent 4 }}
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      {{- include "kfp.selectorLabels" $p | nindent 6 }}
+  template:
+    {{- include "kfp.podHead" $p | nindent 4 }}
+      containers:
+        - name: envoy
+          {{- include "kfp.container" $p | nindent 10 }}
+          command: ["envoy", "-c", "/etc/kfp/envoy.yaml", "--concurrency", "1"]
+          ports:
+            - { name: http, containerPort: 9090, protocol: TCP }
+          readinessProbe:
+            tcpSocket: { port: http }
+            periodSeconds: 10
+          livenessProbe:
+            tcpSocket: { port: http }
+            periodSeconds: 20
+          resources:
+            {{- toYaml .Values.metadata.proxyResources | nindent 12 }}
+          volumeMounts:
+            - { name: config, mountPath: /etc/kfp, readOnly: true }
+            - { name: tmp, mountPath: /tmp }
+      volumes:
+        - name: config
+          configMap: { name: metadata-envoy }
+        - name: tmp
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: metadata-envoy-service
+  labels:
+    {{- include "kfp.labels" $p | nindent 4 }}
+spec:
+  selector:
+    {{- include "kfp.selectorLabels" $p | nindent 4 }}
+  ports:
+    - { name: http, port: 9090, targetPort: http, protocol: TCP }

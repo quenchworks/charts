@@ -1,0 +1,197 @@
+images:
+  # The digests below are the contract with the image factory. Never a tag.
+  apiServer:
+    repository: ghcr.io/quenchworks/images/kfp-api-server
+    digest: "sha256:5d2a6a678b37ac4acc31e908d6d2b0c6d08116d9da39fdbe1d885f39a1c9eb63"
+    pullPolicy: IfNotPresent
+  persistenceAgent:
+    repository: ghcr.io/quenchworks/images/kfp-persistence-agent
+    digest: "sha256:2a0ab0ea72371ccd787d0843df6a393c353d357b09e8b8db96ff98c14c4202cf"
+    pullPolicy: IfNotPresent
+  scheduledWorkflow:
+    repository: ghcr.io/quenchworks/images/kfp-scheduled-workflow-controller
+    digest: "sha256:726ec84f47f6bdb6655c1db43efce359ae74a9cb3505af05c63fcf9c9144b4cc"
+    pullPolicy: IfNotPresent
+  frontend:
+    repository: ghcr.io/quenchworks/images/kfp-frontend
+    digest: "sha256:444eb084939ae999519a23b9ca2563054b188b1c97d57dff5cb6214c3e151c19"
+    pullPolicy: IfNotPresent
+  # Run by Argo around every step of a pipeline.
+  driver:
+    repository: ghcr.io/quenchworks/images/kfp-driver
+    digest: "sha256:8eabf7944e2d2a61cbf2053eaf9a039f8f99534510544c6f7fb6121b21d2109b"
+    pullPolicy: IfNotPresent
+  launcher:
+    repository: ghcr.io/quenchworks/images/kfp-launcher
+    digest: "sha256:981416540f5670611a9c4c3cb777a6c9124761f966448fa31f170c4370b283ae"
+    pullPolicy: IfNotPresent
+  mlMetadata:
+    repository: ghcr.io/quenchworks/images/ml-metadata
+    digest: "sha256:c38d939a7a781037377d9ddc9e2e0f15bbce143847cb7d28dbf9b16be71559a6"
+    pullPolicy: IfNotPresent
+  envoy:
+    repository: ghcr.io/quenchworks/images/envoy
+    digest: "sha256:7e9c0c07c7870c0aa41d88f74dec10bd064635215a8aa1426dfeea0006cd595c"
+    pullPolicy: IfNotPresent
+  # Waits for the database and the API server.
+  busybox:
+    repository: ghcr.io/quenchworks/images/busybox
+    digest: "sha256:2353d488624b6ffd6d1e9730a3b0ce23cd1bc61d5e8a07e7fa26c41badd4c004"
+    pullPolicy: IfNotPresent
+
+nameOverride: ""
+
+# The suffix of Service names in your cluster.
+clusterDomain: cluster.local
+
+# Time zone of recurring runs, e.g. Asia/Riyadh.
+timezone: UTC
+
+# A step whose code and inputs did not change is answered from an earlier run.
+cache:
+  enabled: true
+
+# Delete finished runs after this time, e.g. 720h. Empty keeps them for ever.
+runsRetention: ""
+# Finished workflow objects (and their pods) leave the cluster after a day; the
+# run, its logs and artifacts stay in the database and the store.
+workflowTTLSeconds: 86400
+
+# The containers of your pipelines.
+steps:
+  # Refuse step images that run as root. Turn it off only for images you cannot
+  # change, or set runAsUser so that they run as another user.
+  runAsNonRoot: true
+  runAsUser: null
+  # Steps may read their own pod, the launcher settings and the store's keys, and
+  # manage volume claims. Upstream also lets them read every Secret and manage
+  # every pod and Deployment of the namespace; add what a pipeline needs here:
+  # - apiGroups: [batch]
+  #   resources: [jobs]
+  #   verbs: [create, get, list, watch, delete]
+  extraRules: []
+  serviceAccountAnnotations: {}
+
+# --- Artifact store ----------------------------------------------------------
+# Holds pipeline files, artifacts and logs. The bucket is created when missing.
+bucket: mlpipeline
+# The Secret with the store's keys. With the bundled store the chart creates it
+# with random keys; with your own store, create it before you install.
+objectStoreSecret:
+  name: mlpipeline-minio-artifact
+  accessKey: accesskey
+  secretKey: secretkey
+externalObjectStore:
+  host: ""
+  port: 443
+  secure: true
+  region: us-east-1
+
+seaweedfs:
+  enabled: true
+  auth:
+    # Keep these three in step with objectStoreSecret.
+    existingSecret: mlpipeline-minio-artifact
+    existingSecretAccessKeyKey: accesskey
+    existingSecretSecretKeyKey: secretkey
+  persistence:
+    enabled: true
+    size: 20Gi
+
+# --- Database ----------------------------------------------------------------
+# MySQL. Both databases are created when missing.
+databases:
+  pipelines: mlpipeline
+  metadata: metadb
+externalDatabase:
+  host: ""
+  port: 3306
+  # Needs all rights on both databases.
+  user: kubeflow
+  existingSecret: ""
+  existingSecretKey: password
+
+mysql:
+  enabled: true
+  auth:
+    # Empty: a random root password in the Secret <release>-mysql.
+    rootPassword: ""
+  primary:
+    persistence:
+      enabled: true
+      size: 8Gi
+
+# --- Workflow engine ---------------------------------------------------------
+# Argo Workflows runs the steps. Its controller watches every namespace: turn
+# this off when your cluster already has one, and point that one at the
+# ConfigMap workflow-controller-configmap for the artifact store.
+argo-workflows:
+  enabled: true
+  server:
+    enabled: false
+  controller:
+    existingConfigMap: workflow-controller-configmap
+  workflowRBAC:
+    create: false
+
+apiServer:
+  replicaCount: 1
+  resources:
+    requests: { cpu: 100m, memory: 256Mi }
+    limits: { cpu: "1", memory: 1Gi }
+
+controllers:
+  resources:
+    requests: { cpu: 20m, memory: 64Mi }
+    limits: { cpu: 500m, memory: 512Mi }
+
+metadata:
+  resources:
+    requests: { cpu: 50m, memory: 64Mi }
+    limits: { cpu: "1", memory: 512Mi }
+  proxyResources:
+    requests: { cpu: 20m, memory: 64Mi }
+    limits: { cpu: 500m, memory: 256Mi }
+
+ui:
+  replicaCount: 1
+  resources:
+    requests: { cpu: 20m, memory: 128Mi }
+    limits: { cpu: "1", memory: 512Mi }
+
+# The web UI.
+service:
+  type: ClusterIP
+  port: 80
+
+# --- Common production knobs, applied to every pod of this chart -------------
+podLabels: {}
+podAnnotations: {}
+nodeSelector: {}
+affinity: {}
+tolerations: []
+topologySpreadConstraints: []
+priorityClassName: ""
+schedulerName: ""
+terminationGracePeriodSeconds: 30
+podSecurityContext: {}
+containerSecurityContext: {}
+# These three reach the API server only.
+extraEnvVars: []
+extraEnvVarsCM: ""
+extraEnvVarsSecret: ""
+
+networkPolicy:
+  enabled: true
+  # Kubeflow Pipelines has no login of its own. true opens the web UI, and with
+  # it every run and artifact, to any source that can reach the pod.
+  allowExternal: false
+
+# Optional Ingress to the web UI (HTTP only). Put a login in front of it.
+ingress:
+  enabled: false
+  className: ""
+  annotations: {}
+  servicePort: null
+  hosts: []
+  tls: []
