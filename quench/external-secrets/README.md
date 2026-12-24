@@ -61,6 +61,24 @@ kubectl get secret -n external-secrets example-secret \
   -o jsonpath='{.data.greeting}' | base64 -d   # -> hello
 ```
 
+## Upgrading to 2.0 (External Secrets 3.0)
+
+Helm does not upgrade CRDs, so apply them first:
+
+```bash
+helm show crds oci://ghcr.io/quenchworks/charts/external-secrets --version 2.0.2026122400 \
+  | kubectl apply --server-side --force-conflicts -f -
+```
+
+If that is refused because `status.storedVersions` still lists `v1beta1`, your
+cluster once stored the old version. Rewrite those objects as `v1`, then remove
+`v1beta1` from the CRD's status.
+
+- **`v1beta1` is gone.** This chart had already stopped serving it; use `v1`.
+- **The `onepasswordSDK` provider is not in the image.** It embeds a
+  closed-source library with a known CVE (CVE-2026-25541) that only 1Password can
+  fix. Use 1Password Connect (`onepassword`), or stay on chart 1.0.x.
+
 ## Configuration
 
 | Value | Default | Notes |
