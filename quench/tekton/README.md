@@ -50,6 +50,14 @@ templates: they total roughly 1.4 MB of OpenAPI schema, comfortably more than th
 1 MiB a Helm release Secret can hold. Helm does not delete CRDs on uninstall, so
 run history survives a reinstall.
 
+**Helm does not update CRDs either.** Do that yourself before every upgrade of the chart:
+
+```bash
+helm show crds oci://ghcr.io/quenchworks/charts/tekton | kubectl apply --server-side --force-conflicts -f - >/dev/null
+```
+
+Charts before 1.2 still carried the CRDs of Tekton 1.17, although they ran 1.19.
+
 ### TLS: no cert-manager needed
 
 The webhook issues its own CA and serving certificate on start, writes them to

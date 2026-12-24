@@ -121,6 +121,38 @@ jobs:
             -o jsonpath='{.items[*].status.containerStatuses[*].restartCount}' | tr ' ' '\n' | sort -u | tr -d '\n')"
           test "$restarts" = "0" || { echo "restartCount != 0: $restarts"; exit 1; }
 
+      # From the published chart, with the README's CRD step: the old StepAction must still run, now served as v1.
+      - name: Upgrade gate (kind)
+        run: |
+          set -o pipefail
+          helm uninstall rtest --wait
+          kubectl get crd -o name | grep 'tekton.dev$' | xargs kubectl delete --timeout=120s
+          helm install rtest "${OCI_REPO}/tekton" -f "${CHART_DIR}/ci/default-values.yaml" --wait --timeout 10m
+          cat > step.yaml <<'EOF'
+          apiVersion: tekton.dev/v1beta1
+          kind: StepAction
+          metadata: { name: greet }
+          spec:
+            image: ghcr.io/quenchworks/images/busybox@sha256:e15887b82fd68a38d7570e8dd0687fc35e3e47507de89719210d8df394190e7f
+            script: echo "HELLO FROM THE STEP"
+          EOF
+          run() {
+            for i in $(seq 1 30); do
+              printf 'apiVersion: tekton.dev/v1\nkind: TaskRun\nmetadata: { name: %s }\nspec: { taskSpec: { steps: [{ name: say, ref: { name: greet } }] } }\n' "$1" | kubectl apply -f - && break; sleep 5
+            done
+            kubectl wait --for=condition=Succeeded --timeout=300s "taskrun/$1" || { kubectl get "taskrun/$1" -o yaml; exit 1; }
+            kubectl logs -l "tekton.dev/taskRun=$1" -c step-say | >/dev/null grep "HELLO FROM THE STEP"
+          }
+          for i in $(seq 1 30); do kubectl apply -f step.yaml && break; sleep 5; done
+          run before
+          helm show crds "${CHART_DIR}" | kubectl apply --server-side --force-conflicts -f - >/dev/null
+          helm upgrade rtest "${CHART_DIR}" -f "${CHART_DIR}/ci/default-values.yaml" --wait --timeout 10m
+          run after
+          kubectl get stepactions.v1.tekton.dev greet
+          kubectl get taskrun before
+          kubectl get pods -l app.kubernetes.io/instance=rtest
+          if kubectl logs -l app.kubernetes.io/instance=rtest --tail=-1 | grep -iE 'forbidden|failed to list'; then echo "::error::missing access rule"; exit 1; fi
+
       # A failed install gate otherwise reports only "Progress deadline exceeded",
       # which says a pod never became ready and nothing about why: helm --wait
       # aborts before the smoke checks, so no logs are kept. Per container, not
