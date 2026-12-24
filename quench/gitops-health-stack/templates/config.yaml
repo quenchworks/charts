@@ -1,0 +1,56 @@
+{{- $labels := include "quench-common.labels" . -}}
+{{- $a := .Values.alerts -}}
+{{- $rules := .Files.Get "files/rules.yml"
+      | replace "__AFTER__" (toString $a.afterMinutes)
+      | replace "__SUSPENDED__" (toString $a.suspendedAfterHours) -}}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: gitops-health-stack-reader
+  labels:
+    {{- $labels | nindent 4 }}
+data:
+  read.yaml: |
+    {{- .Files.Get "files/read.yaml" | nindent 4 }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: gitops-health-stack-rules
+  labels:
+    {{- $labels | nindent 4 }}
+data:
+  gitops.yml: |
+    {{- $rules | nindent 4 }}
+  {{- with .Values.ruleGroups }}
+  yours.yml: |
+    groups:
+      {{- toYaml . | nindent 6 }}
+  {{- end }}
+{{- if .Values.grafana.enabled }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: gitops-health-stack-grafana
+  labels:
+    {{- $labels | nindent 4 }}
+data:
+  datasource.yaml: |
+    apiVersion: 1
+    datasources:
+      - name: Prometheus
+        type: prometheus
+        uid: prometheus
+        access: proxy
+        url: http://{{ .Release.Name }}-prometheus:{{ .Values.prometheus.service.port }}
+        isDefault: true
+  provider.yaml: |
+    apiVersion: 1
+    providers:
+      - name: gitops
+        type: file
+        options: { path: /var/lib/grafana/dashboards }
+  gitops.json: |
+    {{- .Files.Get "files/gitops.json" | nindent 4 }}
+{{- end }}

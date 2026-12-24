@@ -1,0 +1,109 @@
+groups:
+  - name: gitops-health-stack-problems
+    rules:
+      # Everything that is watched. Flux writes no result for a HelmRepository of type oci, so there is nothing to watch.
+      - record: gitops:object
+        expr: max by (tool, part, kind, namespace, name) (gitops_object{off!="true", repo!="oci"})
+      # Flux and External Secrets say Ready when all is well. While they try again they say Unknown, which is no recovery.
+      - record: gitops:not_ready
+        expr: |
+          gitops:object{tool!="Argo CD"}
+          unless on (kind, namespace, name) gitops_condition{type="Ready", status="True"}
+      - record: gitops:problem
+        labels: { problem: ChangeNotDeployed }
+        expr: |
+          gitops:not_ready{part="deploy"}
+          or max by (tool, part, kind, namespace, name) (
+            gitops_object{tool="Argo CD", sync="OutOfSync", automated!="", automated!~".*enabled:false.*"}
+            or gitops_object{tool="Argo CD", sync="OutOfSync", result=~"Failed|Error"})
+      - record: gitops:problem
+        labels: { problem: SourceNotRead }
+        expr: |
+          gitops:not_ready{part="source"}
+          or max by (tool, part, kind, namespace, name) (gitops_object{tool="Argo CD", sync="Unknown"})
+      - record: gitops:problem
+        labels: { problem: AppUnhealthy }
+        expr: max by (tool, part, kind, namespace, name) (gitops_object{tool="Argo CD", health="Degraded"})
+      - record: gitops:problem
+        labels: { problem: SecretNotUpdated }
+        expr: gitops:not_ready{part="secret"}
+      - record: gitops:problem
+        labels: { problem: SecretStoreNotReached }
+        expr: gitops:not_ready{part="store"}
+      - record: gitops:suspended
+        expr: max by (tool, part, kind, namespace, name) (gitops_object{off="true"})
+      # Pods that are ready, per controller that does the work. The names are those of our charts and of upstream.
+      - record: gitops:controller_ready
+        expr: |
+          label_replace(label_replace(label_replace(
+            label_replace(kube_deployment_status_replicas_available{deployment=~".*argocd-(repo-server|applicationset-controller)|(source|kustomize|helm)-controller|(.*-)?flux-(source|kustomize|helm)|.*external-secrets(-controller|-webhook)?"}, "controller", "$1", "deployment", "(.*)")
+            or label_replace(kube_statefulset_status_replicas_ready{statefulset=~".*argocd-application-controller"}, "controller", "$1", "statefulset", "(.*)"),
+            "tool", "Flux", "controller", "(.*-)?(source|kustomize|helm)(-controller)?"),
+            "tool", "Argo CD", "controller", ".*argocd-.*"),
+            "tool", "External Secrets", "controller", ".*external-secrets.*")
+
+  - name: gitops-health-stack
+    rules:
+      - alert: ChangeNotDeployed
+        expr: max without (problem) (gitops:problem{problem="ChangeNotDeployed"})
+        for: __AFTER__m
+        labels: { severity: critical }
+        annotations:
+          summary: "{{ $labels.tool }}: {{ $labels.namespace }}/{{ $labels.name }} does not run what Git says"
+          description: "Changes to this {{ $labels.kind }} have not reached the cluster for __AFTER__ minutes. The object's status has the reason."
+      - alert: SourceNotRead
+        expr: max without (problem) (gitops:problem{problem="SourceNotRead"})
+        for: __AFTER__m
+        labels: { severity: warning }
+        annotations:
+          summary: "{{ $labels.tool }}: {{ $labels.namespace }}/{{ $labels.name }} cannot read its source"
+          description: "New changes do not arrive, while everything that is already deployed still looks fine. Often an expired token, a renamed branch or a manifest with an error. The status of the {{ $labels.kind }} has the reason."
+      - alert: AppUnhealthy
+        expr: max without (problem) (gitops:problem{problem="AppUnhealthy"})
+        for: __AFTER__m
+        labels: { severity: warning }
+        annotations:
+          summary: "Argo CD: {{ $labels.namespace }}/{{ $labels.name }} is deployed but does not work"
+          description: "Argo CD calls the application Degraded: at least one of its parts is broken."
+      - alert: SecretNotUpdated
+        expr: max without (problem) (gitops:problem{problem="SecretNotUpdated"})
+        for: __AFTER__m
+        labels: { severity: warning }
+        annotations:
+          summary: "{{ $labels.kind }} {{ $labels.namespace }}/{{ $labels.name }} is not updated"
+          description: "Apps keep the old value. It hurts when that value is changed or revoked at its origin."
+      - alert: SecretStoreNotReached
+        expr: max without (problem) (gitops:problem{problem="SecretStoreNotReached"})
+        for: __AFTER__m
+        labels: { severity: critical }
+        annotations:
+          summary: "{{ $labels.kind }} {{ with $labels.namespace }}{{ . }}/{{ end }}{{ $labels.name }} is not reached"
+          description: "No secret from this store is updated. Often an expired login."
+      - alert: LeftSuspended
+        expr: gitops:suspended
+        for: __SUSPENDED__h
+        labels: { severity: info }
+        annotations:
+          summary: "Flux: {{ $labels.kind }} {{ $labels.namespace }}/{{ $labels.name }} has been suspended for more than __SUSPENDED__ hours"
+          description: "Changes in Git are ignored until somebody resumes it."
+      - alert: ControllerDown
+        expr: gitops:controller_ready == 0
+        for: 5m
+        labels: { severity: critical }
+        annotations:
+          summary: "{{ $labels.tool }}: {{ $labels.namespace }}/{{ $labels.controller }} has no working Pod"
+          description: "The tool cannot do its work, and the results on the dashboard stay as they were."
+      - alert: NothingIsWatched
+        expr: absent(gitops:object)
+        for: 1h
+        labels: { severity: warning }
+        annotations:
+          summary: "No object of Flux, Argo CD or External Secrets was found"
+          description: "Remove this stack if none of them is in use. If one is, look at the log of kube-state-metrics."
+      - alert: GitOpsMonitoringDown
+        expr: up{job="kube-state-metrics"} == 0 or absent(up{job="kube-state-metrics"})
+        for: 10m
+        labels: { severity: critical }
+        annotations:
+          summary: "kube-state-metrics gives no data"
+          description: "No other alert of this stack can fire until it is back."
