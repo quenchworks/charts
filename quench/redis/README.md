@@ -83,7 +83,7 @@ gh attestation verify oci://ghcr.io/quenchworks/images/redis \
 | `serviceAccount.create` | `true` | Token automount is off. |
 | `rbac.create` | `false` | Minimal Role/RoleBinding. |
 | `networkPolicy.enabled` | `true` | Restricts ingress to the release namespace. |
-| `podDisruptionBudget.enabled` | `true` | `minAvailable: 1` (plus a Sentinel PDB at `minAvailable: quorum`). |
+| `podDisruptionBudget.enabled` | `true` | `maxUnavailable: 1` (plus a Sentinel PDB at `minAvailable: quorum`). |
 
 ## Architecture
 

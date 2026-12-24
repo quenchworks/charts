@@ -75,7 +75,7 @@ gh attestation verify oci://ghcr.io/quenchworks/images/seaweedfs \
 | `rbac.create` | `false` | Minimal Role/RoleBinding. |
 | `networkPolicy.enabled` | `true` | Ingress to the S3 port only. |
 | `networkPolicy.allowExternal` | `false` | Set `true` to allow S3 ingress from any source. |
-| `podDisruptionBudget.enabled` | `true` | `minAvailable: 1`. |
+| `podDisruptionBudget.enabled` | `true` | `maxUnavailable: 1`. |
 
 Plus the shared `quench-common` knobs (scheduling, probes, sidecars, init
 containers, extra env/volumes, security contexts, update strategy); extra

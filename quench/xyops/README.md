@@ -84,7 +84,7 @@ gh attestation verify oci://ghcr.io/quenchworks/images/xyops \
 | `networkPolicy.enabled`            | `true`                             | NetworkPolicy is the trust boundary.                                                                                      |
 | `networkPolicy.allowExternal`      | `true`                             | The UI is commonly reached via Ingress or cluster-wide; set `false` to restrict ingress to the namespace.                 |
 | `podDisruptionBudget.enabled`      | `true`                             |                                                                                                                           |
-| `podDisruptionBudget.minAvailable` | `1`                                |                                                                                                                           |
+| `podDisruptionBudget.minAvailable` | unset | Pods that must stay up. Unset, one Pod may leave at a time. |
 | `ingress.enabled`                  | `false`                            | Create an Ingress. With `tls.enabled` it routes to 443: set the controller's backend protocol to HTTPS.                   |
 | `ingress.className`                | `""`                               | IngressClass to claim it. Empty leaves it unset, so the cluster default applies.                                          |
 | `ingress.annotations`              | `{}`                               | Controller annotations (rewrite targets, body size, cert-manager issuer, ...).                                            |

@@ -55,7 +55,7 @@ gh attestation verify oci://ghcr.io/quenchworks/images/zookeeper \
 | `service.peerPort` | `2888` | Ensemble peer (headless). |
 | `service.electionPort` | `3888` | Leader election (headless). |
 | `networkPolicy.enabled` | `true` | Restricts ingress to the release namespace. |
-| `podDisruptionBudget.enabled` | `true` | `minAvailable: 1`. |
+| `podDisruptionBudget.enabled` | `true` | `maxUnavailable: 1`. |
 
 Plus the shared `quench-common` knobs (scheduling, probes, sidecars, extra
 env/volumes, security contexts).

@@ -63,7 +63,7 @@ with `gh attestation verify oci://ghcr.io/quenchworks/images/squid --owner quenc
 | `tls.selfSigned.validityDays` | `365` | Otherwise Helm generates a CA + certificate, kept across upgrades. |
 | `networkPolicy.enabled` | `true` | Ingress policy on the proxy port; egress is open |
 | `networkPolicy.allowExternal` | `true` | Allow clients from other namespaces |
-| `podDisruptionBudget.enabled` | `true` | PDB with `minAvailable: 1` |
+| `podDisruptionBudget.enabled` | `true` | PDB with `maxUnavailable: 1` |
 | `autoscaling.enabled` | `false` | HPA on CPU |
 
 The common quench-common knobs (`nodeSelector`, `tolerations`, `extraVolumes`,

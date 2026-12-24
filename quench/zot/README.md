@@ -79,7 +79,7 @@ gh attestation verify oci://ghcr.io/quenchworks/images/zot \
 | `networkPolicy.enabled`            | `true`                           | NetworkPolicy is the trust boundary.                                                                   |
 | `networkPolicy.allowExternal`      | `true`                           | A registry is commonly pulled/pushed cluster-wide; set `false` to restrict ingress to the namespace.   |
 | `podDisruptionBudget.enabled`      | `true`                           |                                                                                                        |
-| `podDisruptionBudget.minAvailable` | `1`                              |                                                                                                        |
+| `podDisruptionBudget.minAvailable` | unset | Pods that must stay up. Unset, one Pod may leave at a time. |
 | `ingress.enabled`                  | `false`                          | Create an Ingress for this chart. With `tls.enabled` it routes to `service.httpsPort`: set the controller's backend protocol to HTTPS. |
 | `ingress.className`                | `""`                             | IngressClass to claim it. Empty leaves it unset, so the cluster default applies.                       |
 | `ingress.annotations`              | `{}`                             | Controller annotations (rewrite targets, body size, cert-manager issuer, ...).                         |

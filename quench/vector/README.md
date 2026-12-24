@@ -106,7 +106,7 @@ with `gh attestation verify oci://ghcr.io/quenchworks/images/vector --owner quen
 | `service.ports.api` | `8686` | Vector GraphQL + `GET /health` (probe target). |
 | `service.exposeApi` | `true` | Publish `:8686` on the Service. |
 | `networkPolicy.enabled` | `true` | Restricts ingress to the release namespace. |
-| `podDisruptionBudget.enabled` | `true` | `minAvailable: 1`. |
+| `podDisruptionBudget.enabled` | `true` | `maxUnavailable: 1`. |
 
 Plus the shared `quench-common` knobs (scheduling, probes, sidecars, extra
 env/volumes, security contexts).

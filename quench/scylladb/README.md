@@ -87,7 +87,7 @@ gh attestation verify oci://ghcr.io/quenchworks/images/scylladb \
 | `rbac.create` | `false` | Minimal Role/RoleBinding. |
 | `networkPolicy.enabled` | `true` | Ingress to internode + REST (own pods) + CQL (clients). |
 | `networkPolicy.allowExternal` | `false` | Set `true` to allow CQL ingress from any source. |
-| `podDisruptionBudget.enabled` | `true` | `minAvailable: 1`. |
+| `podDisruptionBudget.enabled` | `true` | `maxUnavailable: 1`. |
 
 Plus the shared `quench-common` knobs (scheduling, probes, sidecars, init
 containers, extra env/volumes, security contexts, update strategy); extra server

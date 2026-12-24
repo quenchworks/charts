@@ -113,7 +113,7 @@ Each build also ships an SPDX SBOM and SLSA provenance attestation. Verify them 
 | `service.apiPort`             | `8200`                             | HTTP API / CLI.                                                                                            |
 | `service.clusterPort`         | `8201`                             | Vault cluster port on the headless service. Carries raft traffic when `ha.enabled=true`.                   |
 | `networkPolicy.enabled`       | `true`                             | Restricts API ingress to the release namespace.                                                            |
-| `podDisruptionBudget.enabled` | `true`                             | `minAvailable: 1`.                                                                                         |
+| `podDisruptionBudget.enabled` | `true`                             | `maxUnavailable: 1`.                                                                                         |
 | `ingress.enabled`             | `false`                            | Create an Ingress for this chart. HTTP only.                                                               |
 | `ingress.className`           | `""`                               | IngressClass to claim it. Empty leaves it unset, so the cluster default applies.                           |
 | `ingress.annotations`         | `{}`                               | Controller annotations (rewrite targets, body size, cert-manager issuer, ...).                             |

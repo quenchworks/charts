@@ -93,7 +93,7 @@ gh attestation verify oci://ghcr.io/quenchworks/images/questdb --owner quenchwor
 | `serviceAccount.create`       | `true`                               | Token automount is off.                                                                   |
 | `rbac.create`                 | `false`                              | Minimal Role/RoleBinding.                                                                 |
 | `networkPolicy.enabled`       | `true`                               | Ingress to the three ports from the namespace.                                            |
-| `podDisruptionBudget.enabled` | `true`                               | `minAvailable: 1`.                                                                        |
+| `podDisruptionBudget.enabled` | `true`                               | `maxUnavailable: 1`.                                                                        |
 | `ingress.enabled`             | `false`                              | Create an Ingress for this chart. HTTP only.                                              |
 | `ingress.className`           | `""`                                 | IngressClass to claim it. Empty leaves it unset, so the cluster default applies.          |
 | `ingress.annotations`         | `{}`                                 | Controller annotations (rewrite targets, body size, cert-manager issuer, ...).            |

@@ -119,7 +119,7 @@ There is no Secret. Do not expose Pulsar externally without an authenticating pr
 | `networkPolicy.enabled`            | `true`                                           | The security boundary (Pulsar has no auth).                                               |
 | `networkPolicy.allowExternal`      | `false`                                          | Restrict ingress to in-cluster pods.                                                      |
 | `podDisruptionBudget.enabled`      | `true`                                           |                                                                                           |
-| `podDisruptionBudget.minAvailable` | `1`                                              |                                                                                           |
+| `podDisruptionBudget.minAvailable` | unset | Pods that must stay up. Unset, one Pod may leave at a time. |
 | `ingress.enabled`                  | `false`                                          | Create an Ingress for this chart. HTTP only.                                              |
 | `ingress.className`                | `""`                                             | IngressClass to claim it. Empty leaves it unset, so the cluster default applies.          |
 | `ingress.annotations`              | `{}`                                             | Controller annotations (rewrite targets, body size, cert-manager issuer, ...).            |

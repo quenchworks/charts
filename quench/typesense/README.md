@@ -119,7 +119,7 @@ A request without the key (or with a wrong key) is rejected with `401`.
 | `tls.selfSigned.validityDays` | `365`                                  | Otherwise Helm generates a CA + certificate, kept across upgrades.                        |
 | `networkPolicy.enabled`       | `true`                                 | Restrict ingress to in-namespace pods.                                                    |
 | `networkPolicy.allowExternal` | `false`                                | Allow ingress from any source.                                                            |
-| `podDisruptionBudget.enabled` | `true`                                 | PDB with `minAvailable: 1`.                                                               |
+| `podDisruptionBudget.enabled` | `true`                                 | PDB with `maxUnavailable: 1`.                                                               |
 | `resources`                   | requests 250m/256Mi, limits 1/1Gi      | Container resources.                                                                      |
 | `ingress.enabled`             | `false`                                | Create an Ingress for this chart. With `tls.enabled` it routes to `service.httpsPort`: set the controller's backend protocol to HTTPS. |
 | `ingress.className`           | `""`                                   | IngressClass to claim it. Empty leaves it unset, so the cluster default applies.          |

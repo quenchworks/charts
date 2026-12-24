@@ -77,7 +77,7 @@ its own block.
 | `tls.selfSigned.validityDays` | `365` | otherwise Helm generates a CA + certificate, kept across upgrades |
 | `query.service.httpPort` | `10902` | PromQL UI/API. |
 | `query.service.grpcPort` | `10901` | Store API. |
-| `query.podDisruptionBudget.enabled` | `true` | `minAvailable: 1`. |
+| `query.podDisruptionBudget.enabled` | `true` | `maxUnavailable: 1`. |
 | `receive.enabled` | `true` | Local-TSDB remote-write target (StatefulSet). |
 | `receive.replicaCount` | `1` | |
 | `receive.replicaLabel` | `"0"` | Value written into ingested series. |

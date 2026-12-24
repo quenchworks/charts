@@ -70,7 +70,7 @@ Each build also ships an SPDX SBOM and SLSA provenance attestation. Verify them 
 | `rbac.create` | `false` | Minimal Role/RoleBinding. |
 | `networkPolicy.enabled` | `true` | Restricts ingress to the HTTP port. |
 | `networkPolicy.allowExternal` | `true` | Set `false` to restrict ingress to the release namespace. |
-| `podDisruptionBudget.enabled` | `true` | `minAvailable: 1`. |
+| `podDisruptionBudget.enabled` | `true` | `maxUnavailable: 1`. |
 | `ingress.enabled` | `false` | Create an Ingress (HTTP only). Set `baseUrl` to its URL. |
 
 Plus the shared `quench-common` knobs (scheduling, probes, sidecars, init containers,

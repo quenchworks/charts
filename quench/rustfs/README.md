@@ -76,7 +76,7 @@ gh attestation verify oci://ghcr.io/quenchworks/images/rustfs \
 | `networkPolicy.enabled` | `true` | Ingress to the S3 port (+ console if enabled). |
 | `networkPolicy.allowExternal` | `false` | Restrict to in-cluster pods; `true` opens ingress. |
 | `podDisruptionBudget.enabled` | `true` | |
-| `podDisruptionBudget.minAvailable` | `1` | |
+| `podDisruptionBudget.minAvailable` | unset | Pods that must stay up. Unset, one Pod may leave at a time. |
 
 Plus the shared `quench-common` knobs: `podLabels`, `podAnnotations`,
 `nodeSelector`, `affinity`, `tolerations`, `topologySpreadConstraints`,

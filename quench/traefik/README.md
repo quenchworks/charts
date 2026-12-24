@@ -144,7 +144,7 @@ with `gh attestation verify oci://ghcr.io/quenchworks/images/traefik --owner que
 | `rbac.create` | `true` | ClusterRole + ClusterRoleBinding for the providers. |
 | `networkPolicy.enabled` | `true` | Ingress to web/websecure/traefik ports. |
 | `networkPolicy.allowExternal` | `true` | Set `false` to restrict ingress to the namespace. |
-| `podDisruptionBudget.enabled` | `true` | `minAvailable: 1`. |
+| `podDisruptionBudget.enabled` | `true` | `maxUnavailable: 1`. |
 | `crds.enabled` | `true` | CRDs ship in `crds/` and install via Helm 3. |
 
 Plus the shared `quench-common` knobs (scheduling, probes, sidecars, extra

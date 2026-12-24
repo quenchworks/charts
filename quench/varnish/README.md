@@ -65,7 +65,7 @@ with `gh attestation verify oci://ghcr.io/quenchworks/images/varnish --owner que
 | `serviceAccount.name`                        | `""`                                 | Use an existing ServiceAccount.                                                           |
 | `networkPolicy.enabled`                      | `true`                               | Restricts ingress to the `http` port.                                                     |
 | `networkPolicy.allowExternal`                | `true`                               | Set `false` to restrict ingress to the release namespace.                                 |
-| `podDisruptionBudget.enabled`                | `true`                               | `minAvailable: 1`.                                                                        |
+| `podDisruptionBudget.enabled`                | `true`                               | `maxUnavailable: 1`.                                                                        |
 | `ingress.enabled`                            | `false`                              | Create an Ingress for this chart. HTTP only.                                              |
 | `ingress.className`                          | `""`                                 | IngressClass to claim it. Empty leaves it unset, so the cluster default applies.          |
 | `ingress.annotations`                        | `{}`                                 | Controller annotations (rewrite targets, body size, cert-manager issuer, ...).            |
