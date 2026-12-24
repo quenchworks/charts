@@ -56,6 +56,8 @@ run history survives a reinstall.
 helm show crds oci://ghcr.io/quenchworks/charts/tekton | kubectl apply --server-side --force-conflicts -f - >/dev/null
 ```
 
+While the new webhook replaces the old one, reading a `StepAction` can fail for a few seconds.
+
 Charts before 1.2 still carried the CRDs of Tekton 1.17, although they ran 1.19.
 
 ### TLS: no cert-manager needed
