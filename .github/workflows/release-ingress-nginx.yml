@@ -150,6 +150,22 @@ jobs:
           test -n "$ok" || { echo "::error::Ingress did not route to the backend"; exit 1; }
           echo "Ingress routed to the backend through the controller (HTTP 200)"
 
+          # controller.metrics.enabled: an answer 503 must be counted under its host.
+          helm upgrade rtest "${CHART_DIR}" -n ingress-nginx -f "${CHART_DIR}/ci/default-values.yaml" \
+            --set controller.metrics.enabled=true --wait --timeout 8m
+          kubectl rollout status deployment/rtest-ingress-nginx-controller -n ingress-nginx --timeout=300s
+          kubectl scale deployment/echo -n default --replicas=0
+          kubectl port-forward -n ingress-nginx deployment/rtest-ingress-nginx-controller 10254:10254 >/tmp/pf.log 2>&1 &
+          pf=$!; trap 'kill $pf' EXIT
+          ok=""
+          for i in $(seq 1 30); do
+            curl -s -m 5 -o /dev/null -H 'Host: echo.local' http://127.0.0.1:30080/ || true
+            curl -s -m 5 http://127.0.0.1:10254/metrics > /tmp/metrics.txt || true
+            if grep '^nginx_ingress_controller_requests{' /tmp/metrics.txt | grep 'host="echo.local"' | grep 'status="503"'; then ok=1; break; fi
+            sleep 5
+          done
+          test -n "$ok" || { grep -c . /tmp/metrics.txt; echo "::error::the 503 answers are not counted per host"; exit 1; }
+
       # A failed install gate otherwise reports only "Progress deadline exceeded",
       # which says a pod never became ready and nothing about why: helm --wait
       # aborts before the smoke checks, so no logs are kept. Per container, not

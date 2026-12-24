@@ -133,6 +133,7 @@ with `gh attestation verify oci://ghcr.io/quenchworks/images/traefik --owner que
 | `ingressClass.name` | `traefik` | Name Ingresses set as `ingressClassName`. |
 | `ingressClass.isDefaultClass` | `false` | Make it the cluster default IngressClass. |
 | `dashboard.enabled` | `true` | Serve the embedded dashboard at `/dashboard/`. |
+| `metrics.enabled` | `false` | Prometheus metrics at `/metrics` on the `traefik` entryPoint, for every router. |
 | `dashboard.insecure` | `true` | `--api.insecure`; exposes api on the `traefik` entryPoint with no auth. |
 | `acme.enabled` | `false` | Let's Encrypt resolver `le` (TLS challenge). |
 | `acme.storagePath` | `/data/acme.json` | `acme.json` path; parent dir mounted writable. |

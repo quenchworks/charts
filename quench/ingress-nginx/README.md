@@ -96,6 +96,7 @@ curl -H 'Host: echo.local' http://<controller-address>/   # -> hello
 | `ingressClass.isDefaultClass` | `false` | make it the cluster default IngressClass |
 | `ingressClass.controllerValue` | `k8s.io/ingress-nginx` | controller identity |
 | `controller.replicaCount` | `1` | |
+| `controller.metrics.enabled` | `false` | Count the requests, errors and answer times of every host, at `/metrics` on port 10254. |
 | `controller.service.type` | `LoadBalancer` | use `NodePort` on kind/bare-metal |
 | `controller.service.nodePorts.http` | `""` | NodePort for HTTP when `type: NodePort` |
 | `controller.admissionWebhooks.enabled` | `true` | the validating webhook for Ingress objects |

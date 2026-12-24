@@ -22,6 +22,12 @@ the Service maps 80/443 onto them.
 - "--api.insecure=true"
 {{- end }}
 {{- end }}
+{{- if .Values.metrics.enabled }}
+- "--metrics.prometheus=true"
+- "--metrics.prometheus.addrouterslabels=true"
+# the default steps end at 5 seconds with nothing between 1.2 and 5
+- "--metrics.prometheus.buckets=0.1,0.3,1,2,5,10"
+{{- end }}
 {{- if .Values.providers.kubernetesIngress }}
 - "--providers.kubernetesingress=true"
 {{- end }}

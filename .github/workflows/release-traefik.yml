@@ -59,6 +59,23 @@ jobs:
           # the traefik.io CRDs installed from crds/ are present
           kubectl get crd ingressroutes.traefik.io middlewares.traefik.io
 
+          # metrics.enabled: the answers of a route whose Service has no Pod must be counted under its router.
+          kill $pf
+          helm upgrade rtest "${CHART_DIR}" -f "${CHART_DIR}/ci/default-values.yaml" --set metrics.enabled=true --wait --timeout 8m
+          kubectl rollout status deployment/rtest-traefik --timeout=300s
+          kubectl create service clusterip nobody --tcp=80:80
+          kubectl create ingress nobody --class=traefik --rule='nobody.local/*=nobody:80'
+          kubectl port-forward deployment/rtest-traefik 8080:8080 8000:8000 >/tmp/pf.log 2>&1 &
+          pf=$!; trap 'kill $pf' EXIT; sleep 5
+          ok=""
+          for i in $(seq 1 30); do
+            curl -s -m 5 -o /dev/null -H 'Host: nobody.local' http://127.0.0.1:8000/ || true
+            curl -s -m 5 http://127.0.0.1:8080/metrics > /tmp/metrics.txt || true
+            if grep '^traefik_router_requests_total{' /tmp/metrics.txt | grep 'code="503"'; then ok=1; break; fi
+            sleep 3
+          done
+          test -n "$ok" || { grep '^traefik_' /tmp/metrics.txt | head -40; echo "::error::the 503 answers are not counted per router"; exit 1; }
+
       # A failed install gate otherwise reports only "Progress deadline exceeded",
       # which says a pod never became ready and nothing about why: helm --wait
       # aborts before the smoke checks, so no logs are kept. Per container, not
