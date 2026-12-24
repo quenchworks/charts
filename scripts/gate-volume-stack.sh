@@ -86,7 +86,9 @@ alerts() { curl -fsS --retry 5 --retry-all-errors --retry-delay 2 'http://127.0.
 want() { # seconds, expected lines
   local end=$((SECONDS+$1)) got=""
   while [ $SECONDS -lt $end ]; do got="$(alerts)"; [ "$got" = "$2" ] && { echo "alerts: ${got:-none}"; return 0; }; sleep 5; done
-  echo "expected: $2"; echo "got: $got"; q 'kubelet_volume_stats_available_bytes'; q 'up{job="kubelet"}'; return 1
+  echo "expected: $2"; echo "got: $got"
+  for m in 0 2 4 6 8; do echo "free bytes ${m}m ago: $(q "kubelet_volume_stats_available_bytes offset ${m}m"), alert: $(q "ALERTS offset ${m}m")"; done; q 'up{job="kubelet"}'
+  curl -sS 'http://127.0.0.1:19093/api/v2/alerts'; return 1
 }
 size=""
 for _ in $(seq 60); do size="$(q 'kubelet_volume_stats_capacity_bytes{namespace="work",persistentvolumeclaim="data"}')"; [ -n "$size" ] && break; sleep 5; done
