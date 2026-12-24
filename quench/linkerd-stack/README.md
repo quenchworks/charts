@@ -5,7 +5,7 @@ pod's traffic redirection, and the control plane. Annotated workloads get the li
 sidecar and talk mutual TLS with a certificate for their ServiceAccount. All images are QuenchWorks
 builds: CVE-gated, pinned by digest and cosign-signed.
 
-Tracks Linkerd's EDGE releases (edge-26.12.4 with linkerd2-proxy v2.380.0): upstream has not cut an
+Tracks Linkerd's EDGE releases (edge-26.12.5 with linkerd2-proxy v2.381.0): upstream has not cut an
 open stable release since stable-2.14.10.
 
 | Component | Chart | Name in the cluster |
