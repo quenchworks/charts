@@ -72,6 +72,7 @@ gh attestation verify oci://ghcr.io/quenchworks/images/rabbitmq \
 | `clustering.quorumQueuesDefault` | `true` | Default queues to the quorum (Raft-replicated) type. |
 | `clustering.partitionHandling` | `pause_minority` | Network-split policy. `autoheal`/`ignore` also available. |
 | `management.enabled` | `true` | Management HTTP API + web UI on 15672. |
+| `metrics.enabled` | `false` | Prometheus metrics on 15692: totals at `/metrics`, each queue at `/metrics/detailed?family=queue_coarse_metrics`. Only the node that leads a queue lists it, so scrape every Pod, not the Service. No login, so only this namespace may read them. |
 | `primary.persistence.enabled` | `true` | 8Gi PVC at `/var/lib/rabbitmq`. |
 | `service.port` | `5672` | AMQP. |
 | `service.managementPort` | `15672` | Management API/UI. |

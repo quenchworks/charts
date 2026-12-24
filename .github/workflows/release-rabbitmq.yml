@@ -55,7 +55,7 @@ jobs:
           kubectl exec rtest-rabbitmq-0 -- rabbitmqctl authenticate_user user "$pw"
           # native TLS: roll the cluster onto an AMQPS listener; every node must list it and a
           # client must reach Connection.Start over TLS, verifying the Service name
-          helm upgrade rtest "${CHART_DIR}" -f "${CHART_DIR}/ci/default-values.yaml" --set tls.enabled=true --wait --timeout 10m
+          helm upgrade rtest "${CHART_DIR}" -f "${CHART_DIR}/ci/default-values.yaml" --set tls.enabled=true --set metrics.enabled=true --wait --timeout 10m
           kubectl rollout status statefulset/rtest-rabbitmq --timeout=600s
           for p in 0 1 2; do
             kubectl exec rtest-rabbitmq-$p -- rabbitmq-diagnostics -q listeners | >/dev/null grep 'port: 5671, protocol: amqp/ssl'
@@ -64,6 +64,15 @@ jobs:
           kubectl port-forward svc/rtest-rabbitmq 5671:5671 &
           pf=$!; trap 'kill $pf' EXIT; sleep 4
           go -C tools/qw run . tlsprobe --addr 127.0.0.1:5671 --ca /tmp/rmq-ca.crt --name rtest-rabbitmq --send-hex 414d515000000901 --read 1 --expect-hex-prefix 01 --label 'rabbitmq AMQPS'
+          # metrics: the node that leads a queue lists it, with the messages that wait in it
+          kubectl port-forward svc/rtest-rabbitmq 15672:15672 >/dev/null &
+          for p in 0 1 2; do kubectl port-forward pod/rtest-rabbitmq-$p 1569$p:15692 >/dev/null & done
+          curl -fsS --retry 8 --retry-all-errors --retry-delay 2 -u "user:$pw" -X PUT -H 'content-type: application/json' -d '{"durable":true}' "http://127.0.0.1:15672/api/queues/%2F/waiting"
+          for _ in $(seq 24); do
+            for p in 0 1 2; do curl -fsS "http://127.0.0.1:1569$p/metrics/detailed?family=queue_coarse_metrics" || true; done > /tmp/m.txt
+            grep '^rabbitmq_detailed_queue_messages_ready{vhost="/",queue="waiting"} 0' /tmp/m.txt && exit 0; sleep 5
+          done
+          echo "::error::the queue is not in the metrics"; exit 1
 
       # A failed install gate otherwise reports only "Progress deadline exceeded",
       # which says a pod never became ready and nothing about why: helm --wait
