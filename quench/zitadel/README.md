@@ -104,7 +104,7 @@ gh attestation verify oci://ghcr.io/quenchworks/images/postgresql --owner quench
 | `rbac.create` | `false` | Minimal Role/RoleBinding. |
 | `networkPolicy.enabled` | `true` | Ingress on h2c; egress opened to DNS and the DB port. |
 | `networkPolicy.allowExternal` | `true` | Set `false` to restrict ingress to the release namespace. |
-| `podDisruptionBudget.enabled` | `true` | `minAvailable: 1`. |
+| `podDisruptionBudget.enabled` | `true` | `maxUnavailable: 1`. |
 | `command` | `["/usr/bin/zitadel"]` | Image entrypoint; Kubernetes replaces it, so it names the binary. |
 | `args` | `["start-from-init", "--masterkeyFromEnv", "--tlsMode", "disabled"]` | Cold-start subcommand and flags. |
 | `tls.enabled` | `false` | The listener serves https (`--tlsMode enabled` is set for you; cert at `/tls`). Set `externalSecure=true`. |

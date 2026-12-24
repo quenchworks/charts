@@ -105,7 +105,7 @@ gh attestation verify oci://ghcr.io/quenchworks/images/wordpress \
 | `networkPolicy.enabled`                      | `true`                                 | Restricts ingress to the release namespace; opens the DB port + DNS on egress.            |
 | `networkPolicy.allowExternal`                | `false`                                | Set `true` (behind an ingress/TLS proxy) to allow ingress from any source.                |
 | `podDisruptionBudget.enabled`                | `true`                                 |                                                                                           |
-| `podDisruptionBudget.minAvailable`           | `1`                                    |                                                                                           |
+| `podDisruptionBudget.minAvailable` | unset | Pods that must stay up. Unset, one Pod may leave at a time. |
 | `ingress.enabled`                            | `false`                                | Create an Ingress for this chart. HTTP only.                                              |
 | `ingress.className`                          | `""`                                   | IngressClass to claim it. Empty leaves it unset, so the cluster default applies.          |
 | `ingress.annotations`                        | `{}`                                   | Controller annotations (rewrite targets, body size, cert-manager issuer, ...).            |
