@@ -1,0 +1,46 @@
+groups:
+  - name: volume-stack
+    rules:
+      # A volume that several nodes mount is measured on each of them, so every rule takes the worst answer.
+      - alert: VolumeAlmostFull
+        expr: |
+          100 * min by (namespace, persistentvolumeclaim) (
+            kubelet_volume_stats_available_bytes / (kubelet_volume_stats_capacity_bytes > 0)) < __FREE__
+        for: 1m
+        labels: { severity: critical }
+        annotations:
+          summary: "Volume {{ $labels.namespace }}/{{ $labels.persistentvolumeclaim }} is almost full"
+          description: "{{ $value | humanize }}% is free. Delete data, or make it larger if its StorageClass allows that: kubectl -n {{ $labels.namespace }} edit pvc {{ $labels.persistentvolumeclaim }}"
+      # At the speed of the last 6 hours. It needs an hour of history, and stays quiet while more than 40% is free.
+      - alert: VolumeFullSoon
+        expr: |
+          (
+            min by (namespace, persistentvolumeclaim) (
+              predict_linear(kubelet_volume_stats_available_bytes[6h], __DAYS__ * 86400)) < 0
+            and min by (namespace, persistentvolumeclaim) (
+              kubelet_volume_stats_available_bytes / (kubelet_volume_stats_capacity_bytes > 0)) < 0.4
+            and max by (namespace, persistentvolumeclaim) (kubelet_volume_stats_available_bytes offset 1h)
+          )
+        for: 30m
+        labels: { severity: warning }
+        annotations:
+          summary: "Volume {{ $labels.namespace }}/{{ $labels.persistentvolumeclaim }} will be full within __DAYS__ days"
+          description: "At the speed of the last 6 hours it runs out of space before then."
+      # many small files can use up a volume that still has space; file systems without a limit report 0
+      - alert: VolumeInodesAlmostGone
+        expr: |
+          100 * min by (namespace, persistentvolumeclaim) (
+            kubelet_volume_stats_inodes_free / (kubelet_volume_stats_inodes > 0)) < __FREE__
+        for: 1m
+        labels: { severity: critical }
+        annotations:
+          summary: "Volume {{ $labels.namespace }}/{{ $labels.persistentvolumeclaim }} can hold few more files"
+          description: "{{ $value | humanize }}% of its inodes are free. New files fail when they are gone, even with space left."
+      # without these metrics every alert above is silent
+      - alert: VolumeMonitoringDown
+        expr: up{job="kubelet"} == 0 or absent(up{job="kubelet"})
+        for: 5m
+        labels: { severity: critical }
+        annotations:
+          summary: "The volumes{{ with $labels.instance }} on node {{ . }}{{ end }} are not being watched"
+          description: "Prometheus cannot read the kubelet, so no other volume alert can fire for it."

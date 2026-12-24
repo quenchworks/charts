@@ -1,0 +1,46 @@
+{{- $labels := include "quench-common.labels" . -}}
+{{- $a := .Values.alerts -}}
+{{- $rules := .Files.Get "files/rules.yml"
+      | replace "__FREE__" (toString (int $a.freePercent))
+      | replace "__DAYS__" (toString (int $a.fullWithinDays)) -}}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: volume-stack-rules
+  labels:
+    {{- $labels | nindent 4 }}
+data:
+  volumes.yml: |
+    {{- $rules | nindent 4 }}
+  {{- with .Values.ruleGroups }}
+  yours.yml: |
+    groups:
+      {{- toYaml . | nindent 6 }}
+  {{- end }}
+{{- if .Values.grafana.enabled }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: volume-stack-grafana
+  labels:
+    {{- $labels | nindent 4 }}
+data:
+  datasource.yaml: |
+    apiVersion: 1
+    datasources:
+      - name: Prometheus
+        type: prometheus
+        uid: prometheus
+        access: proxy
+        url: http://volume-prometheus:{{ .Values.prometheus.service.port }}
+        isDefault: true
+  provider.yaml: |
+    apiVersion: 1
+    providers:
+      - name: volumes
+        type: file
+        options: { path: /var/lib/grafana/dashboards }
+  volumes.json: |
+    {{- .Files.Get "files/volumes.json" | nindent 4 }}
+{{- end }}

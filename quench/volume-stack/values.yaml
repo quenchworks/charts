@@ -1,0 +1,82 @@
+# volume-stack: alerts and a dashboard for the PersistentVolumes of the whole cluster. Every value of the component charts
+# works under its name.
+
+alerts:
+  # VolumeAlmostFull and VolumeInodesAlmostGone: less than this many percent is free
+  freePercent: 10
+  # VolumeFullSoon: full within this many days at the speed of the last 6 hours
+  fullWithinDays: 4
+
+# more rules for Prometheus, as in the "groups" list of a rule file
+ruleGroups: []
+
+prometheus:
+  # the ClusterRole of this chart names it
+  fullnameOverride: volume-prometheus
+  config:
+    prometheusYaml: |
+      global:
+        scrape_interval: 30s
+        evaluation_interval: 30s
+      rule_files: [/etc/prometheus-rules/*.yml]
+      alerting:
+        alertmanagers:
+          - static_configs: [{ targets: ["volume-alertmanager:9093"] }]
+      scrape_configs:
+        # Each node's kubelet directly, not through the API server: that would need the right to nodes/proxy, which also
+        # lets its holder run commands in Pods.
+        - job_name: kubelet
+          scheme: https
+          authorization: { credentials_file: /var/run/secrets/kubernetes.io/serviceaccount/token }
+          # most kubelets sign their own certificate; with one from the cluster's CA, set ca_file here instead
+          tls_config: { insecure_skip_verify: true }
+          kubernetes_sd_configs: [{ role: node }]
+          relabel_configs:
+            - { source_labels: [__meta_kubernetes_node_name], target_label: instance }
+          metric_relabel_configs:
+            - { source_labels: [__name__], regex: "kubelet_volume_stats_.+", action: keep }
+        - job_name: alertmanager
+          static_configs: [{ targets: ["volume-alertmanager:9093"] }]
+    # a changed limit takes effect without a restart
+    extraArgs: ["--enable-feature=auto-reload-config"]
+  extraVolumes:
+    - { name: rules, configMap: { name: volume-stack-rules } }
+    # the token that finds the nodes and reads their metrics
+    - name: token
+      projected:
+        sources:
+          - serviceAccountToken: { path: token, expirationSeconds: 3607 }
+          - configMap: { name: kube-root-ca.crt, items: [{ key: ca.crt, path: ca.crt }] }
+          - downwardAPI: { items: [{ path: namespace, fieldRef: { fieldPath: metadata.namespace } }] }
+  extraVolumeMounts:
+    - { name: rules, mountPath: /etc/prometheus-rules, readOnly: true }
+    - { name: token, mountPath: /var/run/secrets/kubernetes.io/serviceaccount, readOnly: true }
+  persistence:
+    size: 4Gi
+
+alertmanager:
+  # prometheusYaml above names it
+  fullnameOverride: volume-alertmanager
+  # NOBODY IS TOLD until you add a receiver here: https://prometheus.io/docs/alerting/latest/configuration/#receiver
+  alertmanagerConfig: |
+    route:
+      receiver: nobody
+      group_by: [namespace, persistentvolumeclaim]
+      group_wait: 30s
+      group_interval: 5m
+      repeat_interval: 24h
+    receivers:
+      - name: nobody
+
+grafana:
+  enabled: true
+  datasources: []
+  # the data source and the dashboard come from this chart on every start
+  persistence:
+    enabled: false
+  extraVolumes:
+    - { name: volumes, configMap: { name: volume-stack-grafana } }
+  extraVolumeMounts:
+    - { name: volumes, mountPath: /etc/grafana/provisioning/datasources/volumes.yaml, subPath: datasource.yaml, readOnly: true }
+    - { name: volumes, mountPath: /etc/grafana/provisioning/dashboards/volumes.yaml, subPath: provider.yaml, readOnly: true }
+    - { name: volumes, mountPath: /var/lib/grafana/dashboards/volumes.json, subPath: volumes.json, readOnly: true }
