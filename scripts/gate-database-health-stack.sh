@@ -74,7 +74,7 @@ mysql_user="$(readme 'MySQL and MariaDB\.')"; grep -q 'GRANT PROCESS' <<<"$mysql
 my my "$mysql_user CREATE USER 'rep'@'%' IDENTIFIED BY 'rep'; GRANT REPLICATION SLAVE ON *.* TO 'rep'@'%';" 2>&1 | grep -v Warning || true
 kubectl exec maria-0 -- mariadb -h127.0.0.1 -uroot -ppw -e "$mysql_user GRANT SLAVE MONITOR ON *.* TO 'monitor'@'%';"
 # the replica copies the user "monitor" from its primary
-my my-replica "CHANGE REPLICATION SOURCE TO SOURCE_HOST='my', SOURCE_USER='rep', SOURCE_PASSWORD='rep', GET_SOURCE_PUBLIC_KEY=1, SOURCE_CONNECT_RETRY=5; START REPLICA" 2>&1 | grep -v Warning || true
+my my-replica "CHANGE REPLICATION SOURCE TO SOURCE_HOST='my', SOURCE_USER='rep', SOURCE_PASSWORD='rep', GET_SOURCE_PUBLIC_KEY=1, SOURCE_CONNECT_RETRY=5, SOURCE_RETRY_COUNT=100000; START REPLICA" 2>&1 | grep -v Warning || true
 acl() { kubectl exec "$1-0" -- "$2" ACL SETUSER monitor on '>choose-one' '~*' -@all +ping +info '+config|get' +client +latency +slowlog +dbsize; }
 acl re redis-cli; acl re-replica redis-cli; acl vk valkey-cli
 up pg-replica

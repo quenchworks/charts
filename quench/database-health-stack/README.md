@@ -125,5 +125,7 @@ Add your own rules under `ruleGroups`. Prometheus picks up a changed rule, limit
 ## Good to know
 
 - A changed password takes effect when the exporter restarts: `kubectl rollout restart deployment/database-shop`.
+- With current MySQL versions a replica stops trying after 10 failed connections (`SOURCE_RETRY_COUNT`), and then stays stopped when the primary
+  is back. `START REPLICA;` ends the alert.
 - PostgreSQL over TLS: `sslmode: require`. Redis over TLS: `address: rediss://cache.shop:6379`.
 - Only Pods in the namespace of the stack can read the exporters' metrics.
