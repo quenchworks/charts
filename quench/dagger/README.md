@@ -5,10 +5,16 @@ pipelines as code in containers, on a CVE-gated image built from source on Wolfi
 and pinned by digest. This chart runs the Dagger engine as a StatefulSet with a persistent cache;
 your `dagger` CLI connects to it through the Kubernetes API.
 
-The image follows upstream's engine layout: the engine, runc, the CNI plugins and the CLI are
-built from source with current dependencies, and the Go SDK runtime the engine runs Go modules in
-is assembled on Wolfi and scanned on its own. The Python and TypeScript SDK runtimes are not
-bundled yet; modules on those SDKs do not load on this engine.
+The image follows upstream's engine layout: the engine, the CNI plugins and the CLI are built
+from source with current dependencies, and containers run on Wolfi's `crun`. The Go SDK is built
+in; on first use the engine pulls the Go toolchain image upstream names and installs git into it, so it needs
+internet access. The older built-in Python and TypeScript SDKs are not included: a module whose
+`dagger.json` says `"sdk": "python"` or `"typescript"` does not load on this engine.
+
+## Upgrading to 2.0 (Dagger 1.0)
+
+Update your `dagger` CLI to 1.0 together with the engine: the two must match. The volume is a
+cache; the engine keeps it or starts it over.
 
 ## Install
 
@@ -30,7 +36,7 @@ The CLI ships in the image too: `kubectl exec dagger-0 -- dagger core version`.
 
 ## Security
 
-The engine runs containers itself (runc, CNI networking, cgroup nesting), so like upstream's
+The engine runs containers itself (crun, CNI networking, cgroup nesting), so like upstream's
 engine it runs as root in a privileged container. Anyone who can exec into the pod can run any
 container on its node: limit `pods/exec` on this namespace to the people and CI identities that
 run pipelines, and schedule the engine on nodes meant for build workloads (`nodeSelector`,

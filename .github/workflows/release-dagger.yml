@@ -44,14 +44,30 @@ jobs:
       - name: Install gate (kind)
         run: |
           set -o pipefail
-          helm install rtest "${CHART_DIR}" -f "${CHART_DIR}/ci/default-values.yaml" --wait --timeout 10m
+          # The last 0.21 chart with a used cache on its volume, then this one over it.
+          helm install rtest oci://ghcr.io/quenchworks/charts/dagger --version 1.0.2026122300 -f "${CHART_DIR}/ci/default-values.yaml" --wait --timeout 10m
+          kubectl exec rtest-dagger-0 -- dagger --progress=plain -c 'container | from cgr.dev/chainguard/busybox:latest | with-exec -- echo old | stdout' | tee /tmp/out0.txt
+          grep -qx old /tmp/out0.txt
+          helm upgrade rtest "${CHART_DIR}" -f "${CHART_DIR}/ci/default-values.yaml" --wait --timeout 10m
           kubectl rollout status statefulset/rtest-dagger --timeout=300s
+          kubectl exec rtest-dagger-0 -- dagger version | tee /tmp/ver.txt
+          grep -q "v$(awk '/^appVersion:/{gsub(/"/,"",$2); print $2}' "${CHART_DIR}/Chart.yaml")" /tmp/ver.txt
           img="$(awk '/^  repository:/{r=$2} /^  digest:/{gsub(/"/,"",$2); d=$2} END{print r "@" d}' "${CHART_DIR}/values.yaml")"
           run='container | from cgr.dev/chainguard/busybox:latest | with-exec -- echo quench | stdout'
           # 1. The CLI inside the pod, on the engine's socket: proves runc, CNI and
           #    the overlay snapshotter work in the pod's security context.
           kubectl exec rtest-dagger-0 -- dagger --progress=plain -c "$run" | tee /tmp/out1.txt
           grep -qx quench /tmp/out1.txt
+          #    And a Go module on the built-in SDK.
+          kubectl exec -i rtest-dagger-0 -- sh -c 'mkdir -p /tmp/m && cd /tmp/m && cat > main.go' <<'EOF'
+          package main
+
+          type Hello struct{}
+
+          func (m *Hello) Echo(s string) string { return s }
+          EOF
+          kubectl exec rtest-dagger-0 -- sh -c 'cd /tmp/m && echo "{\"name\":\"hello\",\"engineVersion\":\"v1.0.0\",\"sdk\":{\"source\":\"go\"}}" > dagger.json && dagger --progress=plain call -m . echo --s=quench' | tee /tmp/out3.txt
+          grep -qx quench /tmp/out3.txt
           # 2. The documented client path: a CLI outside the cluster over kube-pod://
           #    (kubectl exec into the pod's buildctl, which is dial-stdio).
           docker pull -q "$img" >/dev/null
