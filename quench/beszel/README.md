@@ -24,7 +24,7 @@ token in a Secret, then:
 
 ```bash
 kubectl create secret generic beszel-agent --from-literal=key='ssh-ed25519 AAAA...' --from-literal=token='...'
-helm upgrade mon oci://ghcr.io/quenchworks/charts/beszel --reuse-values \
+helm upgrade mon oci://ghcr.io/quenchworks/charts/beszel --reset-then-reuse-values \
   --set agent.enabled=true --set agent.existingSecret=beszel-agent
 ```
 

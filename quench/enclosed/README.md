@@ -21,7 +21,7 @@ To require a sign-in for creating notes (reading still needs only the link):
 
 ```bash
 HASH=$(htpasswd -bnBC 10 "" 'your-password' | cut -d: -f2)
-helm upgrade enclosed oci://ghcr.io/quenchworks/charts/enclosed -n enclosed --reuse-values \
+helm upgrade enclosed oci://ghcr.io/quenchworks/charts/enclosed -n enclosed --reset-then-reuse-values \
   --set "auth.users[0]=you@example.com:$HASH"
 ```
 

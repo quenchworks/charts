@@ -299,7 +299,7 @@ Reach Harbor over a port-forward. Forward the proxy Service, and trust the
 port-forward host for the UI login CSRF check:
 
 ```bash
-helm upgrade reg oci://ghcr.io/quenchworks/charts/harbor --reuse-values \
+helm upgrade reg oci://ghcr.io/quenchworks/charts/harbor --reset-then-reuse-values \
   --set core.csrfTrustedOrigins[0]=127.0.0.1:8080
 kubectl port-forward svc/reg-harbor 8080:80   # then open http://127.0.0.1:8080/
 ```
@@ -308,7 +308,7 @@ Enable the Trivy scanner. Core registers the adapter as the default scanner
 (`WITH_TRIVY=true`); the adapter downloads the Trivy DB at runtime:
 
 ```bash
-helm upgrade reg oci://ghcr.io/quenchworks/charts/harbor --reuse-values \
+helm upgrade reg oci://ghcr.io/quenchworks/charts/harbor --reset-then-reuse-values \
   --set trivy.enabled=true
 ```
 
@@ -316,7 +316,7 @@ Enable metrics. The exporter serves `:8001/metrics`; core/registry/jobservice
 expose their own metrics ports too:
 
 ```bash
-helm upgrade reg oci://ghcr.io/quenchworks/charts/harbor --reuse-values \
+helm upgrade reg oci://ghcr.io/quenchworks/charts/harbor --reset-then-reuse-values \
   --set metrics.enabled=true
 ```
 

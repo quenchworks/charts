@@ -12,7 +12,7 @@ helm install chores oci://ghcr.io/quenchworks/charts/donetick --set publicUrl=ht
   --set ingress.enabled=true --set 'ingress.hosts[0].host=chores.example.com' \
   --set 'ingress.tls[0].hosts[0]=chores.example.com' --set 'ingress.tls[0].secretName=chores-tls'
 # sign up in the web UI, then close signups:
-helm upgrade chores oci://ghcr.io/quenchworks/charts/donetick --reuse-values --set signups=false
+helm upgrade chores oci://ghcr.io/quenchworks/charts/donetick --reset-then-reuse-values --set signups=false
 ```
 
 ## Configuration

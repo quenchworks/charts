@@ -31,7 +31,7 @@ Create a reusable setup key in the dashboard, store it in a Secret, and enable t
 
 ```bash
 kubectl create secret generic netbird-router --from-literal=setup-key=<key>
-helm upgrade vpn oci://ghcr.io/quenchworks/charts/netbird --reuse-values \
+helm upgrade vpn oci://ghcr.io/quenchworks/charts/netbird --reset-then-reuse-values \
   --set router.enabled=true --set router.setupKey.existingSecret=netbird-router
 ```
 

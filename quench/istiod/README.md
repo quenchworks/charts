@@ -54,7 +54,7 @@ waypoint: an Envoy proxy that runs the QuenchWorks `istio-proxyv2` image at the 
 
 ```sh
 helm install gateway-api-crds oci://ghcr.io/quenchworks/charts/gateway-api-crds   # once per cluster
-helm upgrade istiod oci://ghcr.io/quenchworks/charts/istiod -n istio-system --reuse-values \
+helm upgrade istiod oci://ghcr.io/quenchworks/charts/istiod -n istio-system --reset-then-reuse-values \
   --set waypoint.enabled=true
 ```
 

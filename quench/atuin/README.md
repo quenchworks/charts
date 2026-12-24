@@ -16,7 +16,7 @@ On each machine, set `sync_address` in `~/.config/atuin/config.toml` to the serv
 once your account exists:
 
 ```bash
-helm upgrade atuin oci://ghcr.io/quenchworks/charts/atuin --reuse-values --set openRegistration=false
+helm upgrade atuin oci://ghcr.io/quenchworks/charts/atuin --reset-then-reuse-values --set openRegistration=false
 ```
 
 ## Values

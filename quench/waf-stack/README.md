@@ -28,7 +28,7 @@ kubectl -n waf logs -l app.kubernetes.io/name=haproxy --tail=-1 | grep waf=deny
 `rules=` lists the numbers of the rules that matched. When the list is clean, block:
 
 ```sh
-helm upgrade waf oci://ghcr.io/quenchworks/charts/waf-stack -n waf --reuse-values --set global.waf.mode=block
+helm upgrade waf oci://ghcr.io/quenchworks/charts/waf-stack -n waf --reset-then-reuse-values --set global.waf.mode=block
 ```
 
 ## Before you rely on it

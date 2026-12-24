@@ -26,7 +26,7 @@ done
 To serve a home or office network, give the service an address there and hand it out as the DNS server in your router:
 
 ```sh
-helm upgrade dns oci://ghcr.io/quenchworks/charts/dns-filter-stack -n dns --reuse-values \
+helm upgrade dns oci://ghcr.io/quenchworks/charts/dns-filter-stack -n dns --reset-then-reuse-values \
   --set blocky.service.type=LoadBalancer --set blocky.service.externalTrafficPolicy=Local
 ```
 

@@ -47,7 +47,7 @@ $E keytool -importcert -noprompt -alias managementca -file /tmp/tls/ca.pem -keys
 for f in tlsserver truststore superadmin; do $E base64 /tmp/tls/$f.p12 | base64 -d > $f.p12; done
 kubectl create secret generic ejbca-tls --from-file=keystore.p12=tlsserver.p12 \
   --from-file=truststore.p12=truststore.p12 --from-literal=password="$TLS_PASS"
-helm upgrade ejbca oci://ghcr.io/quenchworks/charts/ejbca --reuse-values --set tls.existingSecret=ejbca-tls
+helm upgrade ejbca oci://ghcr.io/quenchworks/charts/ejbca --reset-then-reuse-values --set tls.existingSecret=ejbca-tls
 ```
 
 Import `superadmin.p12` into your browser and open `https://<host>:8443/ejbca/adminweb/`. The keystore and the

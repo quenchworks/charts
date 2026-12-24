@@ -23,7 +23,7 @@ helm install media oci://ghcr.io/quenchworks/charts/yamtrack \
 Open `/accounts/signup/` and create your account. Sign-up is open to anyone who reaches Yamtrack until you close it:
 
 ```bash
-helm upgrade media oci://ghcr.io/quenchworks/charts/yamtrack --reuse-values --set-string settings.REGISTRATION=False
+helm upgrade media oci://ghcr.io/quenchworks/charts/yamtrack --reset-then-reuse-values --set-string settings.REGISTRATION=False
 ```
 
 ## Configuration
