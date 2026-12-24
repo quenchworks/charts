@@ -1,0 +1,104 @@
+# node-health-stack: alerts and a dashboard for the nodes of the cluster. Every value of the component charts works under its
+# name. A cordoned node raises no NodeNotReady: kubectl cordon it before planned work.
+
+alerts:
+  # NodeNotReady: for this many minutes
+  notReadyAfterMinutes: 5
+  # NodeDiskAlmostFull: less than this much of a disk is free, in percent
+  diskFreePercent: 10
+  # NodeMemoryLow: less than this much memory is available, in percent
+  memoryFreePercent: 5
+
+# more rules for Prometheus, as in the "groups" list of a rule file
+ruleGroups: []
+
+# Reads the kernel log of each node. /dev/kmsg needs a privileged container. Turn it off if the cluster already runs one,
+# for example with node-maintenance-stack: the problems it reports on the node still raise their alert here.
+node-problem-detector:
+  enabled: true
+
+node-exporter:
+  # disks, memory and clock need neither the network nor the process list of the host
+  hostNetwork: false
+  hostPID: false
+
+kube-state-metrics:
+  # prometheusYaml below names it
+  fullnameOverride: node-kube-state-metrics
+  # Only nodes. This chart brings the ClusterRole: it may read nodes and nothing else.
+  extraArgs:
+    - --resources=nodes
+  rbac:
+    create: false
+
+prometheus:
+  # the Role of this chart names it
+  fullnameOverride: node-prometheus
+  config:
+    prometheusYaml: |
+      global:
+        scrape_interval: 30s
+        evaluation_interval: 30s
+      rule_files: [/etc/prometheus-rules/*.yml]
+      alerting:
+        alertmanagers:
+          - static_configs: [{ targets: ["node-alertmanager:9093"] }]
+      scrape_configs:
+        - job_name: kube-state-metrics
+          # keep the node that a metric is about
+          honor_labels: true
+          static_configs: [{ targets: ["node-kube-state-metrics:8080"] }]
+        # node-exporter and node-problem-detector, on every node
+        - job_name: nodes
+          kubernetes_sd_configs: [{ role: pod, namespaces: { own_namespace: true } }]
+          relabel_configs:
+            - { source_labels: [__meta_kubernetes_pod_label_app_kubernetes_io_name], regex: "node-exporter|node-problem-detector", action: keep }
+            - { source_labels: [__meta_kubernetes_pod_container_port_name], regex: metrics, action: keep }
+            - { source_labels: [__meta_kubernetes_pod_label_app_kubernetes_io_name], target_label: job }
+            - { source_labels: [__meta_kubernetes_pod_node_name], target_label: node }
+            - { source_labels: [__meta_kubernetes_pod_node_name], target_label: instance }
+        - job_name: alertmanager
+          static_configs: [{ targets: ["node-alertmanager:9093"] }]
+    # a changed limit takes effect without a restart
+    extraArgs: ["--enable-feature=auto-reload-config"]
+  extraVolumes:
+    - { name: rules, configMap: { name: node-stack-rules } }
+    # the token that finds the Pods of this stack
+    - name: token
+      projected:
+        sources:
+          - serviceAccountToken: { path: token, expirationSeconds: 3607 }
+          - configMap: { name: kube-root-ca.crt, items: [{ key: ca.crt, path: ca.crt }] }
+          - downwardAPI: { items: [{ path: namespace, fieldRef: { fieldPath: metadata.namespace } }] }
+  extraVolumeMounts:
+    - { name: rules, mountPath: /etc/prometheus-rules, readOnly: true }
+    - { name: token, mountPath: /var/run/secrets/kubernetes.io/serviceaccount, readOnly: true }
+  persistence:
+    size: 4Gi
+
+alertmanager:
+  # prometheusYaml above names it
+  fullnameOverride: node-alertmanager
+  # NOBODY IS TOLD until you add a receiver here: https://prometheus.io/docs/alerting/latest/configuration/#receiver
+  alertmanagerConfig: |
+    route:
+      receiver: nobody
+      group_by: [node]
+      group_wait: 30s
+      group_interval: 5m
+      repeat_interval: 24h
+    receivers:
+      - name: nobody
+
+grafana:
+  enabled: true
+  datasources: []
+  # the data source and the dashboard come from this chart on every start
+  persistence:
+    enabled: false
+  extraVolumes:
+    - { name: nodes, configMap: { name: node-stack-grafana } }
+  extraVolumeMounts:
+    - { name: nodes, mountPath: /etc/grafana/provisioning/datasources/nodes.yaml, subPath: datasource.yaml, readOnly: true }
+    - { name: nodes, mountPath: /etc/grafana/provisioning/dashboards/nodes.yaml, subPath: provider.yaml, readOnly: true }
+    - { name: nodes, mountPath: /var/lib/grafana/dashboards/nodes.json, subPath: nodes.json, readOnly: true }

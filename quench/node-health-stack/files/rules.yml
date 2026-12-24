@@ -1,0 +1,78 @@
+groups:
+  - name: node-health-stack
+    rules:
+      # someone who cordons a node knows about it
+      - alert: NodeNotReady
+        expr: |
+          max by (node) (kube_node_status_condition{condition="Ready",status="true"}) == 0
+          unless on (node) max by (node) (kube_node_spec_unschedulable) == 1
+        for: __NOTREADY__m
+        labels: { severity: critical }
+        annotations:
+          summary: "Node {{ $labels.node }} is not ready"
+          description: "Kubernetes moves its Pods away or cannot start new ones: kubectl describe node {{ $labels.node }}"
+      # Kubernetes sets the first four, node-problem-detector the others. A list, because "true" is good news for some
+      # conditions of other tools.
+      - alert: NodeHasProblem
+        expr: |
+          max by (node, condition) (kube_node_status_condition{status="true",condition=~"MemoryPressure|DiskPressure|PIDPressure|NetworkUnavailable|KernelDeadlock|ReadonlyFilesystem|XfsShutdown|CperHardwareErrorFatal"}) == 1
+        for: 2m
+        labels: { severity: critical }
+        annotations:
+          summary: "Node {{ $labels.node }} reports {{ $labels.condition }}"
+          description: "See the message: kubectl describe node {{ $labels.node }}"
+      # an event in the kernel log, not a state: it ends 15 minutes after the last one
+      - alert: NodeKernelProblem
+        expr: |
+          sum by (node, reason) (increase(problem_counter{reason=~"TaskHung|KernelOops|Ext4Error|IOError|MemoryReadError|CperHardwareErrorRecoverable|UnregisterNetDevice"}[15m])) > 0
+        for: 0m
+        labels: { severity: warning }
+        annotations:
+          summary: "The kernel of node {{ $labels.node }} reports {{ $labels.reason }}"
+          description: "See the line: kubectl get events -A --field-selector reason={{ $labels.reason }}"
+      # one disk can be mounted in many places
+      - alert: NodeDiskAlmostFull
+        expr: |
+          min by (node, device) (100 * node_filesystem_avail_bytes{fstype!~"tmpfs|ramfs|rootfs"} / (node_filesystem_size_bytes > 0)) < __DISK__
+        for: 5m
+        labels: { severity: warning }
+        annotations:
+          summary: "Disk {{ $labels.device }} of node {{ $labels.node }} is almost full"
+          description: "{{ $value | printf \"%.1f\" }}% is free. A full disk stops new Pods and can break the ones that run."
+      - alert: NodeMemoryLow
+        expr: |
+          max by (node) (100 * node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes) < __MEMORY__
+        for: 10m
+        labels: { severity: warning }
+        annotations:
+          summary: "Node {{ $labels.node }} is almost out of memory"
+          description: "{{ $value | printf \"%.1f\" }}% is available. The kernel will soon kill processes. See who uses it: kubectl top pod -A --sort-by=memory"
+      # 16 seconds is the error at which the kernel itself stops trusting its clock
+      - alert: NodeClockWrong
+        expr: |
+          max by (node) (node_timex_sync_status) == 0 and on (node) max by (node) (node_timex_maxerror_seconds) >= 16
+        for: 15m
+        labels: { severity: warning }
+        annotations:
+          summary: "The clock of node {{ $labels.node }} is not synchronized"
+          description: "Wrong time breaks logins, TLS and databases. Check chrony, systemd-timesyncd or ntpd on the node."
+      - alert: NodeNotMeasured
+        expr: |
+          max by (node) (kube_node_info{os_image!~"Windows.*"})
+          unless on (node) max by (node) (up{job="node-exporter"}) == 1
+          unless on (node) max by (node) (kube_node_status_condition{condition="Ready",status="true"}) == 0
+          unless on (node) max by (node) (kube_node_spec_unschedulable) == 1
+        for: 15m
+        labels: { severity: warning }
+        annotations:
+          summary: "Node {{ $labels.node }} is not measured"
+          description: "node-exporter does not run there or does not answer, so a full disk or low memory goes unnoticed."
+      # without these metrics the first two alerts are silent
+      - alert: NodeMonitoringDown
+        expr: |
+          absent(up{job="kube-state-metrics"} == 1)
+        for: 5m
+        labels: { severity: critical }
+        annotations:
+          summary: "The nodes are not being watched"
+          description: "Prometheus gets nothing from kube-state-metrics, so it does not see a node that fails."
