@@ -1,0 +1,98 @@
+groups:
+  - name: ingress-health-stack-names
+    rules:
+      # One name for the same thing in every gateway. A site is a host of ingress-nginx, a router of Traefik, or a listener
+      # of an Envoy Gateway: Envoy counts the errors that it answers itself only there.
+      - record: site:requests:rate5m
+        expr: |
+          sum by (gateway, gateway_namespace, namespace, site) (
+            label_replace(rate(nginx_ingress_controller_requests[5m]), "site", "$1", "host", "(.+)")
+            or label_replace(rate(traefik_router_requests_total[5m]), "site", "$1", "router", "(.+)")
+            or label_join(rate(envoy_http_downstream_rq_xx{envoy_http_conn_manager_prefix=~"https?-.+"}[5m]), "site", "/", "owner", "envoy_http_conn_manager_prefix")
+          )
+      - record: site:errors:rate5m
+        expr: |
+          sum by (gateway, gateway_namespace, namespace, site) (
+            label_replace(rate(nginx_ingress_controller_requests{status=~"5.."}[5m]), "site", "$1", "host", "(.+)")
+            or label_replace(rate(traefik_router_requests_total{code=~"5.."}[5m]), "site", "$1", "router", "(.+)")
+            or label_join(rate(envoy_http_downstream_rq_xx{envoy_http_conn_manager_prefix=~"https?-.+", envoy_response_code_class="5"}[5m]), "site", "/", "owner", "envoy_http_conn_manager_prefix")
+          )
+      # 95 of 100 answers take at most this long. A WebSocket (101) stays open for hours and is no slow answer.
+      - record: site:answer_seconds:p95_5m
+        expr: |
+          histogram_quantile(0.95, sum by (gateway, gateway_namespace, namespace, site, le) (
+            label_replace(rate(nginx_ingress_controller_request_duration_seconds_bucket{status!="101"}[5m]), "site", "$1", "host", "(.+)")
+            or label_replace(rate(traefik_router_request_duration_seconds_bucket{code!="101"}[5m]), "site", "$1", "router", "(.+)")
+          ))
+          or histogram_quantile(0.95, sum by (gateway, gateway_namespace, namespace, site, le) (
+            label_join(rate(envoy_http_downstream_rq_time_bucket{envoy_http_conn_manager_prefix=~"https?-.+"}[5m]), "site", "/", "owner", "envoy_http_conn_manager_prefix")
+          )) / 1000
+  - name: ingress-health-stack
+    rules:
+      - alert: SiteFailing
+        expr: |
+          100 * site:errors:rate5m{site!~"__IGNORE__"} / site:requests:rate5m > __ERRORS__
+          and site:errors:rate5m * 300 >= __MINERRORS__
+        for: __FAILING__m
+        labels: { severity: critical }
+        annotations:
+          summary: "{{ $value | printf \"%.0f\" }}% of the answers of {{ $labels.site }} are errors"
+          description: "Visitors get a 5xx page. 502, 503 and 504 mean that the gateway found no Pod, or got no answer from it: look at the app and its Service. 500 comes from the app itself."
+      - alert: SiteSlow
+        expr: |
+          site:answer_seconds:p95_5m{site!~"__IGNORE__"} > __SLOW__
+          and site:requests:rate5m * 300 >= 20
+        for: __FAILING__m
+        labels: { severity: warning }
+        annotations:
+          summary: "One answer in 20 of {{ $labels.site }} takes longer than {{ $value | printf \"%.1f\" }} seconds"
+          description: "Look at the app: its CPU limit, its database, or a service that it waits for."
+      # A site that nobody can reach raises no errors: DNS, the certificate, the load balancer or its Ingress are broken.
+      - alert: SiteSilent
+        expr: |
+          avg_over_time(site:requests:rate5m{site!~"__IGNORE__"}[1h] offset __OFFSET__m) * 60 > __MINREQUESTS__
+          unless site:requests:rate5m > 0
+        for: __SILENT__m
+        labels: { severity: warning }
+        annotations:
+          summary: "{{ $labels.site }} gets no requests any more, before it had {{ $value | printf \"%.0f\" }} per minute"
+          description: "Can visitors reach it? Check DNS, the certificate, the load balancer, and that its Ingress or route still exists. After about an hour this alert ends by itself."
+      - alert: GatewayDown
+        expr: up{job="gateways"} == 0
+        for: 3m
+        labels: { severity: critical }
+        annotations:
+          summary: "{{ $labels.gateway }} Pod {{ $labels.gateway_namespace }}/{{ $labels.gateway_pod }} does not answer"
+          description: "It crashes or hangs. If it works, its metrics are off: turn on metrics.enabled in the Traefik chart, or let Prometheus reach it through your NetworkPolicy."
+      - alert: GatewayGone
+        expr: |
+          group by (gateway, gateway_namespace) (present_over_time(up{job="gateways"}[1h]))
+          unless group by (gateway, gateway_namespace) (up{job="gateways"})
+        for: 3m
+        labels: { severity: critical }
+        annotations:
+          summary: "{{ $labels.gateway }} in {{ $labels.gateway_namespace }} has no Pod left"
+          description: "None of its sites can be reached. If you removed it, this alert ends within an hour."
+      - alert: NoGatewayFound
+        expr: absent(up{job="gateways"})
+        for: 10m
+        labels: { severity: warning }
+        annotations:
+          summary: "No ingress-nginx, Traefik or Envoy Gateway Pod was found, so no site is watched"
+          description: "The stack looks for the label app.kubernetes.io/name (ingress-nginx, traefik or envoy) and a port named metrics."
+      - alert: RequestsNotCounted
+        expr: |
+          up{job="gateways", gateway="ingress-nginx"} == 1
+          unless on (instance) nginx_ingress_controller_build_info
+        for: 5m
+        labels: { severity: warning }
+        annotations:
+          summary: "ingress-nginx in {{ $labels.gateway_namespace }} runs, but does not count its requests"
+          description: "Set controller.metrics.enabled=true in its chart. Until then none of its sites is watched."
+      - alert: ConfigRefused
+        expr: nginx_ingress_controller_config_last_reload_successful == 0
+        for: 5m
+        labels: { severity: critical }
+        annotations:
+          summary: "nginx refuses its new configuration in {{ $labels.gateway_namespace }}"
+          description: "It serves the old one, so no change to an Ingress takes effect. The log of {{ $labels.gateway_pod }} names the line."

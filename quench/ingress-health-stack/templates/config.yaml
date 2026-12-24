@@ -1,0 +1,52 @@
+{{- $labels := include "quench-common.labels" . -}}
+{{- $a := .Values.alerts -}}
+{{- $rules := .Files.Get "files/rules.yml"
+      | replace "__ERRORS__" (toString $a.errorPercent)
+      | replace "__MINERRORS__" (toString (int $a.minErrors))
+      | replace "__SLOW__" (toString $a.slowSeconds)
+      | replace "__FAILING__" (toString (int $a.failingAfterMinutes))
+      | replace "__SILENT__" (toString (int $a.silentAfterMinutes))
+      | replace "__OFFSET__" (toString (add 5 (int $a.silentAfterMinutes)))
+      | replace "__MINREQUESTS__" (toString $a.minRequestsPerMinute)
+      | replace "\"__IGNORE__\"" (toJson (join "|" $a.ignoreSites)) -}}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: ingress-health-stack-rules
+  labels:
+    {{- $labels | nindent 4 }}
+data:
+  sites.yml: |
+    {{- $rules | nindent 4 }}
+  {{- with .Values.ruleGroups }}
+  yours.yml: |
+    groups:
+      {{- toYaml . | nindent 6 }}
+  {{- end }}
+{{- if .Values.grafana.enabled }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: ingress-health-stack-grafana
+  labels:
+    {{- $labels | nindent 4 }}
+data:
+  datasource.yaml: |
+    apiVersion: 1
+    datasources:
+      - name: Prometheus
+        type: prometheus
+        uid: prometheus
+        access: proxy
+        url: http://ingress-health-prometheus:{{ .Values.prometheus.service.port }}
+        isDefault: true
+  provider.yaml: |
+    apiVersion: 1
+    providers:
+      - name: sites
+        type: file
+        options: { path: /var/lib/grafana/dashboards }
+  sites.json: |
+    {{- .Files.Get "files/sites.json" | nindent 4 }}
+{{- end }}

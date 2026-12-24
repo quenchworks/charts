@@ -1,0 +1,108 @@
+# ingress-health-stack: alerts and a dashboard for every site behind ingress-nginx, Traefik and Envoy Gateway. Every value of
+# the component charts works under its name.
+
+alerts:
+  # SiteFailing: this many percent of the answers are 5xx errors, and at least minErrors came in 5 minutes
+  errorPercent: 5
+  minErrors: 10
+  # SiteSlow: one answer in 20 takes longer than this. At most 10, the highest that the gateways count exactly
+  slowSeconds: 2
+  # SiteFailing and SiteSlow: for this many minutes
+  failingAfterMinutes: 5
+  # SiteSilent: no request for this many minutes, on a site that had minRequestsPerMinute before
+  silentAfterMinutes: 10
+  minRequestsPerMinute: 30
+  # Regular expressions. These sites never raise SiteFailing, SiteSlow or SiteSilent
+  ignoreSites: []
+
+# more rules for Prometheus, as in the "groups" list of a rule file
+ruleGroups: []
+
+prometheus:
+  # the ClusterRole of this chart names it
+  fullnameOverride: ingress-health-prometheus
+  config:
+    prometheusYaml: |
+      global:
+        scrape_interval: 30s
+        evaluation_interval: 30s
+      rule_files: [/etc/prometheus-rules/*.yml]
+      alerting:
+        alertmanagers:
+          - static_configs: [{ targets: ["ingress-health-alertmanager:9093"] }]
+      scrape_configs:
+        # Finds the Pods by the labels that these gateways carry, from our charts or from upstream's, in every namespace.
+        - job_name: gateways
+          kubernetes_sd_configs: [{ role: pod }]
+          relabel_configs:
+            # Traefik from upstream's chart has its own port for metrics, and says so in an annotation
+            - source_labels: [__meta_kubernetes_pod_label_app_kubernetes_io_name, __meta_kubernetes_pod_container_port_name, __meta_kubernetes_pod_annotation_prometheus_io_scrape]
+              regex: "(ingress-nginx|envoy|traefik);metrics;.*|traefik;traefik;"
+              action: keep
+            # a finished Pod is not a broken one
+            - { source_labels: [__meta_kubernetes_pod_phase], regex: "Pending|Running", action: keep }
+            - { source_labels: [__meta_kubernetes_pod_label_app_kubernetes_io_name], target_label: gateway }
+            - { source_labels: [gateway], regex: envoy, target_label: __metrics_path__, replacement: /stats/prometheus }
+            - { source_labels: [__meta_kubernetes_namespace], target_label: gateway_namespace }
+            - { source_labels: [__meta_kubernetes_pod_name], target_label: gateway_pod }
+            # which Gateway an Envoy belongs to
+            - source_labels: [__meta_kubernetes_pod_label_gateway_envoyproxy_io_owning_gateway_namespace, __meta_kubernetes_pod_label_gateway_envoyproxy_io_owning_gateway_name]
+              separator: /
+              regex: "(.+/.+)"
+              target_label: owner
+          metric_relabel_configs:
+            - source_labels: [__name__]
+              regex: "nginx_ingress_controller_(requests|request_duration_seconds_bucket|build_info|config_last_reload_successful)|traefik_router_(requests_total|request_duration_seconds_bucket)|envoy_http_downstream_rq_(xx|time_bucket)"
+              action: keep
+        - job_name: alertmanager
+          static_configs: [{ targets: ["ingress-health-alertmanager:9093"] }]
+    # a changed limit takes effect without a restart
+    extraArgs: ["--enable-feature=auto-reload-config"]
+  extraVolumes:
+    - { name: rules, configMap: { name: ingress-health-stack-rules } }
+    # the token that finds the Pods
+    - name: token
+      projected:
+        sources:
+          - serviceAccountToken: { path: token, expirationSeconds: 3607 }
+          - configMap: { name: kube-root-ca.crt, items: [{ key: ca.crt, path: ca.crt }] }
+          - downwardAPI: { items: [{ path: namespace, fieldRef: { fieldPath: metadata.namespace } }] }
+  extraVolumeMounts:
+    - { name: rules, mountPath: /etc/prometheus-rules, readOnly: true }
+    - { name: token, mountPath: /var/run/secrets/kubernetes.io/serviceaccount, readOnly: true }
+  persistence:
+    size: 4Gi
+
+alertmanager:
+  # prometheusYaml above names it
+  fullnameOverride: ingress-health-alertmanager
+  # NOBODY IS TOLD until you add a receiver here: https://prometheus.io/docs/alerting/latest/configuration/#receiver
+  alertmanagerConfig: |
+    route:
+      receiver: nobody
+      group_by: [gateway, gateway_namespace]
+      group_wait: 30s
+      group_interval: 5m
+      repeat_interval: 24h
+    # a gateway that is gone, or does not count, explains why its sites are silent
+    inhibit_rules:
+      - source_matchers: ['alertname =~ "GatewayDown|GatewayGone|RequestsNotCounted"']
+        target_matchers: ['alertname = "SiteSilent"']
+        equal: [gateway, gateway_namespace]
+      - source_matchers: ['alertname = "GatewayGone"']
+        target_matchers: ['alertname = "NoGatewayFound"']
+    receivers:
+      - name: nobody
+
+grafana:
+  enabled: true
+  datasources: []
+  # the data source and the dashboard come from this chart on every start
+  persistence:
+    enabled: false
+  extraVolumes:
+    - { name: sites, configMap: { name: ingress-health-stack-grafana } }
+  extraVolumeMounts:
+    - { name: sites, mountPath: /etc/grafana/provisioning/datasources/sites.yaml, subPath: datasource.yaml, readOnly: true }
+    - { name: sites, mountPath: /etc/grafana/provisioning/dashboards/sites.yaml, subPath: provider.yaml, readOnly: true }
+    - { name: sites, mountPath: /var/lib/grafana/dashboards/sites.json, subPath: sites.json, readOnly: true }
