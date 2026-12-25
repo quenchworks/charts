@@ -91,7 +91,7 @@ cat > /tmp/limits.yaml <<'Y'
 alerts:
   limits:
     - { namespace: default, plan: longhorn-bad, maxAgeHours: 100000 }
-    - { namespace: default, plan: velero-good, maxAgeHours: 0.2 }
+    - { namespace: default, plan: velero-good, maxAgeHours: 0.1 }
 Y
 helm install rtest "$chart" -f "$chart/ci/default-values.yaml" -f /tmp/limits.yaml --wait --timeout 15m >/dev/null
 imgs="$(kubectl get pods -l app.kubernetes.io/instance=rtest -o jsonpath='{range .items[*]}{range .spec.containers[*]}{.image}{"\n"}{end}{end}' | sort -u)"
@@ -118,7 +118,8 @@ want() { # seconds, expected lines
   q '{__name__=~"backup:.*"}' | jq -r '.data.result[]|"\(.metric.__name__) \(.metric.tool) \(.metric.plan) \(.value[1])"' | sort
   kubectl get backups.velero.io,backups.k8up.io,replicationsources; return 1
 }
-want 1500 BackupFailed/{velero-bad,k8up-bad,volsync-bad,pg-bad,longhorn-bad} || fail "the wrong alerts are active"
+# VolSync gives up after 8 tries, about 21 minutes, and the alert waits 5 more
+want 2100 BackupFailed/{velero-bad,k8up-bad,volsync-bad,pg-bad,longhorn-bad} || fail "the wrong alerts are active"
 
 n=0
 while IFS= read -r e; do
