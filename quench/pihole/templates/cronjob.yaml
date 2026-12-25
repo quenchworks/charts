@@ -1,0 +1,58 @@
+{{- if .Values.listUpdate.enabled }}
+# Downloads the block lists again, as upstream's weekly cron does, through Pi-hole's own API. The update itself
+# always ends with "Done", so the Job reads the state of each list and fails when one could not be downloaded.
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: {{ printf "%s-lists" (include "quench-common.fullname" . | trunc 46 | trimSuffix "-") }}
+  labels:
+    {{- include "quench-common.labels" . | nindent 4 }}
+    app.kubernetes.io/component: list-update
+spec:
+  schedule: {{ .Values.listUpdate.schedule | quote }}
+  timeZone: {{ .Values.timezone | quote }}
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 2
+      activeDeadlineSeconds: 3600
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/name: pihole-list-update   # not the server's labels: the Service must not pick this pod
+        spec:
+          restartPolicy: Never
+          automountServiceAccountToken: false
+          enableServiceLinks: false
+          securityContext:
+            {{- include "quench-common.podSecurityContext" . | nindent 12 }}
+          {{- include "quench-common.podSpecFields" . | nindent 10 }}
+          containers:
+            - name: lists
+              image: {{ include "quench-common.image" . }}
+              imagePullPolicy: {{ .Values.image.pullPolicy }}
+              securityContext:
+                {{- include "quench-common.containerSecurityContext" . | nindent 16 }}
+              command: [/bin/bash, -euo, pipefail, -c]
+              args:
+                - |
+                  call() { curl -fsS -m 3000 -H "sid: $sid" "$@"; }
+                  sid=$(jq -n '{password: env.PASSWORD}' | curl -fsS -m 30 --data-binary @- "$API/auth" | jq -er .session.sid)
+                  trap 'call -X DELETE "$API/auth" || true' EXIT
+                  call -X POST "$API/action/gravity" >/dev/null
+                  out=$(call "$API/lists" | jq -r '.lists[] | select(.enabled) | "\(.address): \(.number) domains, \(if .status == 1 or .status == 2 then "up to date" else "NOT DOWNLOADED" end)"')
+                  echo "$out"
+                  case "$out" in *"NOT DOWNLOADED"*) exit 1 ;; esac
+              env:
+                - { name: API, value: {{ printf "http://%s:%d/api" (include "quench-common.fullname" .) (int .Values.service.port) | quote }} }
+                - name: PASSWORD
+                  valueFrom:
+                    secretKeyRef:
+                      name: {{ include "pihole.secretName" . }}
+                      key: {{ .Values.auth.existingSecretPasswordKey }}
+              resources:
+                requests: { cpu: 10m, memory: 32Mi }
+                limits: { memory: 64Mi }
+{{- end }}

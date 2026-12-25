@@ -72,16 +72,24 @@ jobs:
           for i in $(seq 36); do n=$(listed); [ "$n" -gt 1000 ] && break; sleep 5; done
           echo "  $n domains from the default block list"
           [ "$n" -gt 1000 ]
+          # the weekly update: fine with the default list, failed with a dead one beside it
+          kubectl create job --from=cronjob/ph-pihole-lists good
+          kubectl wait job/good --for=condition=Complete --timeout=300s; kubectl logs job/good
+          curl -fsS -X POST -H "sid: $sid" "http://127.0.0.1:18080/api/lists?type=block" -d '{"address":"http://127.0.0.1:9/none.txt"}' >/dev/null
+          kubectl create job --from=cronjob/ph-pihole-lists dead --dry-run=client -o json | jq '.spec.backoffLimit = 0' | kubectl create -f -
+          kubectl wait job/dead --for=condition=Failed --timeout=300s; kubectl logs job/dead | tee /tmp/dead.log
+          [ "$(grep -c 'NOT DOWNLOADED$' /tmp/dead.log)" = 1 ]
           kill $pf; kubectl delete pod -l app.kubernetes.io/instance=ph --wait
           kubectl rollout status deploy/ph-pihole --timeout=600s
           blocked 30
-          echo "install gate OK: pi.hole over UDP and TCP through the Service, API login (bad password 401), a deny rule blocks, the default block list is taken in, and it survives a pod replacement"
+          echo "install gate OK: pi.hole over UDP and TCP through the Service, API login (bad password 401), a deny rule blocks, the default block list is taken in, the weekly update runs and reports a dead list, and it survives a pod replacement"
 
       - name: Why the install gate failed
         if: failure()
         run: |
           kubectl get pods,pvc,endpoints -o wide || true
           kubectl logs deploy/ph-pihole --tail=200 || true
+          kubectl logs -l app.kubernetes.io/name=pihole-list-update --tail=50 || true
           kubectl describe pod -l app.kubernetes.io/instance=ph | tail -30 || true
           cat /tmp/pf.log 2>/dev/null || true
           kubectl get events -A --sort-by=.lastTimestamp | tail -40 || true

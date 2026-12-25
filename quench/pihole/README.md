@@ -34,8 +34,18 @@ What differs from upstream's container:
 | `service.dnsPort` / `service.port` | `53` / `80` | DNS (UDP and TCP) and the web UI |
 | `dns.upstreams` | Quad9 | Where unblocked queries go |
 | `auth.password` / `auth.existingSecret` | generated | The web UI and API password |
+| `listUpdate.enabled` / `.schedule` | `true` / `37 3 * * 0` | Downloads the block lists again every Sunday. The Job fails when one could not be downloaded |
 | `persistence.size` | `2Gi` | `/etc/pihole`: config, gravity and query databases |
 | `ingress.*` | off | The web UI with TLS |
+
+## Upgrading to 1.2
+
+Block lists are now downloaded again once a week. Before, they were loaded at the first start and never
+again. To load them right after the upgrade, run the job once:
+
+```sh
+kubectl create job --from=cronjob/<release>-pihole-lists lists-now
+```
 
 ## Upgrading to 1.1 (Pi-hole 2026.12)
 
@@ -47,4 +57,5 @@ now lives in memory only: restarting the pod during the timer turns blocking bac
 
 Every release installs the chart on kind and, from a pod in the cluster, resolves `pi.hole` over UDP and TCP
 through the Service, logs in to the API with the configured password, adds a deny rule and checks that the
-name then resolves to 0.0.0.0, and that the rule survives a pod replacement.
+name then resolves to 0.0.0.0, and that the rule survives a pod replacement. It also checks that the default
+block list is taken in, and runs the weekly update once with that list and once with a dead one, which must fail.
