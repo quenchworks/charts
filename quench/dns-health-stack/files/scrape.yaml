@@ -1,0 +1,25 @@
+scrape_configs:
+  # every DNS Pod, asked directly
+__PODS__
+  # the way that the apps take
+  - job_name: dns-service
+    metrics_path: /probe
+    params: { module: [inside] }
+    kubernetes_sd_configs: [{ role: service, namespaces: { names: [kube-system] } }]
+    relabel_configs:
+      - { source_labels: [__meta_kubernetes_service_label_k8s_app, __meta_kubernetes_service_port_name], regex: "kube-dns;dns", action: keep }
+      # a headless copy of the Service has no IP
+      - { source_labels: [__meta_kubernetes_service_cluster_ip], regex: "None|", action: drop }
+      - { source_labels: [__meta_kubernetes_service_cluster_ip, __meta_kubernetes_service_port_number], regex: "([^:]+);(.+)", target_label: __param_target, replacement: "$1:$2" }
+      - { source_labels: [__meta_kubernetes_service_cluster_ip, __meta_kubernetes_service_port_number], regex: "(.*:.*);(.+)", target_label: __param_target, replacement: "[$1]:$2" }
+      - { source_labels: [__param_target], target_label: instance }
+      - { source_labels: [__meta_kubernetes_service_name], target_label: service }
+      - { target_label: __address__, replacement: "127.0.0.1:9115" }
+  - job_name: coredns
+    kubernetes_sd_configs: [{ role: pod, namespaces: { names: [kube-system] } }]
+    relabel_configs:
+      - { source_labels: [__meta_kubernetes_pod_label_k8s_app, __meta_kubernetes_pod_container_port_name], regex: "kube-dns;metrics", action: keep }
+      - { source_labels: [__meta_kubernetes_pod_name], target_label: pod }
+      - { source_labels: [__meta_kubernetes_pod_node_name], target_label: node }
+    metric_relabel_configs:
+      - { source_labels: [__name__], regex: "coredns_(dns_requests_total|dns_responses_total|cache_hits_total|cache_requests_total|reload_failed_total|build_info)", action: keep }

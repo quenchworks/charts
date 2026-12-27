@@ -1,0 +1,56 @@
+groups:
+  - name: dns-health-stack
+    rules:
+      - alert: ClusterDnsDown
+        expr: probe_success{job="dns-service"} == 0
+        for: 1m
+        labels: { severity: critical }
+        annotations:
+          summary: "The DNS of the cluster does not answer"
+          description: "No app can find another one by its name. Look at the DNS Pods: kubectl -n kube-system get pods -l k8s-app=kube-dns"
+      - alert: DnsPodBroken
+        expr: probe_success{job="dns-inside"} == 0
+        for: 2m
+        labels: { severity: critical }
+        annotations:
+          summary: "The DNS Pod {{ $labels.pod }} does not answer"
+          description: "A part of all lookups fails or waits for seconds, which looks like random trouble in every app. It runs on {{ $labels.node }}: kubectl -n kube-system logs {{ $labels.pod }}"
+      - alert: OutsideNamesFail
+        expr: |
+          count(probe_success{job="dns-outside"} == 0 and on (pod) probe_success{job="dns-inside"} == 1) > 0
+        for: 2m
+        labels: { severity: critical }
+        annotations:
+          summary: "{{ $value }} DNS Pods cannot resolve __OUTSIDE__"
+          description: "Names in the cluster still work. Look at the DNS servers that the cluster forwards to: the forward line of the Corefile, or /etc/resolv.conf of the node."
+      - alert: DnsSlow
+        expr: avg_over_time(probe_duration_seconds{job="dns-inside"}[5m]) * 1000 > __SLOW__
+        for: 5m
+        labels: { severity: warning }
+        annotations:
+          summary: "The DNS Pod {{ $labels.pod }} needs {{ $value | printf \"%.0f\" }} ms for a name in the cluster"
+          description: "A few milliseconds are normal. Its CPU limit may be too low, its node overloaded, or it needs more replicas."
+      # some other zone fails, for example the one of your company
+      - alert: DnsErrors
+        expr: |
+          100 * sum(rate(coredns_dns_responses_total{rcode="SERVFAIL"}[5m])) / sum(rate(coredns_dns_responses_total[5m])) > __ERRORS__
+          and sum(rate(coredns_dns_responses_total{rcode="SERVFAIL"}[5m])) * 300 >= 20
+        for: 5m
+        labels: { severity: warning }
+        annotations:
+          summary: "{{ $value | printf \"%.0f\" }}% of the DNS answers are errors"
+          description: "The log of CoreDNS names the lookups that fail: kubectl -n kube-system logs -l k8s-app=kube-dns"
+      # CoreDNS counts a refused file once, and never says that it was repaired
+      - alert: DnsConfigRefused
+        expr: increase(coredns_reload_failed_total[30m]) > 0
+        labels: { severity: critical }
+        annotations:
+          summary: "{{ $labels.pod }} refuses its new configuration"
+          description: "It still answers with the old one, but it will not start again: with the next restart or node change, DNS is gone. Repair the ConfigMap coredns in kube-system. This alert ends half an hour after the refused change."
+      - alert: NoDnsFound
+        expr: absent(probe_success{job="dns-service"})
+        for: 10m
+        labels: { severity: warning }
+        annotations:
+          summary: "No DNS Service was found, so DNS is not watched"
+          description: "The stack looks in kube-system for the label k8s-app=kube-dns and a port named dns."

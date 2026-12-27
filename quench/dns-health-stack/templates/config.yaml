@@ -1,0 +1,75 @@
+{{- $labels := include "quench-common.labels" . -}}
+{{- $jobs := list -}}
+{{- range $where := (ternary (list "inside" "outside") (list "inside") (ne .Values.outsideName "")) }}
+  {{- $jobs = append $jobs (printf `  - job_name: dns-%s
+    metrics_path: /probe
+    params: { module: [%s] }
+    kubernetes_sd_configs: [{ role: pod, namespaces: { names: [kube-system] } }]
+    relabel_configs:
+      - { source_labels: [__meta_kubernetes_pod_label_k8s_app, __meta_kubernetes_pod_container_port_name], regex: "kube-dns;dns", action: keep }
+      - { source_labels: [__meta_kubernetes_pod_phase], regex: "Succeeded|Failed", action: drop }
+      - { source_labels: [__address__], target_label: __param_target }
+      - { source_labels: [__param_target], target_label: instance }
+      - { source_labels: [__meta_kubernetes_pod_name], target_label: pod }
+      - { source_labels: [__meta_kubernetes_pod_node_name], target_label: node }
+      - { target_label: __address__, replacement: "127.0.0.1:9115" }` $where $where) }}
+{{- end -}}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: dns-health-rules
+  labels:
+    {{- $labels | nindent 4 }}
+data:
+  dns.yml: |
+    {{- .Files.Get "files/rules.yml"
+        | replace "__OUTSIDE__" .Values.outsideName
+        | replace "__SLOW__" (toString (int .Values.alerts.slowMilliseconds))
+        | replace "__ERRORS__" (toString (int .Values.alerts.errorPercent)) | nindent 4 }}
+  {{- with .Values.ruleGroups }}
+  yours.yml: |
+    groups:
+      {{- toYaml . | nindent 6 }}
+  {{- end }}
+  scrape.yaml: |
+    {{- .Files.Get "files/scrape.yaml" | replace "__PODS__" (join "\n" $jobs) | nindent 4 }}
+  blackbox.yaml: |
+    modules:
+      inside:
+        prober: dns
+        timeout: 5s
+        dns: { query_name: {{ printf "kubernetes.default.svc.%s" .Values.clusterDomain | quote }}, query_type: A, valid_rcodes: [NOERROR] }
+      {{- with .Values.outsideName }}
+      outside:
+        prober: dns
+        timeout: 5s
+        dns: { query_name: {{ . | quote }}, query_type: A, valid_rcodes: [NOERROR] }
+      {{- end }}
+{{- if .Values.grafana.enabled }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: dns-health-grafana
+  labels:
+    {{- $labels | nindent 4 }}
+data:
+  # Kubernetes sets these variables to the IP of the Service: the dashboard works while DNS is down
+  datasource.yaml: |
+    apiVersion: 1
+    datasources:
+      - name: Prometheus
+        type: prometheus
+        uid: prometheus
+        access: proxy
+        url: http://$DNS_HEALTH_PROMETHEUS_SERVICE_HOST:$DNS_HEALTH_PROMETHEUS_SERVICE_PORT
+        isDefault: true
+  provider.yaml: |
+    apiVersion: 1
+    providers:
+      - name: dns
+        type: file
+        options: { path: /var/lib/grafana/dashboards }
+  dns.json: |
+    {{- .Files.Get "files/dns.json" | nindent 4 }}
+{{- end }}

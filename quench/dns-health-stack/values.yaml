@@ -1,0 +1,95 @@
+# dns-health-stack: tells you when the DNS of the cluster fails or slows down. It works while that DNS is down. Every value of
+# the component charts works under its name.
+
+# the DNS domain of your cluster
+clusterDomain: cluster.local
+
+# a name outside the cluster that must resolve. Empty: do not ask, for a cluster without internet
+outsideName: kubernetes.io
+
+alerts:
+  # an answer for a name in the cluster takes longer than this, on average over 5 minutes
+  slowMilliseconds: 200
+  # this part of all answers is SERVFAIL
+  errorPercent: 5
+
+# more rules for Prometheus, as in the "groups" list of a rule file
+ruleGroups: []
+
+prometheus:
+  # the Role of this chart names it
+  fullnameOverride: dns-health-prometheus
+  config:
+    # Nothing here may need the DNS of the cluster: every target is an IP from the Kubernetes API, or localhost.
+    prometheusYaml: |
+      global:
+        scrape_interval: 30s
+        evaluation_interval: 30s
+      rule_files: [/etc/prometheus-dns/*.yml]
+      scrape_config_files: [/etc/prometheus-dns/scrape.yaml]
+      alerting:
+        alertmanagers:
+          - kubernetes_sd_configs: [{ role: pod, namespaces: { own_namespace: true } }]
+            relabel_configs:
+              - { source_labels: [__meta_kubernetes_pod_label_app_kubernetes_io_name, __meta_kubernetes_pod_container_port_name], regex: "alertmanager;http", action: keep }
+    # a changed value takes effect without a restart. A full volume would end the watching: the oldest data goes first
+    extraArgs: ["--enable-feature=auto-reload-config", "--storage.tsdb.retention.size=6GB"]
+  # The blackbox exporter asks the questions. It runs beside Prometheus, so that no name must be resolved to reach it.
+  sidecars:
+    - name: blackbox-exporter
+      image: ghcr.io/quenchworks/images/blackbox-exporter@sha256:40392d01c842d86fc5f2cb4a6264c381448d70f2b952c8e95f6ff853167b1134
+      command: [/usr/bin/blackbox_exporter]
+      args: ["--config.file=/etc/blackbox/blackbox.yaml", "--config.enable-auto-reload", "--web.listen-address=127.0.0.1:9115"]
+      securityContext: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, privileged: false, capabilities: { drop: [ALL] } }
+      resources:
+        requests: { cpu: 25m, memory: 32Mi }
+        limits: { cpu: 250m, memory: 128Mi }
+      volumeMounts:
+        - { name: rules, mountPath: /etc/blackbox, readOnly: true }
+  extraVolumes:
+    - { name: rules, configMap: { name: dns-health-rules } }
+    # the token that finds the DNS Pods
+    - name: token
+      projected:
+        sources:
+          - serviceAccountToken: { path: token, expirationSeconds: 3607 }
+          - configMap: { name: kube-root-ca.crt, items: [{ key: ca.crt, path: ca.crt }] }
+          - downwardAPI: { items: [{ path: namespace, fieldRef: { fieldPath: metadata.namespace } }] }
+  extraVolumeMounts:
+    - { name: rules, mountPath: /etc/prometheus-dns, readOnly: true }
+    - { name: token, mountPath: /var/run/secrets/kubernetes.io/serviceaccount, readOnly: true }
+  persistence:
+    size: 8Gi
+
+alertmanager:
+  fullnameOverride: dns-health-alertmanager
+  # Resolve the receiver with the DNS of the node: the message must leave while the DNS of the cluster is down.
+  dnsPolicy: Default
+  # NOBODY IS TOLD until you add a receiver here: https://prometheus.io/docs/alerting/latest/configuration/#receiver
+  alertmanagerConfig: |
+    route:
+      receiver: nobody
+      group_wait: 10s
+      group_interval: 5m
+      repeat_interval: 4h
+    # one cause, one message
+    inhibit_rules:
+      - source_matchers: ['alertname = "ClusterDnsDown"']
+        target_matchers: ['alertname =~ "DnsPodBroken|OutsideNamesFail|DnsSlow|DnsErrors"']
+      - source_matchers: ['alertname = "OutsideNamesFail"']
+        target_matchers: ['alertname = "DnsErrors"']
+    receivers:
+      - name: nobody
+
+grafana:
+  enabled: true
+  datasources: []
+  # the data source and the dashboard come from this chart on every start
+  persistence:
+    enabled: false
+  extraVolumes:
+    - { name: dns, configMap: { name: dns-health-grafana } }
+  extraVolumeMounts:
+    - { name: dns, mountPath: /etc/grafana/provisioning/datasources/dns.yaml, subPath: datasource.yaml, readOnly: true }
+    - { name: dns, mountPath: /etc/grafana/provisioning/dashboards/dns.yaml, subPath: provider.yaml, readOnly: true }
+    - { name: dns, mountPath: /var/lib/grafana/dashboards/dns.json, subPath: dns.json, readOnly: true }
