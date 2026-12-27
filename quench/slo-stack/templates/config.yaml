@@ -1,0 +1,83 @@
+{{- $labels := include "quench-common.labels" . -}}
+{{- $days := int .Values.windowDays -}}
+{{- $names := list -}}
+{{- range .Values.objectives }}
+  {{- if has .name $names }}{{ fail (printf "objectives: two of them are named %s" .name) }}{{ end }}
+  {{- $names = append $names .name }}
+{{- end }}
+{{- $burn := list -}}
+{{- range list "5m" "30m" "1h" "2h" "6h" "1d" "3d" }}
+  {{- $burn = append $burn (printf "      - record: slo:burn:%s\n        expr: sum_over_time(slo:bad:rate5m[%s]) / sum_over_time(slo:all:rate5m[%s]) / on (slo) (1 - slo:target)" . . .) }}
+{{- end }}
+{{- /* parts of the budget: 2% in 1h, 5% in 6h, 10% in 1d and in 3d */ -}}
+{{- $part := dict "__B1H__" 14.4 "__B6H__" 6.0 "__B1D__" 3.0 "__B3D__" 1.0 -}}
+{{- $rules := .Files.Get "files/rules.yml"
+      | replace "__BURN__" (join "\n" $burn)
+      | replace "__DAYS__" (toString $days)
+      | replace "__MIN__" (toString (int .Values.minFailed)) -}}
+{{- range $k, $v := $part }}
+  {{- $rules = replace $k (printf "%.3f" (divf (mulf $v $days) 30)) $rules }}
+{{- end -}}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: slo-stack-rules
+  labels:
+    {{- $labels | nindent 4 }}
+data:
+  slo.yml: |
+    {{- $rules | nindent 4 }}
+  {{- with .Values.objectives }}
+  objectives.yml: |
+    groups:
+      {{- range . }}
+      - name: {{ printf "slo-%s" .name }}
+        interval: 1m
+        rules:
+          - record: slo:target
+            expr: vector({{ .percent }} / 100)
+            labels: { slo: {{ .name }} }
+          - record: slo:all:rate5m
+            expr: {{ printf "sum(%s)" (trim .all) | toJson }}
+            labels: { slo: {{ .name }} }
+          # nothing failed yet: that is 0, not "no data"
+          - record: slo:bad:rate5m
+            expr: {{ printf "sum(%s) or 0 * sum(%s)" (trim .failed) (trim .all) | toJson }}
+            labels: { slo: {{ .name }} }
+      {{- end }}
+  {{- end }}
+  {{- with .Values.ruleGroups }}
+  yours.yml: |
+    groups:
+      {{- toYaml . | nindent 6 }}
+  {{- end }}
+  scrape.yaml: |
+    scrape_configs:
+      {{- toYaml (.Values.scrapeConfigs | default list) | nindent 6 }}
+{{- if .Values.grafana.enabled }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: slo-stack-grafana
+  labels:
+    {{- $labels | nindent 4 }}
+data:
+  datasource.yaml: |
+    apiVersion: 1
+    datasources:
+      - name: Prometheus
+        type: prometheus
+        uid: prometheus
+        access: proxy
+        url: http://slo-prometheus:{{ .Values.prometheus.service.port }}
+        isDefault: true
+  provider.yaml: |
+    apiVersion: 1
+    providers:
+      - name: slo
+        type: file
+        options: { path: /var/lib/grafana/dashboards }
+  slo.json: |
+    {{- .Files.Get "files/slo.json" | nindent 4 }}
+{{- end }}

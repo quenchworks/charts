@@ -1,0 +1,108 @@
+# slo-stack: alerts and a dashboard from a list of service level objectives. Every value of the component charts works under
+# its name.
+
+# What must work, and how often. Both queries count requests per second over 5 minutes:
+#   - name: checkout
+#     percent: 99.9
+#     failed: rate(http_requests_total{app="shop", path="/checkout", code=~"5.."}[5m])
+#     all: rate(http_requests_total{app="shop", path="/checkout"}[5m])
+# The sum over all Pods is taken for you. percent is at least 95: below that, the fast alert could never fire.
+objectives: []
+
+# the promise covers this many days, 7 to 30
+windowDays: 30
+
+# no alert for fewer failed requests than this: on a quiet service one failure is a large part
+minFailed: 10
+
+# more places to read metrics from, as in "scrape_configs" of Prometheus. Pods with the annotation
+# prometheus.io/scrape: "true" are found by themselves.
+scrapeConfigs: []
+
+# more rules for Prometheus, as in the "groups" list of a rule file
+ruleGroups: []
+
+prometheus:
+  # the ClusterRole of this chart names it
+  fullnameOverride: slo-prometheus
+  config:
+    # longer than windowDays
+    retentionTime: 35d
+    prometheusYaml: |
+      global:
+        scrape_interval: 30s
+        evaluation_interval: 30s
+      rule_files: [/etc/prometheus-slo/*.yml]
+      scrape_config_files: [/etc/prometheus-slo/scrape.yaml]
+      alerting:
+        alertmanagers:
+          - static_configs: [{ targets: ["slo-alertmanager:9093"] }]
+      scrape_configs:
+        - job_name: prometheus
+          static_configs: [{ targets: ["localhost:9090"] }]
+          metric_relabel_configs:
+            - { source_labels: [__name__], regex: "prometheus_(config_last_reload_successful|http_requests_total)", action: keep }
+        - job_name: pods
+          kubernetes_sd_configs: [{ role: pod }]
+          relabel_configs:
+            - { source_labels: [__meta_kubernetes_pod_annotation_prometheus_io_scrape], regex: "true", action: keep }
+            # a finished Pod is not a broken one
+            - { source_labels: [__meta_kubernetes_pod_phase], regex: "Pending|Running", action: keep }
+            - { source_labels: [__meta_kubernetes_pod_annotation_prometheus_io_scheme], regex: "(https?)", target_label: __scheme__ }
+            - { source_labels: [__meta_kubernetes_pod_annotation_prometheus_io_path], regex: "(.+)", target_label: __metrics_path__ }
+            - source_labels: [__address__, __meta_kubernetes_pod_annotation_prometheus_io_port]
+              regex: "([^:]+)(?::\\d+)?;(\\d+)"
+              target_label: __address__
+              replacement: "$1:$2"
+            - { source_labels: [__meta_kubernetes_namespace], target_label: namespace }
+            - { source_labels: [__meta_kubernetes_pod_name], target_label: pod }
+            - { source_labels: [__meta_kubernetes_pod_label_app_kubernetes_io_name], target_label: app }
+            - { source_labels: [app, __meta_kubernetes_pod_label_app], regex: ";(.+)", target_label: app }
+    # a changed objective takes effect without a restart. A full volume would end the measuring: the oldest data goes first
+    extraArgs: ["--enable-feature=auto-reload-config", "--storage.tsdb.retention.size=8GB"]
+  extraVolumes:
+    - { name: rules, configMap: { name: slo-stack-rules } }
+    # the token that finds the Pods
+    - name: token
+      projected:
+        sources:
+          - serviceAccountToken: { path: token, expirationSeconds: 3607 }
+          - configMap: { name: kube-root-ca.crt, items: [{ key: ca.crt, path: ca.crt }] }
+          - downwardAPI: { items: [{ path: namespace, fieldRef: { fieldPath: metadata.namespace } }] }
+  extraVolumeMounts:
+    - { name: rules, mountPath: /etc/prometheus-slo, readOnly: true }
+    - { name: token, mountPath: /var/run/secrets/kubernetes.io/serviceaccount, readOnly: true }
+  persistence:
+    size: 10Gi
+
+alertmanager:
+  # prometheusYaml above names it
+  fullnameOverride: slo-alertmanager
+  # NOBODY IS TOLD until you add a receiver here: https://prometheus.io/docs/alerting/latest/configuration/#receiver
+  alertmanagerConfig: |
+    route:
+      receiver: nobody
+      group_by: [slo]
+      group_wait: 30s
+      group_interval: 5m
+      repeat_interval: 24h
+    # one message per objective: the fast alert says it all
+    inhibit_rules:
+      - source_matchers: ['alertname = "BudgetBurnsFast"']
+        target_matchers: ['alertname =~ "BudgetBurnsSlowly|BudgetSpent"']
+        equal: [slo]
+    receivers:
+      - name: nobody
+
+grafana:
+  enabled: true
+  datasources: []
+  # the data source and the dashboard come from this chart on every start
+  persistence:
+    enabled: false
+  extraVolumes:
+    - { name: slo, configMap: { name: slo-stack-grafana } }
+  extraVolumeMounts:
+    - { name: slo, mountPath: /etc/grafana/provisioning/datasources/slo.yaml, subPath: datasource.yaml, readOnly: true }
+    - { name: slo, mountPath: /etc/grafana/provisioning/dashboards/slo.yaml, subPath: provider.yaml, readOnly: true }
+    - { name: slo, mountPath: /var/lib/grafana/dashboards/slo.json, subPath: slo.json, readOnly: true }

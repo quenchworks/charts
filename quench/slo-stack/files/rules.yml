@@ -1,0 +1,58 @@
+groups:
+  # Everything below is computed from three series per objective: slo:target, slo:all:rate5m and slo:bad:rate5m. The burn
+  # rate is the part of the requests that fails, divided by the part that may fail: 1 spends the budget exactly in the window.
+  - name: slo-stack-burn
+    interval: 1m
+    rules:
+__BURN__
+      - record: slo:errors:ratio
+        expr: sum_over_time(slo:bad:rate5m[__DAYS__d]) / sum_over_time(slo:all:rate5m[__DAYS__d])
+      - record: slo:budget_left:ratio
+        expr: 1 - slo:errors:ratio / on (slo) (1 - slo:target)
+  - name: slo-stack
+    interval: 1m
+    rules:
+      # The long window says that it matters, the short one that it still goes on: the alert ends soon after the repair.
+      - alert: BudgetBurnsFast
+        expr: |
+          (slo:burn:1h > __B1H__ and slo:burn:5m > __B1H__ and sum_over_time(slo:bad:rate5m[1h]) * 60 >= __MIN__)
+          or (slo:burn:6h > __B6H__ and slo:burn:30m > __B6H__ and sum_over_time(slo:bad:rate5m[6h]) * 60 >= __MIN__)
+        for: 2m
+        labels: { severity: critical }
+        annotations:
+          summary: "{{ $labels.slo }} fails {{ $value | printf \"%.0f\" }} times as often as it may"
+          description: "At this speed the error budget of __DAYS__ days is gone in less than a week, and in hours if everything fails. Users notice it now."
+      - alert: BudgetBurnsSlowly
+        expr: |
+          (slo:burn:1d > __B1D__ and slo:burn:2h > __B1D__ and sum_over_time(slo:bad:rate5m[1d]) * 60 >= __MIN__)
+          or (slo:burn:3d > __B3D__ and slo:burn:6h > __B3D__ and sum_over_time(slo:bad:rate5m[3d]) * 60 >= __MIN__)
+        for: 15m
+        labels: { severity: warning }
+        annotations:
+          summary: "{{ $labels.slo }} fails {{ $value | printf \"%.1f\" }} times as often as it may"
+          description: "Nothing is on fire, but the error budget of __DAYS__ days will not last. Plan a repair for this week."
+      # an objective needs a day of data before this can say anything
+      - alert: BudgetSpent
+        expr: |
+          slo:budget_left:ratio <= 0
+          and on (slo) slo:all:rate5m offset 1d
+          and on (slo) sum_over_time(slo:bad:rate5m[__DAYS__d]) * 60 >= __MIN__
+        for: 5m
+        labels: { severity: warning }
+        annotations:
+          summary: "The error budget of {{ $labels.slo }} is spent"
+          description: "It failed more often in the last __DAYS__ days than its objective allows. Hold back risky changes until the budget recovers."
+      - alert: ObjectiveHasNoData
+        expr: slo:target unless on (slo) slo:all:rate5m
+        for: 10m
+        labels: { severity: warning }
+        annotations:
+          summary: "{{ $labels.slo }} is not measured"
+          description: "Its query for all requests returns nothing: the service is gone, its metrics are not read, or the query names a label that does not exist."
+      - alert: ConfigRefused
+        expr: prometheus_config_last_reload_successful{job="prometheus"} == 0
+        for: 2m
+        labels: { severity: warning }
+        annotations:
+          summary: "Prometheus refuses the changed objectives and keeps the old ones"
+          description: "A query or a scrape job has a mistake. The log of the Pod slo-prometheus-0 names the line."
