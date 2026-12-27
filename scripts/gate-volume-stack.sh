@@ -110,7 +110,8 @@ done < <(jq -r '.dashboard.panels[].targets[].expr' /tmp/dash.json)
 echo "$n dashboard queries work"
 
 fill 60
-want 600 "VolumeAlmostFull/data" || fail "a full volume raised no alert"
+# the kubelet of a CI runner can take 10 minutes to measure an NFS volume again
+want 1800 "VolumeAlmostFull/data" || fail "a full volume raised no alert"
 fill 30
 want 900 "" || fail "the alert did not end"
 
