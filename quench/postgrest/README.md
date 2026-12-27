@@ -91,6 +91,24 @@ db:
   anonRole: web_anon
 ```
 
+## Upgrade to chart 2.0 (PostgREST 18)
+
+PostgREST 18 changes some defaults. Check these before you upgrade:
+
+- **PostgreSQL 14 is no longer supported.** An external database needs PostgreSQL 15 or newer. The bundled one is newer.
+- **`Prefer: count=planned` and `count=estimated` are off.** A request that uses them now fails with `PGRST130`;
+  `count=exact` still works. To allow them again:
+
+  ```yaml
+  extraEnvVars:
+    - name: PGRST_DB_COUNT_ALLOWED
+      value: "exact, planned, estimated"
+  ```
+- **The JSPath form of `PGRST_JWT_ROLE_CLAIM_KEY` is gone.** This matters only if you set it yourself.
+- **An embedded table that has an alias must be filtered, ordered and limited by that alias.** Its real name now gives an
+  error. `PGRST_URL_USE_LEGACY_TARGET_NAMES` set to `"true"` brings the old way back until the next major version.
+- **`RAISE NOTICE` and `RAISE WARNING` no longer appear in the PostgREST log.** Look in the log of the database.
+
 ## Verify the image
 
 ```bash
