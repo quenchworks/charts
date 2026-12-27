@@ -1,0 +1,67 @@
+groups:
+  - name: api-health-stack
+    rules:
+      # A webhook that says no on purpose has error_type="no_error". The counter of a webhook begins with its first
+      # failure, which increase() does not see: a new counter counts in full, unless Prometheus itself is new.
+      - alert: WebhookBlocksRequests
+        expr: |
+          sum by (name, type) (
+            (((apiserver_admission_webhook_rejection_count{error_type!="no_error"} unless apiserver_admission_webhook_rejection_count{error_type!="no_error"} offset 10m) and on (instance) (up{job="apiserver"} offset 10m == 1))
+              or increase(apiserver_admission_webhook_rejection_count{error_type!="no_error"}[10m]))
+          ) >= __FAILURES__
+        labels: { severity: critical }
+        annotations:
+          summary: "Webhook {{ $labels.name }} is broken and blocks requests"
+          description: "Kubernetes refused about {{ $value | printf \"%.0f\" }} requests in 10 minutes because this {{ $labels.type }} webhook did not answer. Deploys fail until the app behind it runs again. Find it: kubectl get validatingwebhookconfigurations,mutatingwebhookconfigurations -o yaml | grep -B3 -A9 {{ $labels.name }}"
+      - alert: WebhookSkipped
+        expr: |
+          sum by (name, type) (
+            (((apiserver_admission_webhook_fail_open_count{} unless apiserver_admission_webhook_fail_open_count{} offset 10m) and on (instance) (up{job="apiserver"} offset 10m == 1))
+              or increase(apiserver_admission_webhook_fail_open_count{}[10m]))
+          ) >= __FAILURES__
+        labels: { severity: warning }
+        annotations:
+          summary: "Webhook {{ $labels.name }} is broken and is skipped"
+          description: "About {{ $value | printf \"%.0f\" }} requests in 10 minutes went through without this {{ $labels.type }} webhook, because it did not answer. What it checks or adds is missing in them."
+      - alert: ApiExtensionDown
+        expr: |
+          max by (name) (aggregator_unavailable_apiservice) == 1
+        for: 5m
+        labels: { severity: critical }
+        annotations:
+          summary: "The API extension {{ $labels.name }} is down"
+          description: "Nothing can use this part of the Kubernetes API, and a namespace that is being deleted can hang. The reason: kubectl describe apiservice {{ $labels.name }}"
+      - alert: ApiErrors
+        expr: |
+          100 * sum(rate(apiserver_request_total{code=~"5.."}[10m])) / sum(rate(apiserver_request_total[10m])) >= __ERRORS__
+        for: 5m
+        labels: { severity: critical }
+        annotations:
+          summary: "The Kubernetes API fails"
+          description: "{{ $value | printf \"%.1f\" }}% of the requests end in a server error. The dashboard shows for which resources."
+      - alert: ApiSlow
+        expr: |
+          histogram_quantile(0.99, sum by (le) (rate(apiserver_request_duration_seconds_bucket[10m]))) > __SLOW__
+        for: 10m
+        labels: { severity: warning }
+        annotations:
+          summary: "The Kubernetes API is slow"
+          description: "1 of 100 requests takes longer than {{ $value | printf \"%.1f\" }} seconds. A slow webhook, etcd or an API server without enough CPU: the dashboard shows the time of each webhook."
+      # Kubernetes keeps this until the API server restarts
+      - alert: RemovedApiInUse
+        expr: |
+          max by (group, version, resource, removed_release) (apiserver_requested_deprecated_apis{removed_release!=""}) == 1
+        for: 5m
+        labels: { severity: warning }
+        annotations:
+          summary: "Something calls an API that Kubernetes {{ $labels.removed_release }} removes"
+          description: "{{ $labels.resource }} in {{ $labels.group }}/{{ $labels.version }} was called since the API server started. Update that app before you upgrade the cluster."
+      # without these metrics every alert above is silent
+      - alert: ApiMonitoringDown
+        expr: |
+          absent(up{job="apiserver"} == 1)
+        for: 5m
+        labels: { severity: critical }
+        annotations:
+          summary: "The Kubernetes API is not being watched"
+          description: "Prometheus gets no metrics from the API server, so no other alert of this stack can fire."

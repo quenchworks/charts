@@ -1,0 +1,16 @@
+scrape_configs:
+  # every API server by its own address: behind the Service, each scrape could reach another one
+  - job_name: apiserver
+    scheme: https
+    authorization: { credentials_file: /var/run/secrets/kubernetes.io/serviceaccount/token }
+    tls_config: { ca_file: /var/run/secrets/kubernetes.io/serviceaccount/ca.crt, server_name: kubernetes.default.svc }
+    kubernetes_sd_configs: [{ role: endpointslice, namespaces: { names: [default] } }]
+    relabel_configs:
+      - { source_labels: [__meta_kubernetes_endpointslice_label_kubernetes_io_service_name, __meta_kubernetes_endpointslice_port_name], regex: "kubernetes;https", action: keep }
+    metric_relabel_configs:
+      # an API server reports tens of thousands of series: keep what the rules and the dashboard use
+      - { source_labels: [__name__], regex: "apiserver_request_total|apiserver_request_duration_seconds_bucket|apiserver_admission_webhook_(rejection_count|fail_open_count|request_total|admission_duration_seconds_bucket)|aggregator_unavailable_apiservice|apiserver_requested_deprecated_apis", action: keep }
+      # health checks, and requests that stay open on purpose
+      - { source_labels: [__name__, subresource], regex: "apiserver_request_.+;(/.*|exec|attach|portforward|proxy|log)", action: drop }
+      - { source_labels: [__name__, verb], regex: "apiserver_request_duration_seconds_bucket;(LIST|WATCH|CONNECT|WATCHLIST)", action: drop }
+      - { source_labels: [__name__, le], regex: "apiserver_request_duration_seconds_bucket;(0[.](005|025|15|2|3|35|4|45|6|7|8|9)|1[.](25|75)|3|4|6|8|15|20|45)([.]0)?", action: drop }

@@ -1,0 +1,70 @@
+# api-health-stack: alerts and a dashboard for the Kubernetes API, its webhooks and its extensions.
+# Every value of the component charts works under its name.
+
+alerts:
+  # WebhookBlocksRequests and WebhookSkipped: a webhook did not answer this many times in 10 minutes
+  webhookFailures: 3
+  # ApiErrors: this many percent of all requests end in a server error
+  errorPercent: 5
+  # ApiSlow: 1 of 100 requests takes longer than this many seconds
+  slowSeconds: 1
+
+# more rules for Prometheus, as in the "groups" list of a rule file
+ruleGroups: []
+
+prometheus:
+  # the roles of this chart name it
+  fullnameOverride: api-health-prometheus
+  config:
+    prometheusYaml: |
+      global:
+        scrape_interval: 30s
+        evaluation_interval: 30s
+      rule_files: [/etc/prometheus-api/*.yml]
+      scrape_config_files: [/etc/prometheus-api/scrape.yaml]
+      alerting:
+        alertmanagers:
+          - static_configs: [{ targets: ["api-health-alertmanager:9093"] }]
+    # a changed limit takes effect without a restart
+    extraArgs: ["--config.auto-reload"]
+  extraVolumes:
+    - { name: rules, configMap: { name: api-health-stack-rules } }
+    # the token that reads the metrics of the API server
+    - name: token
+      projected:
+        sources:
+          - serviceAccountToken: { path: token, expirationSeconds: 3607 }
+          - configMap: { name: kube-root-ca.crt, items: [{ key: ca.crt, path: ca.crt }] }
+          - downwardAPI: { items: [{ path: namespace, fieldRef: { fieldPath: metadata.namespace } }] }
+  extraVolumeMounts:
+    - { name: rules, mountPath: /etc/prometheus-api, readOnly: true }
+    - { name: token, mountPath: /var/run/secrets/kubernetes.io/serviceaccount, readOnly: true }
+  persistence:
+    size: 8Gi
+
+alertmanager:
+  # prometheusYaml above names it
+  fullnameOverride: api-health-alertmanager
+  # NOBODY IS TOLD until you add a receiver here: https://prometheus.io/docs/alerting/latest/configuration/#receiver
+  alertmanagerConfig: |
+    route:
+      receiver: nobody
+      group_by: [alertname]
+      group_wait: 30s
+      group_interval: 5m
+      repeat_interval: 24h
+    receivers:
+      - name: nobody
+
+grafana:
+  enabled: true
+  datasources: []
+  # the data source and the dashboard come from this chart on every start
+  persistence:
+    enabled: false
+  extraVolumes:
+    - { name: api, configMap: { name: api-health-stack-grafana } }
+  extraVolumeMounts:
+    - { name: api, mountPath: /etc/grafana/provisioning/datasources/api.yaml, subPath: datasource.yaml, readOnly: true }
+    - { name: api, mountPath: /etc/grafana/provisioning/dashboards/api.yaml, subPath: provider.yaml, readOnly: true }
+    - { name: api, mountPath: /var/lib/grafana/dashboards/api.json, subPath: api.json, readOnly: true }

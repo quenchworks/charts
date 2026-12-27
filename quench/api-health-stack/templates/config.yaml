@@ -1,0 +1,49 @@
+{{- $labels := include "quench-common.labels" . -}}
+{{- $a := .Values.alerts -}}
+{{- $rules := .Files.Get "files/rules.yml"
+      | replace "__FAILURES__" (toString (int $a.webhookFailures))
+      | replace "__ERRORS__" (toString $a.errorPercent)
+      | replace "__SLOW__" (toString $a.slowSeconds) -}}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: api-health-stack-rules
+  labels:
+    {{- $labels | nindent 4 }}
+data:
+  api.yml: |
+    {{- $rules | nindent 4 }}
+  scrape.yaml: |
+    {{- .Files.Get "files/scrape.yaml" | nindent 4 }}
+  {{- with .Values.ruleGroups }}
+  yours.yml: |
+    groups:
+      {{- toYaml . | nindent 6 }}
+  {{- end }}
+{{- if .Values.grafana.enabled }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: api-health-stack-grafana
+  labels:
+    {{- $labels | nindent 4 }}
+data:
+  datasource.yaml: |
+    apiVersion: 1
+    datasources:
+      - name: Prometheus
+        type: prometheus
+        uid: prometheus
+        access: proxy
+        url: http://api-health-prometheus:{{ .Values.prometheus.service.port }}
+        isDefault: true
+  provider.yaml: |
+    apiVersion: 1
+    providers:
+      - name: api
+        type: file
+        options: { path: /var/lib/grafana/dashboards }
+  api.json: |
+    {{- .Files.Get "files/api.json" | nindent 4 }}
+{{- end }}
