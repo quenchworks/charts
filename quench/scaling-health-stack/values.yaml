@@ -1,0 +1,77 @@
+# scaling-health-stack: alerts and a dashboard for the autoscalers, quotas and disruption budgets of the whole cluster.
+# Every value of the component charts works under its name.
+
+alerts:
+  # AutoscalerAtLimit: wants more Pods than its maximum for this many minutes
+  atLimitAfterMinutes: 15
+  # QuotaAlmostFull: this many percent of a quota are used
+  quotaPercent: 90
+  # DrainBlocked: a budget has let no Pod leave for this many minutes. Longer than your slowest rollout
+  drainBlockedAfterMinutes: 30
+
+# more rules for Prometheus, as in the "groups" list of a rule file
+ruleGroups: []
+
+kube-state-metrics:
+  # prometheusYaml below names it
+  fullnameOverride: scaling-kube-state-metrics
+  # This chart brings the ClusterRole: it may read these four kinds and nothing else.
+  extraArgs:
+    - --resources=horizontalpodautoscalers,resourcequotas,poddisruptionbudgets,deployments
+    # only what the rules and the dashboard use
+    - --metric-allowlist=kube_horizontalpodautoscaler_info,kube_horizontalpodautoscaler_spec_min_replicas,kube_horizontalpodautoscaler_spec_max_replicas,kube_horizontalpodautoscaler_status_current_replicas,kube_horizontalpodautoscaler_status_desired_replicas,kube_horizontalpodautoscaler_status_condition,kube_resourcequota,kube_poddisruptionbudget_status_pod_disruptions_allowed,kube_poddisruptionbudget_status_expected_pods,kube_poddisruptionbudget_status_current_healthy,kube_poddisruptionbudget_status_desired_healthy,kube_deployment_status_condition
+  rbac:
+    create: false
+
+prometheus:
+  config:
+    prometheusYaml: |
+      global:
+        scrape_interval: 30s
+        evaluation_interval: 30s
+      rule_files: [/etc/prometheus-rules/*.yml]
+      alerting:
+        alertmanagers:
+          - static_configs: [{ targets: ["scaling-alertmanager:9093"] }]
+      scrape_configs:
+        - job_name: kube-state-metrics
+          # keep the namespace that a metric is about
+          honor_labels: true
+          static_configs: [{ targets: ["scaling-kube-state-metrics:8080"] }]
+        - job_name: alertmanager
+          static_configs: [{ targets: ["scaling-alertmanager:9093"] }]
+    # a changed limit takes effect without a restart
+    extraArgs: ["--enable-feature=auto-reload-config"]
+  extraVolumes:
+    - { name: rules, configMap: { name: scaling-health-stack-rules } }
+  extraVolumeMounts:
+    - { name: rules, mountPath: /etc/prometheus-rules, readOnly: true }
+  persistence:
+    size: 4Gi
+
+alertmanager:
+  # prometheusYaml above names it
+  fullnameOverride: scaling-alertmanager
+  # NOBODY IS TOLD until you add a receiver here: https://prometheus.io/docs/alerting/latest/configuration/#receiver
+  alertmanagerConfig: |
+    route:
+      receiver: nobody
+      group_by: [namespace]
+      group_wait: 30s
+      group_interval: 5m
+      repeat_interval: 24h
+    receivers:
+      - name: nobody
+
+grafana:
+  enabled: true
+  datasources: []
+  # the data source and the dashboard come from this chart on every start
+  persistence:
+    enabled: false
+  extraVolumes:
+    - { name: scaling, configMap: { name: scaling-health-stack-grafana } }
+  extraVolumeMounts:
+    - { name: scaling, mountPath: /etc/grafana/provisioning/datasources/scaling.yaml, subPath: datasource.yaml, readOnly: true }
+    - { name: scaling, mountPath: /etc/grafana/provisioning/dashboards/scaling.yaml, subPath: provider.yaml, readOnly: true }
+    - { name: scaling, mountPath: /var/lib/grafana/dashboards/scaling.json, subPath: scaling.json, readOnly: true }
