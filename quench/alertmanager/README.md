@@ -72,6 +72,11 @@ alertmanagerConfig: |
 `helm upgrade` rolls the pod on the config checksum; or reload live with
 `curl -XPOST .../-/reload`.
 
+## Send alerts while cluster DNS is down
+
+Alertmanager must resolve the address of your receiver. With `dnsPolicy: Default` it asks the DNS of the node instead of the
+DNS of the cluster. Use it with one replica, and only if no receiver is a Service inside the cluster.
+
 ## High availability
 
 Set `replicaCount` > 1. The pods form a gossip cluster over the `9094` mesh port
