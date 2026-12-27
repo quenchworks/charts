@@ -1,14 +1,15 @@
 # Quenchworks clickhouse-operator
 
 The [Altinity ClickHouse Operator](https://github.com/Altinity/clickhouse-operator)
-0.27.4 on QuenchWorks images (built from source, nonroot, CVE-gated at build,
+0.28.1 on QuenchWorks images (built from source, nonroot, CVE-gated at build,
 pinned by digest, cosign-signed). It runs ClickHouse installations and ClickHouse
 Keeper from Kubernetes resources: shards and replicas as StatefulSets, schema
 propagation to new replicas, rolling configuration changes and upgrades.
 
-The chart installs the four CRDs (`ClickHouseInstallation`,
+The chart installs the seven CRDs (`ClickHouseInstallation`,
 `ClickHouseInstallationTemplate`, `ClickHouseOperatorConfiguration`,
-`ClickHouseKeeperInstallation`), the operator with its metrics exporter, upstream's
+`ClickHouseKeeperInstallation`, and for backups `ClickHouseBackup`,
+`ClickHouseBackupSchedule` and `ClickHouseRestore`), the operator with its metrics exporter, upstream's
 RBAC, and upstream's default operator and ClickHouse/Keeper configuration, all
 from the release tag's install bundle.
 
@@ -54,5 +55,11 @@ exposes both ports.
 - To change the operator configuration, edit the `files/` tree in a fork of this
   chart, or apply a `ClickHouseOperatorConfiguration` resource.
 - Helm installs the CRDs on first install and never upgrades or deletes them.
-  Apply the new `crds/crds.yaml` yourself before upgrading across operator
-  releases.
+  **Apply the new ones yourself before an upgrade.** The chart with operator
+  0.28.0 lacked the three CRDs for backups, so do this too when you come from it:
+
+  ```bash
+  helm show crds oci://ghcr.io/quenchworks/charts/clickhouse-operator | kubectl apply --server-side --force-conflicts -f -
+  ```
+- An installation that uses `hotReload` for its users restarts once, Pod by Pod,
+  after the upgrade to operator 0.28.1.

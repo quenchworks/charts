@@ -107,7 +107,8 @@ clickhouse:
       - version: "*"
         rules:
           # see https://kb.altinity.com/altinity-kb-setup-and-maintenance/altinity-kb-server-config-files/#server-config-configxml-sections-which-dont-require-restart
-          # to be replaced with "select * from system.server_settings where changeable_without_restart = 'No'"
+          # changeable_without_restart = Yes reloads that server setting even when a wildcard rule below says restart.
+          # An exact rule such as settings/<name>: "yes" still restarts. Other server settings follow the rules below.
 
           - settings/*: "yes"
 
@@ -301,9 +302,9 @@ keeper:
 ## override per-cluster via spec.configuration.clusters[].security.
 ##
 ## Three orthogonal axes govern this section:
-##   1. security.policy          , TLS-hardening master switch (Permissive | Enforced)
-##   2. security.fips.enforced   , FIPS cryptographic-module gate (bool)
-##   3. security.images.policy   , Workload image-tag governance   (Permissive | FIPSRequired)
+##   1. security.policy, TLS-hardening master switch (Permissive | Enforced)
+##   2. security.fips.enforced, FIPS cryptographic-module gate (bool)
+##   3. security.images.policy, Workload image-tag governance   (Permissive | FIPSRequired)
 ## Each axis is independent: enabling one does not enable the others.
 ##
 ## See docs/chi-examples/70-chop-config.yaml for a fully-annotated example
@@ -363,8 +364,7 @@ security:
   # cryptographic-module enforcement.
   policy: Permissive
   # FIPS cryptographic-module enforcement. Orthogonal to security.policy.
-  # Default operator and metrics-exporter images are FIPS-compatible:
-  # built with GOFIPS140=v1.0.0 and run with GODEBUG=fips140=on, so
+  # Default operator and metrics-exporter images are FIPS-compatible, # built with GOFIPS140=v1.0.0 and run with GODEBUG=fips140=on, so
   # crypto/fips140.Enabled() returns true at runtime.
   # When enforced=true, the operator Fatals at startup unless the binary
   # reports crypto/fips140 Enabled, guards against accidentally running
@@ -427,6 +427,12 @@ reconcile:
     reconcileShardsThreadsNumber: 5
     # Max percentage of concurrent shard reconciles within one cluster in progress
     reconcileShardsMaxConcurrencyPercent: 50
+
+    # Kubernetes API client rate limit of the operator: requests per second and burst. Set both.
+    # 0 keeps the client-go defaults (5 and 10 per API group). Read from this file only, at startup.
+    # OPERATOR_K8S_CLIENT_QPS_LIMIT and OPERATOR_K8S_CLIENT_BURST_LIMIT env vars override them.
+    k8sClientQPS: 0
+    k8sClientBurst: 0
 
   # Reconcile StatefulSet scenario
   statefulSet:
@@ -525,7 +531,7 @@ reconcile:
       # before aborting CHI reconcile. In seconds.
       readyTimeout: 120
       # Reaction when a referenced CHK resource changes:
-      #   none     , do nothing (default, backward-compatible)
+      #   none, do nothing (default, backward-compatible)
       #   reconcile, trigger CHI reconcile
       onKeeperResourceUpdate: none
 
@@ -545,11 +551,11 @@ reconcile:
       aborted:
         # Action when a pod belonging to an Aborted CHI transitions to Ready:
         #   retry (default), re-enqueue the CHI for reconcile
-        #   none           , do nothing, CHI stays Aborted
+        #   none, do nothing, CHI stays Aborted
         onPodReady: retry
         # Future events (not yet implemented):
-        #   onKeeperReady: retry      , retry when a referenced CHK becomes ready
-        #   onOperatorRestart: retry  , sweep Aborted CHIs on operator startup
+        #   onKeeperReady: retry, retry when a referenced CHK becomes ready
+        #   onOperatorRestart: retry, sweep Aborted CHIs on operator startup
       # Recovery for a CHI whose .status.status is Completed (fully reconciled) when one
       # of its host pods regresses to Ready=False and stays NotReady (sustained) without
       # crashing, auto-heals stuck hosts.
@@ -557,7 +563,7 @@ reconcile:
         # Action when a Completed CHI's pod flips Ready=True -> Ready=False and
         # stays NotReady for at least onPodNotReadyThreshold:
         #   none (default), do nothing
-        #   retry         , re-enqueue the CHI so the stuck host is force-restarted
+        #   retry, re-enqueue the CHI so the stuck host is force-restarted
         # OFF by default: force-recreating a Completed CHI's pod is destructive, it can
         # interrupt a replica's in-progress recovery and means hard downtime for a
         # single-replica shard. Opt in with `retry` only where that trade-off is acceptable.
@@ -673,6 +679,45 @@ pod:
   # SIGTERM and SIGKILL during Pod termination process.
   # Increase this number is case of slow shutdown.
   terminationGracePeriod: 30
+  # Whether to add "127.0.0.1 <host service name>" to hostAliases of every ClickHouse and Keeper pod.
+  # Keep "yes" unless an admission policy forbids hostAliases (e.g. Gatekeeper podsecurity).
+  # With "no" ClickHouse may treat its own replica as remote: prefer_localhost_replica stops working
+  # and parallel replicas queries fail. Keeper does not need it. Changing it restarts all pods.
+  # See docs/operator_configuration.md#pod
+  localhostHostAlias: "yes"
+  # Whether to add "::1 <host service name>" after the 127.0.0.1 alias, when localhostHostAlias is on.
+  # Needed on IPv6-only clusters, where ClickHouse skips the 127.0.0.1 alias.
+  # Pods with an IPv6 address pick ::1, so ClickHouse must listen on ::. Changing it restarts all pods.
+  localhostHostAliasIPv6: "no"
+
+################################################
+##
+## Backup section
+##
+################################################
+backup:
+  # EXPERIMENTAL. Where in its storage the clickhouse-backup sidecar of a host keeps its backups,
+  # and their object disk data, when the settings of that storage set no path of their own.
+  # Templates clickhouse-backup expands with the macros of the host: {namespace},
+  # {installation}, {cluster}, {shard}, {replica}. Changing them rolls the pods of every
+  # backup-enabled cluster and leaves the backups made under the old paths where they are.
+  # See docs/backup.md#storage-paths.
+  storagePath: "backup/{namespace}/{installation}/{cluster}/{shard}"
+  storageObjectDiskPath: "object_disks/{namespace}/{installation}/{cluster}/{shard}"
+  # How the operator waits for the commands it runs on the clickhouse-backup sidecars: the defaults
+  # of spec.timeouts of every ClickHouseBackup, ClickHouseRestore and ClickHouseBackupSchedule, which
+  # a resource overrides field by field. See docs/backup.md#timeouts.
+  timeouts:
+    # How long the operator waits for one command on one host. A Go duration, e.g. 12h, 90m.
+    actionTimeout: "12h"
+    # How long a host whose ClickHouse does not answer is retried, from the first error in a row,
+    # before the host fails. A Go duration.
+    unreachableTimeout: "10m"
+    # How many polls in a row may find no row of a submitted command before it is taken as lost.
+    errorResponsesMax: 5
+    # http_receive_timeout and http_send_timeout of every insert into system.backup_actions:
+    # a synchronous delete local|remote answers once it is done. A Go duration.
+    httpReceiveTimeout: "4h"
 
 ################################################
 ##
