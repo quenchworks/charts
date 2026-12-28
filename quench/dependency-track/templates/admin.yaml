@@ -1,0 +1,74 @@
+{{- if not .Values.admin.existingSecret }}
+{{- /* The first password of the user admin: generated once and kept across upgrades. */}}
+{{- $name := include "dtrack.adminSecret" . }}
+{{- $old := (lookup "v1" "Secret" .Release.Namespace $name | default dict).data | default dict }}
+apiVersion: v1
+kind: Secret
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "quench-common.labels" . | nindent 4 }}
+type: Opaque
+data:
+  admin-password: {{ .Values.admin.password | default (get $old "admin-password" | b64dec) | default (randAlphaNum 24) | b64enc | quote }}
+---
+{{- end }}
+# Dependency-Track makes the user admin with the password "admin". Replace it as soon as the API server answers. A password
+# that somebody chose stays: then admin/admin is refused and nothing changes.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ include "quench-common.fullname" . }}-admin-password
+  labels:
+    {{- include "quench-common.labels" . | nindent 4 }}
+  annotations:
+    helm.sh/hook: post-install,post-upgrade
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
+spec:
+  backoffLimit: 6
+  template:
+    metadata:
+      labels:
+        # not the selector labels of the Deployments: the Services must not route to this Pod
+        app.kubernetes.io/instance: {{ .Release.Name }}
+        app.kubernetes.io/component: admin-password
+    spec:
+      restartPolicy: OnFailure
+      automountServiceAccountToken: false
+      securityContext:
+        {{- include "quench-common.podSecurityContext" . | nindent 8 }}
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: admin-password
+          image: "{{ .Values.busybox.repository }}@{{ .Values.busybox.digest }}"
+          imagePullPolicy: {{ .Values.busybox.pullPolicy }}
+          securityContext:
+            {{- include "quench-common.containerSecurityContext" . | nindent 12 }}
+          env:
+            - { name: API, value: "http://{{ include "dtrack.api" . }}:8080/api" }
+            - name: PW
+              valueFrom: { secretKeyRef: { name: {{ include "dtrack.adminSecret" . }}, key: {{ .Values.admin.existingSecretPasswordKey }} } }
+          command: ["/bin/sh", "-ec"]
+          args:
+            - |
+              until wget -q -T 10 -O /dev/null "$API/version" 2>/dev/null; do echo "waiting for the API server"; sleep 5; done
+              if out="$(wget -q -T 30 -O - --post-data="username=admin&password=admin&newPassword=$PW&confirmPassword=$PW" "$API/v1/user/forceChangePassword" 2>&1)"; then
+                echo "admin has the password of the Secret"
+              else
+                # 401: admin/admin does not work any more, which is what we want. Everything else: try again.
+                case "$out" in *" 401 "*) echo "admin has a password of its own already";; *) echo "$out"; exit 1;; esac
+              fi
+          resources:
+            requests: { cpu: 5m, memory: 8Mi }
+            limits: { cpu: 100m, memory: 32Mi }

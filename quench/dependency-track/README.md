@@ -13,8 +13,15 @@ helm install dtrack oci://ghcr.io/quenchworks/charts/dependency-track
 kubectl port-forward svc/dtrack-dependency-track 8080:8080
 ```
 
-Open http://127.0.0.1:8080 and sign in as `admin` / `admin`; Dependency-Track makes you
-change the password on first login. The first start runs the database migrations, so the
+Open http://127.0.0.1:8080 and sign in as `admin`, with the generated password:
+
+```sh
+kubectl get secret dtrack-dependency-track-admin -o jsonpath='{.data.admin-password}' | base64 -d
+```
+
+Dependency-Track itself makes that user with the password `admin`; a Job replaces it as soon as the API server answers.
+**Upgrading from a chart before 1.5:** if `admin` / `admin` still works, the upgrade replaces it too. A password that you
+chose stays. The first start runs the database migrations, so the
 API pod takes a few minutes to go Ready.
 
 CI pipelines upload SBOMs to the same address (`/api/v1/bom`) with an API key created in
@@ -36,6 +43,7 @@ Everything durable lives in PostgreSQL; the API server's `/data` is an emptyDir 
 
 | Key | Default | Meaning |
 |---|---|---|
+| `admin.password` / `existingSecret` | generated | the first password of `admin` |
 | `apiServer.extraJavaOptions` | `""` | JVM flags appended to the image defaults |
 | `apiServer.extraEnv` | `[]` | extra `DT_*` settings |
 | `apiServer.resources` | 2Gi / 4Gi | the analyzer needs memory; do not go much lower |
@@ -47,8 +55,8 @@ Everything durable lives in PostgreSQL; the API server's `/data` is an emptyDir 
 | `externalDatabase.*` | | `url` (jdbc), `username`, `existingSecret` when bundled is off |
 
 The release gate installs the chart on kind, then drives the API through the UI's proxy:
-it reads `/api/version` (must match the appVersion), changes the admin's forced
-password, logs in, and creates and reads back a project.
+it reads `/api/version` (must match the appVersion), checks that `admin` / `admin` is refused, logs in with the
+generated password, and creates and reads back a project.
 
 The chart depends on the `quench-common` and `postgresql` charts from
 `oci://ghcr.io/quenchworks/charts`.

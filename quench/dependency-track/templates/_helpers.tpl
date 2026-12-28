@@ -29,3 +29,7 @@ jdbc:postgresql://{{ include "dtrack.db.name" . }}:5432/{{ .Values.postgresql.au
 {{- $hp := regexReplaceAll "/.*$" $u "" -}}
 {{- if contains ":" $hp }}{{ $hp }}{{ else }}{{ $hp }}:5432{{ end -}}
 {{- end -}}
+
+{{- define "dtrack.adminSecret" -}}
+{{- .Values.admin.existingSecret | default (printf "%s-admin" (include "quench-common.fullname" .)) -}}
+{{- end -}}

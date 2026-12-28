@@ -60,17 +60,23 @@ jobs:
           ver="$(curl -fsS "$API/version" | sed -n 's/.*"version" *: *"\([^"]*\)".*/\1/p')"
           echo "API version through the UI proxy: $ver"
           test "$ver" = "$want"
-          # 2. the admin changes the forced password and logs in
-          NEWPW="Gate-$RANDOM-Quench!"
-          curl -fsS -o /dev/null -X POST "$API/v1/user/forceChangePassword" \
-            --data-urlencode username=admin --data-urlencode password=admin \
-            --data-urlencode newPassword="$NEWPW" --data-urlencode confirmPassword="$NEWPW"
+          # 2. admin/admin is refused, also for a password change; the generated password logs in
+          force() { curl -s -o /dev/null -w '%{http_code}' -X POST "$API/v1/user/forceChangePassword" \
+            --data-urlencode username=admin --data-urlencode password="$1" \
+            --data-urlencode newPassword="$2" --data-urlencode confirmPassword="$2"; }
+          code="$(force admin somebody-else)"; echo "admin/admin: $code"; test "$code" = 401
+          NEWPW="$(kubectl get secret rtest-dependency-track-admin -o jsonpath='{.data.admin-password}' | base64 -d)"
           token="$(curl -fsS -X POST "$API/v1/user/login" --data-urlencode username=admin --data-urlencode password="$NEWPW")"
           test -n "$token"
           # 3. a project round-trips through PostgreSQL
           curl -fsS -o /dev/null -X PUT "$API/v1/project" -H "Authorization: Bearer $token" \
             -H 'Content-Type: application/json' -d '{"name":"gate","version":"1.0.0"}'
           grep -q '"name" *: *"gate"' <<<"$(curl -fsS "$API/v1/project?name=gate" -H "Authorization: Bearer $token")"
+          # 4. a password that somebody chose stays after an upgrade
+          test "$(force "$NEWPW" chosen-by-somebody)" = 200
+          helm upgrade rtest "${CHART_DIR}" -f "${CHART_DIR}/ci/default-values.yaml" --wait --timeout 12m >/dev/null
+          test -n "$(curl -fsS -X POST "$API/v1/user/login" --data-urlencode username=admin --data-urlencode password=chosen-by-somebody)"
+          echo "a chosen password stays after an upgrade"
           echo "install gate OK: UI served, API $ver behind /api, admin login, project stored"
 
       # A failed install gate otherwise reports only "Progress deadline exceeded",
