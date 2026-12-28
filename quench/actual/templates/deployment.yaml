@@ -44,7 +44,7 @@ spec:
             - { name: ACTUAL_HTTPS_KEY, value: /tls/tls.key }
             {{- end }}
             {{- range $k, $v := .Values.settings }}
-            - { name: {{ $k }}, value: {{ $v | quote }} }
+            - { name: {{ $k }}, value: {{ tpl (toString $v) $ | quote }} }
             {{- end }}
             {{- include "quench-common.extraEnvVars" $ | nindent 12 }}
           {{- include "quench-common.envFrom" . | nindent 10 }}
@@ -55,6 +55,24 @@ spec:
           {{- with .Values.customStartupProbe }}
           startupProbe:
             {{- toYaml . | nindent 12 }}
+          {{- else }}
+          {{- if or .Values.settings.ACTUAL_OPENID_DISCOVERY_URL .Values.settings.ACTUAL_OPENID_AUTHORIZATION_ENDPOINT }}
+          # Actual starts even when it cannot set up OpenID, and then the first visitor may choose the server password. So a
+          # new server gets no traffic before the sign-in is set up, and starts again to try once more.
+          startupProbe:
+            exec:
+              command:
+                - node
+                - -e
+                - |
+                  require(process.env.ACTUAL_HTTPS_CERT ? 'https' : 'http').get(
+                    { port: 5006, path: '/account/needs-bootstrap', rejectUnauthorized: false }, r => {
+                      let b = ''; r.on('data', d => b += d).on('end', () => process.exit(JSON.parse(b).data.bootstrapped ? 0 : 1)) })
+                    .on('error', () => process.exit(1))
+            periodSeconds: 5
+            timeoutSeconds: 10
+            failureThreshold: 6
+          {{- end }}
           {{- end }}
           {{- include "quench-common.lifecycleHooks" . | nindent 10 }}
           resources:

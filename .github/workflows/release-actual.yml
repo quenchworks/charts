@@ -84,6 +84,21 @@ jobs:
           grep -q quench-gate <<<"$(curl -f "${C[@]}" -H "x-actual-token: $(login)" "$H/sync/list-user-files")"
           echo "password and budget file kept across the upgrade"
 
+          # 5. A new server with OpenID whose provider does not answer: nobody may reach it to choose the password.
+          #    When the provider answers, it opens by itself. The provider is a stand-in from Actual's own image.
+          img="$(kubectl get deploy rtest-actual -o jsonpath='{.spec.template.spec.containers[0].image}')"
+          helm install oidc "${CHART_DIR}" -f "${CHART_DIR}/ci/default-values.yaml" --set settings.ACTUAL_LOGIN_METHOD=openid,settings.ACTUAL_OPENID_CLIENT_ID=actual,settings.ACTUAL_OPENID_CLIENT_SECRET=x \
+            --set-string 'settings.ACTUAL_OPENID_DISCOVERY_URL=http://idp:8080/.well-known/openid-configuration,settings.ACTUAL_OPENID_SERVER_HOSTNAME=https://{{ .Release.Name }}.example.com'
+          for _ in $(seq 1 60); do n="$(kubectl get pod -l app.kubernetes.io/instance=oidc -o jsonpath='{.items[0].status.containerStatuses[0].restartCount}')"; [ "${n:-0}" -ge 1 ] && break; sleep 3; done
+          [ "${n:-0}" -ge 1 ] || { echo "::error::the server without a sign-in never started again"; exit 1; }
+          [ -z "$(kubectl get endpoints oidc-actual -o jsonpath='{.subsets[*].addresses[*].ip}')" ] || { echo "::error::a server without a sign-in gets traffic"; exit 1; }
+          kubectl logs deploy/oidc-actual --previous | grep configuration-error
+          kubectl create deployment idp --image="$img" -- node -e "const i='http://idp:8080';require('http').createServer((q,r)=>{r.setHeader('content-type','application/json');r.end(JSON.stringify({issuer:i,authorization_endpoint:i+'/a',token_endpoint:i+'/t',userinfo_endpoint:i+'/u',jwks_uri:i+'/j'}))}).listen(8080)"
+          kubectl expose deployment idp --port 8080
+          kubectl rollout status deployment/oidc-actual --timeout=300s
+          kubectl exec deploy/oidc-actual -- node -e "process.env.NODE_TLS_REJECT_UNAUTHORIZED=0;fetch('https://localhost:5006/account/bootstrap',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({password:'stranger-1'})}).then(r=>r.text()).then(t=>{console.log(t);process.exit(t.includes('already-bootstrapped')?0:1)})"
+          echo "no traffic before the sign-in is set up"
+
       # A failed install gate otherwise reports only "Progress deadline exceeded",
       # which says a pod never became ready and nothing about why: helm --wait
       # aborts before the smoke checks, so no logs are kept. Per container, not

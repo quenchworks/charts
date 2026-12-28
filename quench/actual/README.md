@@ -32,8 +32,17 @@ settings:
   ACTUAL_LOGIN_METHOD: openid
   ACTUAL_OPENID_DISCOVERY_URL: https://id.example.com/.well-known/openid-configuration
   ACTUAL_OPENID_CLIENT_ID: actual
+  ACTUAL_OPENID_SERVER_HOSTNAME: https://budget.example.com    # the address of Actual
 extraEnvVarsSecret: actual-oidc   # ACTUAL_OPENID_CLIENT_SECRET
 ```
+
+The provider needs the redirect address `https://budget.example.com/openid/callback`. **The first
+person who signs in becomes the admin.**
+
+If Actual cannot set up OpenID on a new server, because a setting is missing or the provider does
+not answer, it starts without it, and the first visitor could choose the server password. The chart
+prevents that: with the provider's address in `settings`, the Pod gets no traffic before the sign-in
+is set up, and starts again until it is. `kubectl logs` shows `OpenID configured!` when it worked.
 
 ## TLS
 
