@@ -25,6 +25,11 @@ kubectl get secret photos-lychee -o jsonpath='{.data.admin-password}' | base64 -
 
 Thumbnails are made with GD (no ImageMagick in the image), and there is no ffmpeg for video thumbnails.
 
+## Weekly jobs
+
+The image runs Lychee's own scheduler. Once a week it sends e-mails about new photos, if `new_photos_notification` is on in
+the settings of Lychee. Before chart 1.3 it never sent them.
+
 ## Verify the image
 
 ```bash

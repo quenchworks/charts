@@ -34,6 +34,11 @@ No transcoding: ffmpeg is not in the image, so play formats the browser supports
 Back up the volume first. Koel 10 creates covers with GD instead of Imagick; the image ships
 GD, so there is nothing to change. Listening statistics start from the day you upgrade.
 
+## Daily jobs
+
+The image runs Koel's own scheduler. Once a day it scans the music folder (with local storage), syncs podcasts, removes
+empty artists, albums and genres, and cleans up temporary files. Before chart 1.2 none of this ran by itself.
+
 ## Verify the image
 
 ```bash
