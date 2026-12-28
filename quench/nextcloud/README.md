@@ -79,6 +79,12 @@ rootfs: `/var/www/html/data` (user files) and `/var/www/html/config` (`config.ph
 overlays). The writable app-store dir `/var/www/html/custom_apps` and `/tmp` are ephemeral
 emptyDirs; the bundled apps under the read-only `/var/www/html/apps` persist in the image.
 
+## Background jobs
+
+The image runs Nextcloud's `cron.php` every five minutes, as Nextcloud recommends. Apps use these jobs, for example to send
+notifications and to empty the trash bin. Before chart 1.4 they ran only while somebody had a page open. The first run
+switches the setting under Administration > Basic settings to **Cron**.
+
 ## Security
 
 By default `networkPolicy.allowExternal` is `false`, restricting ingress to the release
