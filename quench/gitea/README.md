@@ -70,6 +70,31 @@ Gitea does not support going back.
 Coming from Gitea 27 or older, Actions runs older than 400 days are deleted with their logs and artifacts. Set
 `RUN_RETENTION_DAYS` to `0` to keep them all.
 
+## Sign-in with Keycloak or another provider
+
+Make a client in your provider with the redirect address `https://git.example.com/user/oauth2/sso/callback`, and a Secret with
+its secret. The chart adds the provider to Gitea and updates it at every start:
+
+```yaml
+server:
+  rootUrl: https://git.example.com/
+oauth:
+  enabled: true
+  name: sso
+  autoDiscoverUrl: https://login.example.com/realms/main/.well-known/openid-configuration
+  clientId: gitea
+  existingSecret: gitea-oauth          # key client-secret
+  groupClaim: groups
+  adminGroup: git-admins
+  groupTeamMap: { developers: { my-org: [Developers] } }
+config:
+  oauth2_client: { ENABLE_AUTO_REGISTRATION: "true" }   # make an account at the first sign-in
+```
+
+The first start waits until the provider answers. For a private certificate authority, mount its certificate with
+`extraVolumes` and `extraVolumeMounts` and set `SSL_CERT_DIR` in `extraEnvVars`. [git-stack](https://quench-works.com/charts/git-stack/)
+brings Gitea and Keycloak connected.
+
 ## Webhooks, sign-in and mirrors inside your network
 
 Gitea does not call private addresses, and that includes services in your own cluster. Allow them by name or by range:

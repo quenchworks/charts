@@ -90,7 +90,36 @@ spec:
                   --email "{{ .Values.auth.adminEmail }}" \
                   --must-change-password=false
               fi
+              {{- with .Values.oauth }}
+              {{- if .enabled }}
+              # the sign-in provider: Gitea reads its address while it is added
+              id="$(gitea admin auth list --config /etc/gitea/app.ini | awk -v n="$OAUTH_NAME" '$2 == n { print $1 }')"
+              set -- --config /etc/gitea/app.ini --name "$OAUTH_NAME" --provider openidConnect --key "$OAUTH_CLIENT_ID" \
+                --secret-file /oauth/client-secret --auto-discover-url "$OAUTH_URL" --scopes "$OAUTH_SCOPES" \
+                --group-claim-name "$OAUTH_GROUP_CLAIM" --admin-group "$OAUTH_ADMIN_GROUP" --restricted-group "$OAUTH_RESTRICTED_GROUP" \
+                --group-team-map "$OAUTH_TEAM_MAP" --group-team-map-removal={{ .groupTeamMapRemoval }}
+              if [ -z "$id" ]; then
+                gitea admin auth add-oauth "$@"
+              else
+                # Gitea starts without a new answer of the provider, so that git keeps working while it is down
+                gitea admin auth update-oauth --id "$id" "$@" || echo "WARNING: the sign-in provider was not updated"
+              fi
+              {{- end }}
+              {{- end }}
           env:
+            {{- include "quench-common.extraEnvVars" . | nindent 12 }}
+            {{- with .Values.oauth }}
+            {{- if .enabled }}
+            - { name: OAUTH_NAME, value: {{ .name | quote }} }
+            - { name: OAUTH_CLIENT_ID, value: {{ .clientId | quote }} }
+            - { name: OAUTH_URL, value: {{ tpl (required "set oauth.autoDiscoverUrl" .autoDiscoverUrl) $ | quote }} }
+            - { name: OAUTH_SCOPES, value: {{ join "," .scopes | quote }} }
+            - { name: OAUTH_GROUP_CLAIM, value: {{ .groupClaim | quote }} }
+            - { name: OAUTH_ADMIN_GROUP, value: {{ .adminGroup | quote }} }
+            - { name: OAUTH_RESTRICTED_GROUP, value: {{ .restrictedGroup | quote }} }
+            - { name: OAUTH_TEAM_MAP, value: {{ if .groupTeamMap }}{{ .groupTeamMap | toJson | quote }}{{ else }}""{{ end }} }
+            {{- end }}
+            {{- end }}
             - name: GITEA_WORK_DIR
               value: /data
             - name: DB_PASSWD
@@ -128,6 +157,10 @@ spec:
               mountPath: /data
             - name: tmp
               mountPath: /tmp
+            {{- if .Values.oauth.enabled }}
+            - { name: oauth, mountPath: /oauth, readOnly: true }
+            {{- end }}
+            {{- include "quench-common.extraVolumeMounts" . | nindent 12 }}
       containers:
         - name: gitea
           image: {{ include "quench-common.image" . }}
@@ -178,6 +211,14 @@ spec:
         - name: config
           configMap:
             name: {{ include "gitea.configMapName" . }}
+        {{- with .Values.oauth }}
+        {{- if .enabled }}
+        - name: oauth
+          secret:
+            secretName: {{ required "set oauth.existingSecret, the Secret with the client secret" .existingSecret }}
+            items: [{ key: {{ .existingSecretKey }}, path: client-secret }]
+        {{- end }}
+        {{- end }}
         - name: gitea-conf
           emptyDir: {}
         - name: tmp
