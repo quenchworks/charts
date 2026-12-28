@@ -8,10 +8,39 @@ with cosign and pinned by digest, with bundled PostgreSQL and Valkey.
 
 ```sh
 helm install zammad oci://ghcr.io/quenchworks/charts/zammad
-kubectl port-forward svc/zammad 8080:8080
+kubectl port-forward svc/zammad-zammad 8080:8080
 ```
 
 Open http://127.0.0.1:8080. The setup wizard creates the first admin and sets the system URL.
+
+**The first person who opens the page can do that.** On an address that others can reach, let the chart make the admin
+before Zammad starts:
+
+```yaml
+admin:
+  email: you@example.com
+settings:
+  fqdn: help.example.com
+  http_type: https
+```
+
+The password is in the Secret `<release>-zammad-setup`:
+
+```sh
+kubectl get secret zammad-zammad-setup -o jsonpath='{.data.admin-password}' | base64 -d
+```
+
+An admin that exists already is left alone, so a later change of `admin.*` or of this Secret does not change the account.
+
+## Settings
+
+`settings` takes every Zammad setting by its name and sets it at each start. A setting that is listed there goes back to
+that value at the next start, also after a change in the admin pages. An unknown name stops the start, and the log of the
+`setup` container says which one. List the names with:
+
+```sh
+kubectl exec deploy/zammad-zammad -c railsserver -- bundle exec rails r 'puts Setting.pluck(:name).sort'
+```
 
 ## How it runs
 
@@ -39,6 +68,9 @@ as uid 1001 on a read-only root filesystem.
 | `resources.<container>` | | Requests and limits per process. |
 | `nginx.clientMaxBodySize` | `50M` | Largest upload. |
 | `ingress.*` | off | `ingress.host` is required when enabled. |
+| `admin.email` | `""` | Makes the first admin before Zammad starts. `admin.password` or `admin.existingSecret`; generated if empty. |
+| `settings` | `{}` | Zammad settings by their name, set at every start. |
+| `caCertificates.existingSecret` | `""` | A Secret whose `*.crt` keys Zammad trusts next to the public certificate authorities. |
 | `extraEnvVars` | `[]` | More of upstream's variables, e.g. `RAILS_TRUSTED_PROXIES`. |
 
 ## Verify the image

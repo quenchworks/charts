@@ -1,0 +1,34 @@
+{{- if include "zammad.setup" . }}
+{{- $name := printf "%s-setup" (include "quench-common.fullname" .) }}
+{{- $old := ((lookup "v1" "Secret" .Release.Namespace $name) | default dict).data | default dict }}
+apiVersion: v1
+kind: Secret
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "quench-common.labels" . | nindent 4 }}
+type: Opaque
+data:
+  {{- if and .Values.admin.email (not .Values.admin.existingSecret) }}
+  {{- /* generated once and read back on upgrade */}}
+  admin-password: {{ .Values.admin.password | default (get $old "admin-password" | b64dec) | default (printf "%s-Aa1" (randAlphaNum 20)) | b64enc | quote }}
+  {{- end }}
+  setup.json: {{ tpl (dict "admin" (pick .Values.admin "email" "firstname" "lastname") "settings" .Values.settings | toJson) . | b64enc | quote }}
+stringData:
+  setup.rb: |
+    setup = JSON.parse(File.read('/setup/setup.json'))
+    UserInfo.current_user_id = 1
+    admin = setup['admin']
+    if admin['email'].present? && !User.admin_user_exists?(except_user_id: [1])
+      User.create!(login: admin['email'], email: admin['email'], firstname: admin['firstname'], lastname: admin['lastname'],
+                   password: ENV.fetch('ZAMMAD_ADMIN_PASSWORD'), active: true, roles: Role.where(name: %w[Admin Agent]),
+                   group_names_access_map: Group.where(active: true).to_h { |g| [g.name, 'full'] })
+      Setting.set('system_init_done', true)
+      puts "created the admin #{admin['email']}"
+    end
+    setup['settings'].each do |name, value|
+      abort "Zammad has no setting named #{name}" unless Setting.exists?(name: name)
+      Setting.set(name, value)
+      puts "set #{name}"
+    end
+{{- end }}

@@ -7,7 +7,7 @@ image: {{ include "quench-common.image" .ctx }}
 imagePullPolicy: {{ .ctx.Values.image.pullPolicy }}
 securityContext:
   {{- include "quench-common.containerSecurityContext" .ctx | nindent 2 }}
-args: [{{ .cmd | quote }}]
+args: {{ .args | default (list .cmd) | toJson }}
 env:
   {{- include "zammad.env" .ctx | nindent 2 }}
 {{- include "quench-common.envFrom" .ctx }}
@@ -31,6 +31,10 @@ spec:
     metadata:
       annotations:
         checksum/secret: {{ include (print $.Template.BasePath "/secret.yaml") . | sha256sum }}
+        {{- if include "zammad.setup" . }}
+        # a changed setting is set again by the restart
+        checksum/setup: {{ tpl (list .Values.admin .Values.settings | toJson) . | sha256sum }}
+        {{- end }}
         {{- with .Values.podAnnotations }}
         {{- toYaml . | nindent 8 }}
         {{- end }}
@@ -43,10 +47,30 @@ spec:
         {{- include "quench-common.podSecurityContext" . | nindent 8 }}
       {{- include "quench-common.podSpecFields" . | nindent 6 }}
       initContainers:
+        {{- if .Values.caCertificates.existingSecret }}
+        - name: ca-certificates
+          {{- include "zammad.container" (dict "ctx" . "args" (list "bash" "-c" "cat /etc/ssl/certs/ca-certificates.crt /ca/*.crt > /tmp/ca-bundle.crt") "res" "nginx") | nindent 10 }}
+          volumeMounts:
+            - { name: tmp, mountPath: /tmp }
+            - { name: ca, mountPath: /ca, readOnly: true }
+        {{- end }}
         - name: init
           {{- include "zammad.container" (dict "ctx" . "cmd" "zammad-init" "res" "railsserver") | nindent 10 }}
           volumeMounts:
             - { name: tmp, mountPath: /tmp }
+        {{- if include "zammad.setup" . }}
+        - name: setup
+          {{- $ctx := . }}
+          {{- if .Values.admin.email }}
+          {{- $secret := .Values.admin.existingSecret | default (printf "%s-setup" (include "quench-common.fullname" .)) }}
+          {{- $env := dict "name" "ZAMMAD_ADMIN_PASSWORD" "valueFrom" (dict "secretKeyRef" (dict "name" $secret "key" "admin-password")) }}
+          {{- $ctx = merge (dict "Values" (merge (dict "extraEnvVars" (append .Values.extraEnvVars $env)) .Values)) . }}
+          {{- end }}
+          {{- include "zammad.container" (dict "ctx" $ctx "args" (list "bundle" "exec" "rails" "r" "/setup/setup.rb") "res" "railsserver") | nindent 10 }}
+          volumeMounts:
+            - { name: tmp, mountPath: /tmp }
+            - { name: setup, mountPath: /setup, readOnly: true }
+        {{- end }}
       containers:
         - name: railsserver
           {{- include "zammad.container" (dict "ctx" . "cmd" "zammad-railsserver" "res" "railsserver") | nindent 10 }}
@@ -96,6 +120,16 @@ spec:
         # shared scratch (/tmp/zammad), as in upstream's single-container install
         - name: tmp
           emptyDir: {}
+        {{- if include "zammad.setup" . }}
+        - name: setup
+          secret:
+            secretName: {{ include "quench-common.fullname" . }}-setup
+            items: [{ key: setup.json, path: setup.json }, { key: setup.rb, path: setup.rb }]
+        {{- end }}
+        {{- with .Values.caCertificates.existingSecret }}
+        - name: ca
+          secret: { secretName: {{ . }} }
+        {{- end }}
         - name: storage
           {{- if .Values.persistence.enabled }}
           persistentVolumeClaim:

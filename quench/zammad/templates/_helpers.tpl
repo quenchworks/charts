@@ -2,6 +2,11 @@
 {{- if .Values.serviceAccount.create -}}{{ default (include "quench-common.fullname" .) .Values.serviceAccount.name }}{{- else -}}{{ default "default" .Values.serviceAccount.name }}{{- end -}}
 {{- end -}}
 
+{{/* Not empty when the chart has something to set up in Zammad. */}}
+{{- define "zammad.setup" -}}
+{{- if or .Values.admin.email .Values.settings -}}true{{- end -}}
+{{- end -}}
+
 {{/* Database: the bundled postgresql subchart, or externalDatabase. */}}
 {{- define "zammad.db.host" -}}
 {{- if .Values.postgresql.enabled -}}{{ printf "%s-postgresql" .Release.Name }}{{- else -}}{{ required "externalDatabase.host is required when postgresql.enabled=false" .Values.externalDatabase.host }}{{- end -}}
@@ -86,6 +91,9 @@
 - { name: ZAMMAD_RAILSSERVER_HOST, value: "127.0.0.1" }
 - { name: ZAMMAD_WEBSOCKET_HOST, value: "127.0.0.1" }
 - { name: NGINX_CLIENT_MAX_BODY_SIZE, value: {{ .Values.nginx.clientMaxBodySize | quote }} }
+{{- if .Values.caCertificates.existingSecret }}
+- { name: SSL_CERT_FILE, value: /tmp/ca-bundle.crt }
+{{- end }}
 {{- with .Values.extraEnvVars }}
 {{ toYaml . }}
 {{- end }}
