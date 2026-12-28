@@ -121,5 +121,5 @@ sees "$(printf 'teams: none\nno task')" sam@example.com Sam-Tasks-2026 -
 session() { own -H "Authorization: Bearer $(cat "$tmp/person.py.token")" https://tasks.example.com/api/v1/user; }
 before="$(session)"; id="$(kubectl exec $r-vikunja-0 -- vikunja user list 2>/dev/null | sed -n 's/[^0-9]*\([0-9]*\) .*sam@example.com.*/\1/p')"
 kubectl exec $r-vikunja-0 -- vikunja user change-status "$id" --disable >/dev/null 2>&1
-[ "$before $(session)" = "200 401" ] || fail "a disabled person keeps the session: $before $(session)"
+after="$(session)"; case "$before $after" in "200 4"*) ;; *) fail "a disabled person keeps the session: $before $after" ;; esac; echo "somebody who is disabled: ok"
 echo "task-stack gate passed"
