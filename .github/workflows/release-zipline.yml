@@ -44,7 +44,8 @@ jobs:
       - name: Install gate (kind)
         run: |
           set -o pipefail
-          helm install rtest "${CHART_DIR}" -f "${CHART_DIR}/ci/default-values.yaml" --wait --wait-for-jobs --timeout 12m
+          # without hooks: the super-admin must exist as soon as the Pod is ready
+          helm install rtest "${CHART_DIR}" -f "${CHART_DIR}/ci/default-values.yaml" --no-hooks --wait --timeout 12m
           kubectl rollout status deployment/rtest-zipline --timeout=300s
           PW=Quench-CI-zipline-2026
           printf 'quench zipline gate file\n' > /tmp/gate.txt
@@ -58,7 +59,7 @@ jobs:
             up || return 1
             [ "$(call /api/setup -H 'Content-Type: application/json' -d '{"username":"intruder","password":"Intruder-2026!"}')" -ge 400 ] || { echo "first setup is still open"; return 1; }
             [ "$(login wrong-password-1)" -ge 400 ] || { echo "a wrong password was accepted"; return 1; }
-            [ "$(login "$PW")" = 200 ] || { echo "the admin from the setup Job cannot log in: $(cat /tmp/z.out)"; return 1; }
+            [ "$(login "$PW")" = 200 ] || { echo "the super-admin cannot log in: $(cat /tmp/z.out)"; return 1; }
             [ "$(call /api/upload -F file=@/tmp/gate.txt)" = 200 ] || { echo "upload failed: $(cat /tmp/z.out)"; return 1; }
             jq -r '.files[0].url' /tmp/z.out | sed 's|^https\?://[^/]*||; s|^/u/|/raw/|' > /tmp/z.path
           }
@@ -73,11 +74,11 @@ jobs:
           kubectl delete pod -l app.kubernetes.io/name=zipline --wait=true
           kubectl rollout status deployment/rtest-zipline --timeout=300s
           fwd served
-          # the setup Job reruns on upgrade and finds the server set up; secrets are kept
-          helm upgrade rtest "${CHART_DIR}" -f "${CHART_DIR}/ci/default-values.yaml" --set auth.password= --wait --wait-for-jobs --timeout 12m
+          # the server is set up already, and the secrets are kept
+          helm upgrade rtest "${CHART_DIR}" -f "${CHART_DIR}/ci/default-values.yaml" --set auth.password= --wait --timeout 12m
           kubectl rollout status deployment/rtest-zipline --timeout=300s
           fwd served
-          echo "zipline: super-admin from the setup Job, setup closed, wrong password refused, upload served back, kept across a pod restart and an upgrade: ok"
+          echo "zipline: super-admin made before the Pod is ready, setup closed, wrong password refused, upload served back, kept across a pod restart and an upgrade: ok"
 
       - name: Why the install gate failed
         if: failure()

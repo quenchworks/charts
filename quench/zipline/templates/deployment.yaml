@@ -42,6 +42,10 @@ spec:
             {{- include "quench-common.containerSecurityContext" . | nindent 12 }}
           env:
             {{- include "zipline.env" . | nindent 12 }}
+            - { name: ADMIN_USER, value: {{ .Values.auth.username | quote }} }
+            - name: ADMIN_PASSWORD
+              valueFrom:
+                secretKeyRef: { name: {{ include "zipline.secretName" . }}, key: password }
             {{- include "quench-common.extraEnvVars" . | nindent 12 }}
           {{- include "quench-common.envFrom" . | nindent 10 }}
           ports:
@@ -56,7 +60,36 @@ spec:
           startupProbe:
             {{- toYaml . | nindent 12 }}
           {{- end }}
-          {{- include "quench-common.lifecycleHooks" . | nindent 10 }}
+          # The super-admin is made through Zipline's first-setup API before the Pod can be ready: the Service sends no
+          # visitor to a server that still waits for its first user. A server that is set up answers with error 9001.
+          lifecycle:
+            {{- if (.Values.lifecycleHooks | default dict).postStart }}
+            {{- fail "lifecycleHooks.postStart is taken: the chart creates the super-admin there" }}
+            {{- end }}
+            {{- with .Values.lifecycleHooks }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+            postStart:
+              exec:
+                command:
+                  - /usr/bin/node
+                  - -e
+                  - |
+                    const url = "http://127.0.0.1:3000/api/setup", post = { method: "POST", headers: { "content-type": "application/json" },
+                      body: JSON.stringify({ username: process.env.ADMIN_USER, password: process.env.ADMIN_PASSWORD }) };
+                    (async () => {
+                      for (let i = 0; i < 300; i++) {
+                        const g = await fetch(url).catch(() => null), t = g ? await g.text() : "";
+                        if (g && !g.ok && t.includes("9001")) return;
+                        if (g && g.ok) {
+                          const r = await fetch(url, post);
+                          if (r.ok) return;
+                          console.error("the super-admin was refused: " + r.status + " " + await r.text()); process.exit(1);
+                        }
+                        await new Promise((r) => setTimeout(r, 2000));
+                      }
+                      console.error("Zipline did not answer in ten minutes"); process.exit(1);
+                    })();
           resources:
             {{- toYaml .Values.resources | nindent 12 }}
           volumeMounts:

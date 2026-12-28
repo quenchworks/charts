@@ -30,6 +30,6 @@
 {{- fail "set postgresql.enabled, or externalDatabase.existingSecret with a DATABASE_URL" }}
 {{- end }}
 {{- range $k, $v := .Values.settings }}
-- { name: {{ $k }}, value: {{ $v | quote }} }
+- { name: {{ $k }}, value: {{ tpl (toString $v) $ | quote }} }
 {{- end }}
 {{- end -}}

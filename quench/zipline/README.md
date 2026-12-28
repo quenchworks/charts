@@ -5,7 +5,7 @@ URL shortening, folders, invites, OAuth and passkeys. The image builds the Node 
 a production-only `node_modules`; it runs as uid 1001 on a read-only root filesystem and is CVE-gated at build,
 cosign-signed and pinned by digest. The chart bundles the QuenchWorks PostgreSQL chart.
 
-A post-install Job creates the super-admin through Zipline's first-setup API, so `/setup` is never left open.
+The Pod creates the super-admin itself and gets no traffic before that, so no visitor can take the first setup page.
 
 ## Install
 
@@ -24,7 +24,7 @@ kubectl get secret files-zipline -o jsonpath='{.data.password}' | base64 -d   # 
 | `auth.username`, `auth.password` | `admin`, generated | The super-admin, created after install; kept on upgrade with the generated `CORE_SECRET` |
 | `postgresql.enabled` | `true` | The bundled QuenchWorks PostgreSQL chart |
 | `externalDatabase.existingSecret` | `""` | A Secret with `DATABASE_URL` for your own PostgreSQL |
-| `settings` | `{}` | More Zipline variables (S3 datasource, domains, size limits, OAuth) |
+| `settings` | `{}` | More Zipline variables (S3 datasource, domains, size limits, OAuth); templates work in the values |
 | `persistence.size` | `10Gi` | Uploaded files (`/var/lib/zipline/uploads`) |
 | `ingress.*` | off | Zipline has no TLS listener: terminate TLS at the Ingress |
 
