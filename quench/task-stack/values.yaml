@@ -1,0 +1,66 @@
+# Vikunja for the tasks, Keycloak for the sign-in. Set the two addresses and the address of the first person.
+#
+# The objects that the parts share have fixed names (task-stack-*), so install the stack once per namespace.
+global:
+  tasks:
+    host: ""                 # Vikunja, for example tasks.example.com
+    signInHost: ""           # Keycloak, for example login.example.com
+    # The first person, made in Keycloak with a generated password. Required.
+    email: ""
+    firstname: First
+    lastname: Person
+
+# Both addresses, with https.
+ingress:
+  enabled: true
+  className: ""
+  annotations: {}            # for example cert-manager.io/cluster-issuer: letsencrypt
+  tlsSecretName: task-tls    # one certificate for both hosts
+
+vikunja:
+  # the public address and everything about the sign-in
+  extraEnvVarsCM: task-stack-vikunja
+  extraEnvVarsSecret: task-stack-vikunja
+  # Vikunja asks Keycloak at its public address. For a certificate of your own authority, make this Secret with the key
+  # ca.crt before the install.
+  extraVolumes:
+    - name: trusted-ca
+      secret:
+        secretName: task-stack-ca
+        optional: true
+  extraVolumeMounts:
+    - { name: trusted-ca, mountPath: /trusted-ca, readOnly: true }
+
+keycloak:
+  args: ["--import-realm"]
+  extraEnvVarsCM: task-stack-keycloak
+  production:
+    proxyHeaders: xforwarded
+  extraVolumes:
+    - name: realm
+      secret:
+        secretName: task-stack
+        items: [{ key: tasks-realm.json, path: tasks-realm.json }]
+  extraVolumeMounts:
+    - { name: realm, mountPath: /data/import, readOnly: true }
+  postgresql:
+    enabled: false
+  externalDatabase:
+    host: task-stack-keycloak-db
+    database: keycloak
+    user: kcadmin
+  db:
+    existingSecret: task-stack
+    existingSecretPasswordKey: keycloak-db-password
+
+keycloakdb:
+  fullnameOverride: task-stack-keycloak-db
+  auth:
+    username: kcadmin
+    database: keycloak
+    existingSecret: task-stack
+    existingSecretPasswordKey: keycloak-db-password
+  primary:
+    persistence:
+      enabled: true
+      size: 8Gi
