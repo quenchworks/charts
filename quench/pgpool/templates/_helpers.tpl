@@ -32,17 +32,17 @@ pgpool.backendList normalises both into a list of dicts {host, port, weight, fla
 {{- end -}}
 
 {{/*
-Resolve the backend password (used to build the generated pool_passwd). With the bundled
-PG it is the deterministic postgresql.auth.password. With external backends it is the
-inline auth.password, when auth.existingSecret is used instead, pool_passwd must be
-supplied via poolPasswd.existingSecret (we cannot read a Secret at render time).
+The password of an external database, for the generated pool_passwd. The bundled PostgreSQL keeps its own in the Secret
+<release>-postgresql, and an init container reads it from there. A password in an existing Secret cannot be read at render
+time: then bring your own pool_passwd.
 */}}
 {{- define "pgpool.db.password" -}}
-{{- if .Values.postgresql.enabled -}}
-{{- required "postgresql.auth.password is required when postgresql.enabled=true" .Values.postgresql.auth.password -}}
-{{- else -}}
-{{- .Values.auth.password -}}
+{{- if not .Values.postgresql.enabled -}}{{ .Values.auth.password }}{{- end -}}
 {{- end -}}
+
+{{/* "true" when the init container writes pool_passwd */}}
+{{- define "pgpool.readsPassword" -}}
+{{- if and .Values.postgresql.enabled (not .Values.poolPasswd.existingSecret) -}}true{{- end -}}
 {{- end -}}
 
 {{/* Name of the Secret holding pool_passwd (chart-managed, or user-provided). */}}

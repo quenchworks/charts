@@ -34,7 +34,35 @@ spec:
       securityContext:
         {{- include "quench-common.podSecurityContext" . | nindent 8 }}
       {{- include "quench-common.podSpecFields" . | nindent 6 }}
+      {{- if include "pgbouncer.readsPassword" . }}
+      initContainers:
+        # the bundled PostgreSQL generated the password, so its line is written here, before the extra users
+        - name: userlist
+          image: {{ printf "%s@%s" .Values.postgresql.image.repository .Values.postgresql.image.digest }}
+          imagePullPolicy: {{ .Values.postgresql.image.pullPolicy | default "IfNotPresent" }}
+          securityContext:
+            {{- include "quench-common.containerSecurityContext" . | nindent 12 }}
+          command: ["/bin/sh", "-ec"]
+          args:
+            - |
+              umask 077
+              { printf '"%s" "%s"\n' "$DB_USER" "$(printf %s "$DB_PASSWORD" | sed 's/"/""/g')"; grep . /extra/userlist.txt || true; } > /made/userlist.txt
+          env:
+            - { name: DB_USER, value: {{ include "pgbouncer.db.user" . | quote }} }
+            - name: DB_PASSWORD
+              valueFrom: { secretKeyRef: { name: {{ .Values.postgresql.auth.existingSecret | default (printf "%s-postgresql" .Release.Name) }}, key: {{ if .Values.postgresql.auth.existingSecret }}{{ .Values.postgresql.auth.existingSecretPasswordKey | default "postgres-password" }}{{ else }}postgres-password{{ end }} } }
+          resources:
+            requests: { cpu: 10m, memory: 16Mi }
+            limits: { cpu: 200m, memory: 64Mi }
+          volumeMounts:
+            - { name: userlist, mountPath: /made }
+            - { name: userlist-extra, mountPath: /extra, readOnly: true }
+        {{- with .Values.initContainers }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      {{- else }}
       {{- include "quench-common.initContainers" . | nindent 6 }}
+      {{- end }}
       containers:
         - name: pgbouncer
           image: {{ include "quench-common.image" . }}
@@ -81,7 +109,13 @@ spec:
         - name: config
           configMap:
             name: {{ include "pgbouncer.configMapName" . }}
+        {{- if include "pgbouncer.readsPassword" . }}
         - name: userlist
+          emptyDir: { medium: Memory, sizeLimit: 1Mi }
+        - name: userlist-extra
+        {{- else }}
+        - name: userlist
+        {{- end }}
           secret:
             secretName: {{ include "pgbouncer.userlistSecretName" . }}
         - name: run

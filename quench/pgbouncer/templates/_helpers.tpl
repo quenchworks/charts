@@ -29,17 +29,17 @@ When external, everything comes from externalDatabase.
 {{- end -}}
 
 {{/*
-Resolve the backend password (used to build the generated userlist.txt). With the bundled
-PG it is the deterministic postgresql.auth.password. With an external DB it is the inline
-externalDatabase.password, when an external existingSecret is used instead, the userlist
-must be supplied via userlist.existingSecret (we cannot read a Secret at render time).
+The password of an external database, for the generated userlist.txt. The bundled PostgreSQL keeps its own in the Secret
+<release>-postgresql, and an init container reads it from there. A password in an existing Secret cannot be read at render
+time: then bring your own userlist.txt.
 */}}
 {{- define "pgbouncer.db.password" -}}
-{{- if .Values.postgresql.enabled -}}
-{{- required "postgresql.auth.password is required when postgresql.enabled=true" .Values.postgresql.auth.password -}}
-{{- else -}}
-{{- .Values.externalDatabase.password -}}
+{{- if not .Values.postgresql.enabled -}}{{ .Values.externalDatabase.password }}{{- end -}}
 {{- end -}}
+
+{{/* "true" when the init container writes userlist.txt */}}
+{{- define "pgbouncer.readsPassword" -}}
+{{- if and .Values.postgresql.enabled (not .Values.userlist.existingSecret) -}}true{{- end -}}
 {{- end -}}
 
 {{/* Name of the userlist Secret (the chart-managed one, or a user-provided one). */}}

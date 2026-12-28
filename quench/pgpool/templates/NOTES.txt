@@ -25,6 +25,14 @@ Connect from a client pod (the Quenchworks postgresql image ships psql):
         <your-db-secret> -o jsonpath="{.data.password}" | base64 -d)
 {{- end }}
 
+{{- if .Values.postgresql.enabled }}
+{{- $db := (lookup "v1" "Secret" .Release.Namespace (.Values.postgresql.auth.existingSecret | default (printf "%s-postgresql" .Release.Name)) | default dict).data | default dict }}
+{{- if eq (index $db "postgres-password" | default "" | b64dec) "appsecret" }}
+  WARNING: the password is still "appsecret", which every install had before this version. Change it with ALTER ROLE in the
+  database, and set postgresql.auth.password to the same value.
+{{- end }}
+{{- end }}
+
   kubectl run pgclient --rm -it --restart=Never \
     --image=ghcr.io/quenchworks/images/postgresql:18.4 -- \
     psql "host={{ include "quench-common.fullname" . }} port={{ .Values.service.port }} user={{ include "pgpool.db.user" . }} dbname={{ include "pgpool.db.name" . }} password=$PW" -c 'SELECT 1;'

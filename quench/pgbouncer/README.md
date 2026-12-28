@@ -15,7 +15,7 @@ demo/gate) and is designed to front an **external** PostgreSQL in production.
 ## Install
 
 ```bash
-# self-contained: bundles in-cluster PostgreSQL with deterministic shared creds
+# self-contained: bundles in-cluster PostgreSQL with a generated password
 helm install pool oci://ghcr.io/quenchworks/charts/pgbouncer
 ```
 
@@ -72,7 +72,7 @@ externalDatabase:
 ### Bundled (demo / CI)
 
 `postgresql.enabled=true` deploys the Quenchworks PostgreSQL subchart. PgBouncer and PG
-share deterministic credentials under `postgresql.auth`, so the generated `userlist.txt`
+share the generated password of the Secret `<release>-postgresql`, so `userlist.txt`
 and the backend route are derived automatically:
 
 ```yaml
@@ -80,7 +80,7 @@ postgresql:
   enabled: true
   auth:
     username: appuser        # MUST differ from `database` (image init quirk)
-    password: appsecret      # set a real password in production
+    password: ""             # generated into the Secret <release>-postgresql
     database: appdb
 ```
 
@@ -125,7 +125,7 @@ with `gh attestation verify oci://ghcr.io/quenchworks/images/pgbouncer --owner q
 | `image.digest` | (CI-written) | Required. Charts pin by digest, never a tag. |
 | `replicaCount` | `1` | Stateless pooler; raise to scale (watch total backend connections). |
 | `postgresql.enabled` | `true` | Bundle the Quenchworks PostgreSQL subchart (demo/CI). |
-| `postgresql.auth.{username,password,database}` | `appuser`/`appsecret`/`appdb` | Deterministic shared creds; user ≠ database. |
+| `postgresql.auth.{username,password,database}` | `appuser`/generated/`appdb` | The password is in the Secret `<release>-postgresql`; user ≠ database. |
 | `externalDatabase.*` | `""` | Backend used when `postgresql.enabled=false` (production). |
 | `pgbouncer.authType` | `scram-sha-256` | Client auth (`scram-sha-256` / `md5` / `trust`). |
 | `pgbouncer.poolMode` | `transaction` | `transaction` / `session` / `statement`. |

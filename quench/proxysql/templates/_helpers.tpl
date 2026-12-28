@@ -27,7 +27,7 @@ mysql_variables=
   have_ssl=true
 {{- end }}
   monitor_username={{ $v.monitor.username | quote }}
-  monitor_password={{ $v.monitor.password | quote }}
+  monitor_password={{ .monitorPassword | quote }}
 }
 
 mysql_servers=

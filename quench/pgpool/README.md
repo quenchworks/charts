@@ -18,7 +18,7 @@ demo/gate) and is designed to front an **existing** PostgreSQL cluster in produc
 ## Install
 
 ```bash
-# self-contained: bundles in-cluster PostgreSQL with deterministic shared creds
+# self-contained: bundles in-cluster PostgreSQL with a generated password
 helm install pool oci://ghcr.io/quenchworks/charts/pgpool
 ```
 
@@ -101,7 +101,7 @@ them and reuses them for the health check and the primary-node check.
 ### Bundled (demo / CI)
 
 `postgresql.enabled=true` deploys the Quenchworks PostgreSQL subchart as the single node.
-Pgpool-II and PG share deterministic credentials under `postgresql.auth`, so `pool_passwd`
+Pgpool-II and PG share the generated password of the Secret `<release>-postgresql`, so `pool_passwd`
 and the backend list are derived automatically:
 
 ```yaml
@@ -109,7 +109,7 @@ postgresql:
   enabled: true
   auth:
     username: appuser        # MUST differ from `database` (image init quirk)
-    password: appsecret      # set a real password in production
+    password: ""             # generated into the Secret <release>-postgresql
     database: appdb
 ```
 
@@ -173,7 +173,7 @@ with `gh attestation verify oci://ghcr.io/quenchworks/images/pgpool --owner quen
 | `image.digest` | (CI-written) | Required. Charts pin by digest, never a tag. |
 | `replicaCount` | `1` | Stateless pooler; raise to scale (watch total backend connections). |
 | `postgresql.enabled` | `true` | Bundle the Quenchworks PostgreSQL subchart (demo/CI). |
-| `postgresql.auth.{username,password,database}` | `appuser`/`appsecret`/`appdb` | Deterministic shared creds; user ≠ database. |
+| `postgresql.auth.{username,password,database}` | `appuser`/generated/`appdb` | The password is in the Secret `<release>-postgresql`; user ≠ database. |
 | `backends` | `[]` | Backend nodes when `postgresql.enabled=false`; node 0 is the primary. |
 | `auth.*` | `""` | Credentials for external backends (inline or `existingSecret`). |
 | `pgpool.clusteringMode` | `streaming_replication` | See the table above. |

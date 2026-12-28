@@ -37,6 +37,19 @@ kubectl get secret sql-proxysql -o jsonpath='{.data.admin-password}' | base64 -d
 
 The built-in `admin` user works only from inside the pod; ProxySQL enforces that.
 
+## Monitor account
+
+ProxySQL checks the backends with the account `monitor`. Create it on every backend, with the password that the chart generated:
+
+```bash
+PW=$(kubectl get secret sql-proxysql -o jsonpath='{.data.monitor-password}' | base64 -d)
+# on every backend:
+#   CREATE USER 'monitor'@'%' IDENTIFIED BY '<that password>';
+#   GRANT USAGE, REPLICATION CLIENT ON *.* TO 'monitor'@'%';
+```
+
+An upgrade from a version before 1.1 keeps the old password, `monitor`. Change it on the backends and set `monitor.password`.
+
 ## Verify the image
 
 ```bash
@@ -55,7 +68,8 @@ with `gh attestation verify oci://ghcr.io/quenchworks/images/proxysql --owner qu
 | `mysqlServers` | `[]` | Backends: `hostname`, `port`, `hostgroup`, `weight` |
 | `mysqlUsers` | `[]` | Frontend users: `username`, `password`, `defaultHostgroup` |
 | `replicationHostgroups` | `[]` | `writerHostgroup`/`readerHostgroup` pairs for read/write split |
-| `monitor.username` / `.password` | `monitor` | Account the monitor uses on backends |
+| `monitor.username` | `monitor` | Account the monitor uses on backends |
+| `monitor.password` | `""` | Generated and kept when empty |
 | `admin.username` | `radmin` | Remote admin account |
 | `admin.password` | `""` | Generated and kept when empty |
 | `extraConfig` | `""` | Raw libconfig appended to `proxysql.cnf` (query rules and so on) |
