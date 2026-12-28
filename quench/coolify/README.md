@@ -40,9 +40,12 @@ Consequently:
 ## Install
 
 ```bash
-# self-contained: bundles in-cluster PostgreSQL 15 + Redis with deterministic creds
-helm install ops oci://ghcr.io/quenchworks/charts/coolify
+# self-contained: bundles PostgreSQL 15 and Redis, with generated passwords
+helm install ops oci://ghcr.io/quenchworks/charts/coolify --set app.rootUser.email=you@your-domain.com
 ```
+
+**Give a real address.** Coolify looks up the mail server of the domain and creates no admin account when there is none.
+Without an admin account, the first person who opens the page can register as admin.
 
 The bundled `postgresql` subchart is reused for PostgreSQL 15 by overriding its image
 to the `postgresql-15` digest (Coolify pins pg15-specific migrations). The standard
@@ -81,16 +84,18 @@ repository).
 | `app.replicaCount` | `1` | coolify-app replicas |
 | `app.appKey` / `app.appId` | generated | Laravel `APP_KEY` / `APP_ID` (persisted across upgrades, never rotated) |
 | `app.url` | app Service | Public `APP_URL` (defaults to ingress host, else the in-cluster Service) |
-| `app.rootUser.email` / `.password` | `admin@example.com` / generated | Initial admin seeded by `app:init` |
+| `app.rootUser.email` | `""` | Admin account, created at start while Coolify has none. Needs a domain that receives mail |
+| `app.rootUser.username` | `admin` | Its name: letters, digits, spaces, `_` and `-` |
+| `app.rootUser.password` | generated | Your own needs 8 characters with upper case, lower case, digit and symbol |
 | `app.horizonEnabled` / `app.schedulerEnabled` | `true` | Background workers |
 | `app.persistence.enabled` / `.size` | `true` / `1Gi` | Persist `storage/` (SSH keys to managed hosts) |
 | `realtime.replicaCount` | `1` | coolify-realtime replicas |
 | `pusher.appId` / `.appKey` / `.appSecret` | generated | Shared Pusher/soketi credentials |
 | `postgresql.enabled` | `true` | Bundle PostgreSQL 15 (image overridden to `postgresql-15`) |
-| `postgresql.auth.{username,password,database}` | `coolifyadmin` / `coolify` / `coolify` | Bundled DB creds (username ≠ database required) |
+| `postgresql.auth.{username,password,database}` | `coolifyadmin` / generated / `coolify` | Bundled DB. The password is in the Secret `<release>-postgresql` (username ≠ database required) |
 | `externalDatabase.*` |, | Used when `postgresql.enabled=false` (must be PostgreSQL 15) |
 | `redis.enabled` | `true` | Bundle Redis |
-| `redis.auth.password` | `coolify-redis` | Bundled Redis password |
+| `redis.auth.password` | `""` | Bundled Redis password. Generated into the Secret `<release>-redis` when empty |
 | `externalRedis.*` |, | Used when `redis.enabled=false` |
 | `ingress.enabled` | `false` | Optional Traefik Ingress to the app Service |
 

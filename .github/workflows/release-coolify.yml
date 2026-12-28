@@ -49,9 +49,6 @@ jobs:
         run: |
           set -o pipefail
 
-          # The CI admin credentials, must match app.rootUser in ci/default-values.yaml.
-          ADMIN_PW="Coolify12345"
-
           # Bundled PG15 (image-overridden) + Redis + the app + realtime control plane.
           # The app runs DB migrations + seeder + app:init on boot, so give it time.
           helm install ctest "${CHART_DIR}" -f "${CHART_DIR}/ci/default-values.yaml" \
@@ -82,6 +79,19 @@ jobs:
           done
           test "$ok" = 1
           echo "app OK: /healthcheck 200"
+
+          # --- the admin account of the chart exists and signs in; a wrong password does not ---
+          PW="$(kubectl get secret ctest-coolify -o jsonpath='{.data.root-user-password}' | base64 -d)"
+          signin() {
+            rm -f /tmp/jar
+            token="$(curl -s -c /tmp/jar -b /tmp/jar http://127.0.0.1:8080/login | sed -n 's/.*name="_token" value="\([^"]*\)".*/\1/p' | sed -n 1p)"
+            curl -s -o /dev/null -c /tmp/jar -b /tmp/jar -w '%{http_code} %{redirect_url}' --data-urlencode "_token=$token" \
+              --data-urlencode email=info@quench-works.com --data-urlencode "password=$1" http://127.0.0.1:8080/login
+          }
+          bad="$(signin wrong-password)"; good="$(signin "$PW")"
+          echo "wrong password: $bad; the generated one: $good"
+          case "$bad" in *login*) ;; *) exit 1 ;; esac
+          case "$good" in *login*) kubectl logs deployment/ctest-coolify-app | grep -A4 'Root User' || true; exit 1 ;; 302*) ;; *) exit 1 ;; esac
 
           for ep in "6001:/ready" "6002:/ready"; do
             port="${ep%%:*}"; path="${ep#*:}"

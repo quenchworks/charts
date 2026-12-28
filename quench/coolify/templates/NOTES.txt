@@ -14,9 +14,14 @@ HOW COOLIFY WORKS (read this)
   Docker daemon) and is therefore intentionally NOT a Deployment in this chart.
 
 ADMIN LOGIN
+{{- if or (not .Values.app.rootUser.email) (hasSuffix "@example.com" .Values.app.rootUser.email) }}
+  WARNING: app.rootUser.email is not a real address, so Coolify creates no admin account. The first person who opens the
+  page can register as admin. Set the address, or register before you make the page public.
+{{- else }}
   email    : {{ .Values.app.rootUser.email }}
   password : {{ if .Values.app.rootUser.password }}(the app.rootUser.password you set){{ else }}generated, read it with:
     kubectl get secret --namespace {{ .Release.Namespace }} {{ include "coolify.secret" . }} -o jsonpath="{.data.root-user-password}" | base64 -d ; echo{{ end }}
+{{- end }}
 
 REACH THE UI
 {{- if .Values.ingress.enabled }}
@@ -42,7 +47,13 @@ CONNECTING A SERVER TO MANAGE
   helper + proxy on THAT host. Those host-side components are privileged by design.
 
 DATABASE / CACHE
-  {{ if .Values.postgresql.enabled }}Bundled PostgreSQL 15 (database {{ include "coolify.db.name" . }}, user {{ include "coolify.db.user" . }}). Coolify migrates the schema on boot.{{ else }}External PostgreSQL 15 at {{ include "coolify.db.host" . }}:{{ include "coolify.db.port" . }} (database {{ include "coolify.db.name" . }}). Coolify migrates the schema on boot.{{ end }}
+  {{ if .Values.postgresql.enabled }}Bundled PostgreSQL 15 (database {{ include "coolify.db.name" . }}, user {{ include "coolify.db.user" . }}). Coolify migrates the schema on boot.
+  Passwords: Secrets {{ .Release.Name }}-postgresql and {{ .Release.Name }}-redis.
+{{- $db := (lookup "v1" "Secret" .Release.Namespace (printf "%s-postgresql" .Release.Name) | default dict).data | default dict }}
+{{- if eq (index $db "postgres-password" | default "" | b64dec) "coolify" }}
+  WARNING: the database password is still "coolify", which every install had before this version. Change it with ALTER ROLE
+  in the database, and set postgresql.auth.password to the same value.
+{{- end }}{{ else }}External PostgreSQL 15 at {{ include "coolify.db.host" . }}:{{ include "coolify.db.port" . }} (database {{ include "coolify.db.name" . }}). Coolify migrates the schema on boot.{{ end }}
   {{ if .Values.redis.enabled }}Bundled Redis (queue + cache + sessions).{{ else }}External Redis at {{ include "coolify.redis.host" . }}:{{ include "coolify.redis.port" . }}.{{ end }}
 
 The images are pinned by digest and cosign-signed. Verify e.g. the app image:

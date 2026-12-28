@@ -60,8 +60,17 @@ app.kubernetes.io/component: {{ .component }}
 {{- define "coolify.db.name" -}}
 {{- if .Values.postgresql.enabled -}}{{ .Values.postgresql.auth.database }}{{- else -}}{{ .Values.externalDatabase.database }}{{- end -}}
 {{- end -}}
-{{- define "coolify.db.password" -}}
-{{- if .Values.postgresql.enabled -}}{{ .Values.postgresql.auth.password }}{{- else -}}{{ .Values.externalDatabase.password }}{{- end -}}
+{{/* the Secret and key with the password: a secretKeyRef */}}
+{{- define "coolify.db.secretRef" -}}
+{{- if .Values.postgresql.enabled -}}
+{{- with .Values.postgresql.auth -}}
+{ name: {{ .existingSecret | default (printf "%s-postgresql" $.Release.Name) }}, key: {{ if .existingSecret }}{{ .existingSecretPasswordKey | default "postgres-password" }}{{ else }}postgres-password{{ end }} }
+{{- end -}}
+{{- else if .Values.externalDatabase.existingSecret -}}
+{ name: {{ .Values.externalDatabase.existingSecret }}, key: {{ .Values.externalDatabase.existingSecretPasswordKey }} }
+{{- else -}}
+{ name: {{ include "coolify.secret" . }}, key: db-password }
+{{- end -}}
 {{- end -}}
 
 {{/* ---------------- Redis wiring (bundled or external) ---------------- */}}
@@ -71,8 +80,16 @@ app.kubernetes.io/component: {{ .component }}
 {{- define "coolify.redis.port" -}}
 {{- if .Values.redis.enabled -}}6379{{- else -}}{{ .Values.externalRedis.port }}{{- end -}}
 {{- end -}}
-{{- define "coolify.redis.password" -}}
+{{- define "coolify.redis.secretRef" -}}
 {{- if .Values.redis.enabled -}}
-{{- if .Values.redis.auth.enabled -}}{{ .Values.redis.auth.password }}{{- end -}}
-{{- else -}}{{ .Values.externalRedis.password }}{{- end -}}
+{{- with .Values.redis.auth -}}
+{{- if .enabled -}}
+{ name: {{ .existingSecret | default (printf "%s-redis" $.Release.Name) }}, key: {{ if .existingSecret }}{{ .existingSecretPasswordKey | default "redis-password" }}{{ else }}redis-password{{ end }} }
+{{- end -}}
+{{- end -}}
+{{- else if .Values.externalRedis.existingSecret -}}
+{ name: {{ .Values.externalRedis.existingSecret }}, key: {{ .Values.externalRedis.existingSecretPasswordKey }} }
+{{- else -}}
+{ name: {{ include "coolify.secret" . }}, key: redis-password }
+{{- end -}}
 {{- end -}}
