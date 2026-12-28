@@ -14,7 +14,7 @@ can also point at an external database.
 ## Install
 
 ```bash
-# self-contained: bundles in-cluster PostgreSQL with deterministic shared creds
+# self-contained: bundles in-cluster PostgreSQL with a generated password
 helm install sso oci://ghcr.io/quenchworks/charts/keycloak
 ```
 
@@ -44,8 +44,8 @@ curl -fsS http://127.0.0.1:9000/health/ready
 
 ### Bundled (default)
 
-`postgresql.enabled=true` deploys the Quenchworks PostgreSQL subchart. Both Keycloak
-and PostgreSQL share the deterministic credentials under `postgresql.auth`, so
+`postgresql.enabled=true` deploys the Quenchworks PostgreSQL subchart. Its password
+is generated into the Secret `<release>-postgresql`, and Keycloak reads it from there.
 `KC_DB_URL` is derived from the subchart's service automatically:
 
 ```yaml
@@ -53,7 +53,6 @@ postgresql:
   enabled: true
   auth:
     username: kcadmin # MUST differ from `database` (image init quirk)
-    password: keycloak # set a real password in production
     database: keycloak
 ```
 
@@ -78,7 +77,7 @@ externalDatabase:
 
 `db.existingSecret` overrides the Secret `KC_DB_PASSWORD` is read from in **both**
 modes. Empty (default) keeps the existing behavior, bundled reads the managed
-`<release>-keycloak`/`db-password`, external reads `externalDatabase.existingSecret`.
+`<release>-postgresql`/`postgres-password`, external reads `externalDatabase.existingSecret`.
 Set it to point Keycloak at a Secret you control, e.g. so an umbrella chart can have
 Keycloak and the bundled PostgreSQL share one fixed-name Secret:
 
@@ -129,7 +128,7 @@ gh attestation verify oci://ghcr.io/quenchworks/images/postgresql --owner quench
 | `production.hostname`                          | `""`                                  | Public URL → `KC_HOSTNAME`.                                                               |
 | `production.proxyHeaders`                      | `""`                                  | `xforwarded` / `forwarded` → `KC_PROXY_HEADERS`.                                          |
 | `postgresql.enabled`                           | `true`                                | Bundle the Quenchworks PostgreSQL subchart.                                               |
-| `postgresql.auth.{username,password,database}` | `keycloak`                            | Deterministic shared DB creds.                                                            |
+| `postgresql.auth.{username,password,database}` | `kcadmin` / generated / `keycloak`    | Bundled PostgreSQL.                                                            |
 | `externalDatabase.*`                           | `""`                                  | Used when `postgresql.enabled=false`.                                                     |
 | `db.existingSecret`                            | `""`                                  | Override the Secret `KC_DB_PASSWORD` is read from (both modes). Empty = unchanged.        |
 | `db.existingSecretPasswordKey`                 | `db-password`                         | Key within `db.existingSecret`.                                                           |

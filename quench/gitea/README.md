@@ -13,7 +13,7 @@ PostgreSQL chart by default and can also point at an external database.
 ## Install
 
 ```bash
-# self-contained: bundles in-cluster PostgreSQL with deterministic shared creds
+# self-contained: bundles in-cluster PostgreSQL with a generated password
 helm install git oci://ghcr.io/quenchworks/charts/gitea
 ```
 
@@ -80,8 +80,8 @@ It is stored in a ConfigMap, so never put a secret in it.
 
 ### Bundled (default)
 
-`postgresql.enabled=true` deploys the Quenchworks PostgreSQL subchart. Both Gitea and
-PostgreSQL share the deterministic credentials under `postgresql.auth`, so the DB
+`postgresql.enabled=true` deploys the Quenchworks PostgreSQL subchart. Its password is
+generated into the Secret `<release>-postgresql`, and Gitea reads it from there. The DB
 connection is derived from the subchart's service automatically:
 
 ```yaml
@@ -91,7 +91,6 @@ postgresql:
     # username and database MUST differ; the bundled PG seeds the app database only
     # when it differs from both "postgres" and the superuser name.
     username: gitea
-    password: gitea
     database: giteadb
 ```
 

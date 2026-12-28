@@ -17,7 +17,7 @@ with `temporal-sql-tool` each time a pod starts, before the server boots.
 ## Install
 
 ```bash
-# self-contained: bundles in-cluster PostgreSQL with deterministic shared creds
+# self-contained: bundles in-cluster PostgreSQL with a generated password
 helm install wf oci://ghcr.io/quenchworks/charts/temporal
 ```
 
@@ -67,7 +67,7 @@ with `gh attestation verify oci://ghcr.io/quenchworks/images/temporal --owner qu
 | `numHistoryShards`                           | `512`                                 | Fixed at first schema setup; cannot change later without a fresh database.                |
 | `postgresql.enabled`                         | `true`                                | Bundle the Quenchworks PostgreSQL subchart. Set `false` for `externalDatabase`.           |
 | `postgresql.auth.username`                   | `temporal_user`                       | Bundled PG superuser/owner; must differ from the database name.                           |
-| `postgresql.auth.password`                   | `temporal`                            | Deterministic shared DB password.                                                         |
+| `postgresql.auth.password`                   | generated                             | Password of the bundled PG, in Secret `<release>-postgresql`.                                                         |
 | `postgresql.auth.database`                   | `temporal`                            | Main store database, created by the bundled PG at init.                                   |
 | `postgresql.primary.persistence.size`        | `8Gi`                                 | Bundled PG data volume.                                                                   |
 | `databases.main`                             | `temporal`                            | Main store database name.                                                                 |
@@ -127,8 +127,8 @@ converter is gone) and note that `system.visibilityAllowList` now defaults to `f
 
 ## Database
 
-By default the chart bundles PostgreSQL with deterministic credentials shared by
-Temporal, the schema-setup init container, and the bundled PG (`postgresql.auth`). Because the
+By default the chart bundles PostgreSQL. Its password is generated into the Secret
+`<release>-postgresql`; Temporal and the schema-setup init container read it from there. Because the
 bundled PG only creates its application database when the database name differs from
 both `postgres` and the superuser name, the defaults use a **distinct** user/db
 (`temporal_user` / `temporal`). The bundled PG seeds the main store; the
@@ -163,7 +163,7 @@ either and `helm upgrade`, the pod checksum annotation rolls the Deployment.
 | `replicaCount`                                 | `1`                                       | Keep at 1 for the all-in-one server.               |
 | `numHistoryShards`                             | `512`                                     | Fixed at first schema setup; cannot change later.  |
 | `postgresql.enabled`                           | `true`                                    | Bundle the Quenchworks PostgreSQL chart.           |
-| `postgresql.auth.{username,password,database}` | `temporal_user` / `temporal` / `temporal` | Deterministic shared DB creds.                     |
+| `postgresql.auth.{username,password,database}` | `temporal_user` / generated / `temporal`  | Bundled PG.                     |
 | `databases.{main,visibility}`                  | `temporal` / `temporal_visibility`        | Store database names.                              |
 | `externalDatabase.*`                           |,                                        | Used when `postgresql.enabled=false`.              |
 | `schemaSetup.enabled`                          | `true`                                    | Run the schema-setup init container.                     |

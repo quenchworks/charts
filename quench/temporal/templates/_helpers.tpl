@@ -39,18 +39,15 @@ the main store (databases.main) and the visibility store (databases.visibility).
 {{ .Values.databases.visibility }}
 {{- end -}}
 
-{{/*
-Resolve the DB password literal. Bundled: postgresql.auth.password. External: the
-inline password (or, if an existingSecret is set, the caller is responsible, we
-still try the inline value). Used to render the server config and the Job env.
-*/}}
-{{- define "temporal.db.password" -}}
-{{- if .Values.postgresql.enabled -}}{{ .Values.postgresql.auth.password }}{{- else -}}{{ .Values.externalDatabase.password }}{{- end -}}
-{{- end -}}
+{{/* Used in temporalConfig. The render-config step puts the password from the Secret in its place, so that
+     it is not in the ConfigMap. */}}
+{{- define "temporal.db.password" -}}__SQL_PASSWORD__{{- end -}}
 
 {{/* Name of the Secret that holds the DB password, and the key within it. */}}
 {{- define "temporal.db.secretName" -}}
-{{- if and (not .Values.postgresql.enabled) .Values.externalDatabase.existingSecret -}}
+{{- if .Values.postgresql.enabled -}}
+{{- .Values.postgresql.auth.existingSecret | default (printf "%s-postgresql" .Release.Name) -}}
+{{- else if .Values.externalDatabase.existingSecret -}}
 {{- .Values.externalDatabase.existingSecret -}}
 {{- else -}}
 {{- include "quench-common.fullname" . -}}
@@ -58,7 +55,9 @@ still try the inline value). Used to render the server config and the Job env.
 {{- end -}}
 
 {{- define "temporal.db.secretPasswordKey" -}}
-{{- if and (not .Values.postgresql.enabled) .Values.externalDatabase.existingSecret -}}
+{{- if .Values.postgresql.enabled -}}
+{{- if .Values.postgresql.auth.existingSecret -}}{{ .Values.postgresql.auth.existingSecretPasswordKey | default "postgres-password" }}{{- else -}}postgres-password{{- end -}}
+{{- else if .Values.externalDatabase.existingSecret -}}
 {{- .Values.externalDatabase.existingSecretPasswordKey -}}
 {{- else -}}
 db-password
@@ -78,10 +77,11 @@ config references (dynamicConfigClient.filepath). Runs BEFORE schema-setup.
 {{- define "temporal.renderConfigScript" -}}
 set -eu
 mkdir -p /etc/temporal/config/dynamicconfig
-sed "s/__POD_IP__/${POD_IP}/g" /etc/temporal/config-template/production.yaml > /etc/temporal/config/production.yaml
+# the password goes into a double-quoted YAML string, through sed
+pw=$(printf '%s' "$SQL_PASSWORD" | sed 's/["\\]/\\&/g; s/[\\&|]/\\&/g')
+sed "s/__POD_IP__/${POD_IP}/g; s|__SQL_PASSWORD__|${pw}|g" /etc/temporal/config-template/production.yaml > /etc/temporal/config/production.yaml
 cp /etc/temporal/config-template/dynamicconfig.yaml /etc/temporal/config/dynamicconfig/dynamicconfig.yaml
-echo "rendered config for POD_IP=${POD_IP}:"
-cat /etc/temporal/config/production.yaml
+echo "rendered config for POD_IP=${POD_IP}"
 {{- end -}}
 
 {{/*

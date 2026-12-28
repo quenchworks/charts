@@ -48,13 +48,13 @@ When external, everything comes from externalDatabase.
 {{/* Name of the Secret that holds the DB password, and the key within it.
      db.existingSecret (when set) overrides the source in BOTH bundled and external
      modes, letting an umbrella point KC_DB_PASSWORD at a Secret it controls. When
-     empty, behavior is unchanged: bundled => the chart's managed Secret, external
+     empty, behavior is unchanged: bundled => the subchart's Secret, external
      => externalDatabase.existingSecret (or the managed Secret if none). */}}
 {{- define "keycloak.db.secretName" -}}
 {{- if .Values.db.existingSecret -}}
 {{- .Values.db.existingSecret -}}
 {{- else if .Values.postgresql.enabled -}}
-{{- include "quench-common.fullname" . -}}
+{{- .Values.postgresql.auth.existingSecret | default (printf "%s-postgresql" .Release.Name) -}}
 {{- else if .Values.externalDatabase.existingSecret -}}
 {{- .Values.externalDatabase.existingSecret -}}
 {{- else -}}
@@ -66,7 +66,7 @@ When external, everything comes from externalDatabase.
 {{- if .Values.db.existingSecret -}}
 {{- .Values.db.existingSecretPasswordKey -}}
 {{- else if .Values.postgresql.enabled -}}
-db-password
+{{- if .Values.postgresql.auth.existingSecret -}}{{ .Values.postgresql.auth.existingSecretPasswordKey | default "postgres-password" }}{{- else -}}postgres-password{{- end -}}
 {{- else if .Values.externalDatabase.existingSecret -}}
 {{- .Values.externalDatabase.existingSecretPasswordKey -}}
 {{- else -}}

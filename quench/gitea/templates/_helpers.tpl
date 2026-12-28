@@ -55,7 +55,7 @@ When external, everything comes from externalDatabase.
 {{/* Name of the Secret that holds the DB password, and the key within it. */}}
 {{- define "gitea.db.secretName" -}}
 {{- if .Values.postgresql.enabled -}}
-{{- include "quench-common.fullname" . -}}
+{{- .Values.postgresql.auth.existingSecret | default (printf "%s-postgresql" .Release.Name) -}}
 {{- else if .Values.externalDatabase.existingSecret -}}
 {{- .Values.externalDatabase.existingSecret -}}
 {{- else -}}
@@ -65,7 +65,7 @@ When external, everything comes from externalDatabase.
 
 {{- define "gitea.db.secretPasswordKey" -}}
 {{- if .Values.postgresql.enabled -}}
-db-password
+{{- if .Values.postgresql.auth.existingSecret -}}{{ .Values.postgresql.auth.existingSecretPasswordKey | default "postgres-password" }}{{- else -}}postgres-password{{- end -}}
 {{- else if .Values.externalDatabase.existingSecret -}}
 {{- .Values.externalDatabase.existingSecretPasswordKey -}}
 {{- else -}}
