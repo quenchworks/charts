@@ -12,9 +12,16 @@ helm install bookstack oci://ghcr.io/quenchworks/charts/bookstack --set appUrl=h
 kubectl port-forward svc/bookstack-bookstack 8080
 ```
 
-The first start creates the admin `admin@admin.com` with the password `password`. Log in and change
-both at once, before the Service is reachable by anyone else. `appUrl` must match the URL in the
-browser.
+The first admin is `admin@admin.com` (`admin.email`), with a generated password:
+
+```bash
+kubectl get secret bookstack-bookstack -o jsonpath='{.data.admin-password}' | base64 -d
+```
+
+`appUrl` must match the URL in the browser.
+
+**Upgrading from a chart before 1.5:** if your `admin@admin.com` still has BookStack's own first password, `password`, the
+upgrade replaces it with the generated one, because everybody knows it. A password that you chose stays.
 
 ## Database
 
@@ -59,6 +66,8 @@ cosign verify ghcr.io/quenchworks/images/bookstack \
 |---|---|---|
 | `appUrl` | `http://localhost:8080` | The URL users reach BookStack at |
 | `appKey.value` / `existingSecret` | generated | `APP_KEY` |
+| `admin.email` | `admin@admin.com` | The first admin |
+| `admin.password` / `existingSecret` | generated | Its first password |
 | `settings` | timezone, logs to stderr | More BookStack environment variables |
 | `mariadb.enabled` | `true` | Bundled MariaDB |
 | `externalDatabase.*` | | External MySQL or MariaDB |

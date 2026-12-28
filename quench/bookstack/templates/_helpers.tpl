@@ -68,3 +68,26 @@ db-password
 - name: DB_PASSWORD
   valueFrom: { secretKeyRef: { name: {{ include "bookstack.db.secretName" . }}, key: {{ include "bookstack.db.secretKey" . }} } }
 {{- end -}}
+
+{{- define "bookstack.adminSecretName" -}}
+{{- .Values.admin.existingSecret | default (include "quench-common.fullname" .) -}}
+{{- end -}}
+
+{{/* What BookStack reads and where its files are: the web server and the first-admin init container. */}}
+{{- define "bookstack.env" -}}
+- { name: APP_URL, value: {{ .Values.appUrl | quote }} }
+- name: APP_KEY
+  valueFrom: { secretKeyRef: { name: {{ include "bookstack.keySecretName" . }}, key: {{ .Values.appKey.existingSecretKey }} } }
+{{- include "bookstack.dbEnv" . | nindent 0 }}
+{{- range $k, $v := .Values.settings }}
+- { name: {{ $k }}, value: {{ $v | quote }} }
+{{- end }}
+{{- include "quench-common.extraEnvVars" $ | nindent 0 }}
+{{- end -}}
+
+{{- define "bookstack.mounts" -}}
+- { name: data, mountPath: /var/www/bookstack/storage, subPath: storage }
+- { name: data, mountPath: /var/www/bookstack/public/uploads, subPath: uploads }
+- { name: tmp, mountPath: /tmp }
+{{- include "quench-common.extraVolumeMounts" . | nindent 0 }}
+{{- end -}}

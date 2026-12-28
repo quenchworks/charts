@@ -64,9 +64,10 @@ jobs:
           v="$(kubectl exec deploy/rtest-bookstack -c bookstack -- cat /var/www/bookstack/version)"
           echo "version $v (want $want)"; test "$v" = "$want"
           grep -q '"database":true' <<<"$(curl -fsS -m 20 --cacert /tmp/ca.crt --resolve rtest-bookstack:18443:127.0.0.1 https://rtest-bookstack:18443/status)"
-          # 2. A wrong password goes back to /login; the seeded admin gets in.
-          r="$(login wrong-password)"; echo "wrong password: $r"; case "$r" in */login) ;; *) exit 1;; esac
-          r="$(login password)"; echo "admin: $r"; case "$r" in */login|"") exit 1;; esac
+          # 2. BookStack's well-known first password goes back to /login; the generated one gets in.
+          PW="$(kubectl get secret rtest-bookstack -o jsonpath='{.data.admin-password}' | base64 -d)"
+          r="$(login password)"; echo "well-known password: $r"; case "$r" in */login) ;; *) exit 1;; esac
+          r="$(login "$PW")"; echo "generated password: $r"; case "$r" in */login|"") exit 1;; esac
 
           # 3. A book, created through the form and read back.
           tok="$(curl -fsS -m 20 -b $J -c $J $B/create-book | sed -n 's/.*name="_token" value="\([^"]*\)".*/\1/p' | head -1)"
@@ -74,13 +75,15 @@ jobs:
           grep -q 'Quench Gate Book' <<<"$(curl -fsS -m 20 -b $J $B/books/quench-gate-book)"
           echo "book created"
 
-          # 4. A settings change through helm upgrade rolls the pod (and migrates again); the book is still there.
+          # 4. A settings change through helm upgrade rolls the pod (and migrates again); the book is still there, and so is
+          #    a password that somebody chose.
+          kubectl exec deploy/rtest-bookstack -c bookstack -- php -r '$db = new PDO("mysql:host=".getenv("DB_HOST").";dbname=".getenv("DB_DATABASE"), getenv("DB_USERNAME"), getenv("DB_PASSWORD")); $db->prepare("update users set password = ? where email = ?")->execute([password_hash("chosen-by-somebody", PASSWORD_BCRYPT), "admin@admin.com"]);'
           kill $pf 2>/dev/null || true
           helm upgrade rtest "${CHART_DIR}" -f "${CHART_DIR}/ci/default-values.yaml" --set-string settings.APP_TIMEZONE=Europe/Amsterdam --wait --timeout 10m
           kubectl rollout status deployment/rtest-bookstack --timeout=600s
           fwd
           for i in $(seq 1 30); do curl -fsS -m 10 $B/login >/dev/null 2>&1 && break; sleep 2; done
-          login password >/dev/null
+          r="$(login chosen-by-somebody)"; echo "chosen password after the upgrade: $r"; case "$r" in */login|"") exit 1;; esac
           grep -q 'Quench Gate Book' <<<"$(curl -fsS -m 20 -b $J $B/books/quench-gate-book)"
           echo "book kept across the upgrade"
 
