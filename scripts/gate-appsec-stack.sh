@@ -69,10 +69,8 @@ echo "DefectDojo test $zt holds $nf findings from ZAP"
 # 2. Dependency-Track turns an SBOM into components; its findings export lands in DefectDojo
 API=http://127.0.0.1:8080/api
 for _ in $(seq 1 90); do grep -q '"version"' <<<"$(curl -s "$API/version")" && break; sleep 4; done
-newpw="quench-gate-$RANDOM-dtrack"
-curl -fsS -o /dev/null -X POST "$API/v1/user/forceChangePassword" --data-urlencode username=admin --data-urlencode password=admin \
-  --data-urlencode newPassword="$newpw" --data-urlencode confirmPassword="$newpw"
-jwt="$(curl -fsS -X POST "$API/v1/user/login" --data-urlencode username=admin --data-urlencode password="$newpw")"
+pw="$(kubectl -n "$ns" get secret "$rel"-dependency-track-admin -o jsonpath='{.data.admin-password}' | base64 -d)"
+jwt="$(curl -fsS -X POST "$API/v1/user/login" --data-urlencode username=admin --data-urlencode password="$pw")"
 bom='{"bomFormat":"CycloneDX","specVersion":"1.5","version":1,"components":[
  {"type":"library","group":"org.apache.logging.log4j","name":"log4j-core","version":"2.14.1","purl":"pkg:maven/org.apache.logging.log4j/log4j-core@2.14.1"},
  {"type":"library","name":"lodash","version":"4.17.20","purl":"pkg:npm/lodash@4.17.20"}]}'
