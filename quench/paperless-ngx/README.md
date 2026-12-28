@@ -3,7 +3,8 @@
 Hardened [Paperless-ngx](https://github.com/paperless-ngx/paperless-ngx): a document management system that scans,
 OCRs, indexes and archives your paper documents. The image builds the Angular UI and the Django app from source,
 rebuilds every Rust extension (the tantivy search index, pydantic-core, granian, rpds-py, watchfiles) so their crates
-are scanned, and ships Tesseract (English), Ghostscript, qpdf, ImageMagick and Poppler. It runs as uid 1001 on a
+are scanned, and ships Tesseract, Ghostscript, qpdf, ImageMagick and Poppler. Tesseract reads Arabic, English, French,
+German, Italian and Spanish: set `PAPERLESS_OCR_LANGUAGE`, for example `eng+ara`. It runs as uid 1001 on a
 read-only root filesystem and is CVE-gated at build, cosign-signed and pinned by digest. The optional AI features
 (LLM classification and chat: torch, llama-index) are left out.
 

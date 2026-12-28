@@ -80,7 +80,12 @@ jobs:
             local t; t=$(token "$PW"); [ -n "$t" ] || { echo "the generated admin password gets no API token"; return 1; }
             [ -z "$(token wrong-password-1)" ] || { echo "a wrong password got a token"; return 1; }
             [ "$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Token $t" -F document=@/tmp/smoke.pdf -F 'title=Quench smoke' "$B/api/documents/post_document/")" = 200 ] || { echo "post_document refused the PDF"; return 1; }
-            found
+            found || return 1
+            # a text file: its preview is drawn with a font of the image
+            echo 'Notes about one lighthouse' > /tmp/notes.txt
+            [ "$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Token $t" -F document=@/tmp/notes.txt "$B/api/documents/post_document/")" = 200 ] || { echo "post_document refused the text file"; return 1; }
+            for _ in $(seq 1 60); do curl -s -H "Authorization: Token $t" "$B/api/documents/?query=lighthouse" > /tmp/q.json; jq -e '.count >= 1' /tmp/q.json >/dev/null && return 0; sleep 2; done
+            echo "the text file was not imported: $(curl -s -H "Authorization: Token $t" "$B/api/tasks/" | head -c 600)"; return 1
           }
           again() { up && found; }
           fwd first
