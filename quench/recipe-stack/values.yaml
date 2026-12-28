@@ -1,0 +1,79 @@
+# Mealie for the recipes, Keycloak for the sign-in. Set the two addresses and the address of the first person.
+#
+# The objects that the parts share have fixed names (recipe-stack-*), so install the stack once per namespace.
+global:
+  recipes:
+    host: ""                 # Mealie, for example recipes.example.com
+    signInHost: ""           # Keycloak, for example login.example.com
+    # The first person, made in Keycloak with a generated password, and an admin in Mealie. Required.
+    email: ""
+    firstname: First
+    lastname: Person
+    # true when your own authority signed the certificate: make the Secret recipe-stack-ca with the key ca.crt first
+    ownCA: false
+
+# Both addresses, with https.
+ingress:
+  enabled: true
+  className: ""
+  annotations: {}            # for example cert-manager.io/cluster-issuer: letsencrypt
+  tlsSecretName: recipe-tls    # one certificate for both hosts
+
+mealie:
+  # the public address and everything about the sign-in
+  settings:
+    BASE_URL: "https://{{ .Values.global.recipes.host }}"
+    # hides the password form: the page goes on to Keycloak
+    ALLOW_PASSWORD_LOGIN: "false"
+    OIDC_AUTH_ENABLED: "true"
+    OIDC_AUTO_REDIRECT: "true"
+    OIDC_PROVIDER_NAME: Keycloak
+    OIDC_CLIENT_ID: mealie
+    OIDC_CONFIGURATION_URL: "https://{{ .Values.global.recipes.signInHost }}/realms/recipes/.well-known/openid-configuration"
+    # who is in this group of Keycloak is an admin of Mealie, checked at every sign-in
+    OIDC_ADMIN_GROUP: admin
+    # signing out of Mealie signs out of Keycloak too
+    OIDC_SIGNOUT_ENABLED: "true"
+    OIDC_TLS_CACERTFILE: "{{ if .Values.global.recipes.ownCA }}/trusted-ca/ca.crt{{ end }}"
+  extraEnvVarsSecret: recipe-stack-mealie   # the client secret
+  extraVolumes:
+    - name: trusted-ca
+      secret:
+        secretName: recipe-stack-ca
+        optional: true
+  extraVolumeMounts:
+    - { name: trusted-ca, mountPath: /trusted-ca, readOnly: true }
+
+keycloak:
+  args: ["--import-realm"]
+  extraEnvVarsCM: recipe-stack-keycloak
+  production:
+    proxyHeaders: xforwarded
+  extraVolumes:
+    - name: realm
+      secret:
+        secretName: recipe-stack
+        items: [{ key: recipes-realm.json, path: recipes-realm.json }]
+  extraVolumeMounts:
+    - { name: realm, mountPath: /data/import, readOnly: true }
+  postgresql:
+    enabled: false
+  externalDatabase:
+    host: recipe-stack-keycloak-db
+    database: keycloak
+    user: kcadmin
+  db:
+    existingSecret: recipe-stack
+    existingSecretPasswordKey: keycloak-db-password
+
+keycloakdb:
+  fullnameOverride: recipe-stack-keycloak-db
+  auth:
+    username: kcadmin
+    database: keycloak
+    existingSecret: recipe-stack
+    existingSecretPasswordKey: keycloak-db-password
+  primary:
+    persistence:
+      enabled: true
+      size: 8Gi
