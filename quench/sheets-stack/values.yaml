@@ -1,0 +1,66 @@
+# Grist for the tables, Keycloak for the sign-in. Set the two addresses and the address of the first person.
+#
+# The objects that the parts share have fixed names (sheets-stack-*), so install the stack once per namespace.
+global:
+  sheets:
+    host: ""                 # Grist, for example sheets.example.com
+    signInHost: ""           # Keycloak, for example login.example.com
+    # The first person, made in Keycloak with a generated password. Required.
+    email: ""
+    firstname: First
+    lastname: Person
+
+# Both addresses, with https.
+ingress:
+  enabled: true
+  className: ""
+  annotations: {}            # for example cert-manager.io/cluster-issuer: letsencrypt
+  tlsSecretName: sheets-tls   # one certificate for both hosts
+
+grist:
+  homeUrl: "https://{{ .Values.global.sheets.host }}"
+  adminEmail: "{{ .Values.global.sheets.email }}"   # the first person is the admin of Grist
+  # The sign-in settings (GRIST_OIDC_*), GRIST_FORCE_LOGIN, GRIST_ANON_PLAYGROUND and GRIST_IN_SERVICE. A variable in grist.extraEnvVars wins over them.
+  extraEnvVarsSecret: sheets-stack-grist
+  extraVolumes:
+    # your own certificate authority, if you made the Secret sheets-stack-ca with the key ca.crt
+    - name: trusted-ca
+      secret:
+        secretName: sheets-stack-ca
+        optional: true
+  extraVolumeMounts:
+    - { name: trusted-ca, mountPath: /trusted-ca, readOnly: true }
+
+keycloak:
+  args: ["--import-realm"]
+  extraEnvVarsCM: sheets-stack-keycloak
+  production:
+    proxyHeaders: xforwarded
+  extraVolumes:
+    - name: realm
+      secret:
+        secretName: sheets-stack
+        items: [{ key: sheets-realm.json, path: sheets-realm.json }]
+  extraVolumeMounts:
+    - { name: realm, mountPath: /data/import, readOnly: true }
+  postgresql:
+    enabled: false
+  externalDatabase:
+    host: sheets-stack-keycloak-db
+    database: keycloak
+    user: kcadmin
+  db:
+    existingSecret: sheets-stack
+    existingSecretPasswordKey: keycloak-db-password
+
+keycloakdb:
+  fullnameOverride: sheets-stack-keycloak-db
+  auth:
+    username: kcadmin
+    database: keycloak
+    existingSecret: sheets-stack
+    existingSecretPasswordKey: keycloak-db-password
+  primary:
+    persistence:
+      enabled: true
+      size: 8Gi
