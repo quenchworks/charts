@@ -38,6 +38,7 @@ spec:
           env:
             - { name: HOST, value: {{ printf "%s.%s.svc" $fullname .Release.Namespace | quote }} }
             - { name: PORT, value: {{ .Values.service.port | quote }} }
+            - { name: UPGRADE, value: {{ .Release.IsUpgrade | quote }} }
             - { name: ADMIN_EMAIL, value: {{ .Values.admin.email | quote }} }
             - { name: REGISTER, value: {{ ternary "1" "0" .Values.registration.enabled | quote }} }
             - name: ADMIN_PASSWORD
@@ -55,7 +56,7 @@ spec:
               wget -q -O - --header 'Content-Type: application/json' --post-data "$body" "$U/api/v4/user" || true
               echo
               tok=$(wget -q -O - --header 'Content-Type: application/json' --post-data "$body" "$U/api/v4/session/token" | sed -n 's/.*"access_token":"\([^"]*\)".*/\1/p')
-              [ -n "$tok" ] || { echo "admin login failed: is admin.email the first account on this volume?"; exit 1; }
+              [ -n "$tok" ] || { [ "$UPGRADE" = true ] && { echo "Somebody changed the password in the app: it stays. registration.enabled was not applied: set it in the admin panel."; exit 0; }; echo "admin login failed: is admin.email the first account on this volume?"; exit 1; }
               data="{\"settings\":{\"register_enabled\":\"$REGISTER\"}}"
               # keep nc's input open: if it half-closes right after sending, Go cancels the request mid-save
               resp=$( { printf 'PATCH /api/v4/admin/settings HTTP/1.0\r\nHost: %s\r\nAuthorization: Bearer %s\r\nContent-Type: application/json\r\nContent-Length: %s\r\n\r\n%s' "$HOST" "$tok" "${#data}" "$data"; sleep 3; } | nc "$HOST" "$PORT")

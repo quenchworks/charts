@@ -38,6 +38,7 @@ spec:
           env:
             - { name: HOST, value: {{ printf "%s.%s.svc" $fullname .Release.Namespace | quote }} }
             - { name: PORT, value: {{ .Values.service.port | quote }} }
+            - { name: UPGRADE, value: {{ .Release.IsUpgrade | quote }} }
             - name: ADMIN_PASSWORD
               valueFrom:
                 secretKeyRef:
@@ -51,9 +52,13 @@ spec:
               # any JSON answer (even "wrong password") means gonic is up
               for i in $(seq 1 60); do ping x | grep -q '"status"' && break; sleep 5; done
               if ping "$ADMIN_PASSWORD" | grep -q '"status":"ok"'; then echo "admin password already set"; exit 0; fi
+              if ! ping admin | grep -q '"status":"ok"'; then
+                [ "$UPGRADE" = true ] && { echo "Somebody changed the password in the app: it stays."; exit 0; }
+                echo "neither admin/admin nor the password in the Secret works"; exit 1
+              fi
               post() { { printf 'POST %s HTTP/1.0\r\nHost: %s\r\nContent-Type: application/x-www-form-urlencoded\r\n%bContent-Length: %s\r\n\r\n%s' "$1" "$HOST" "$3" "${#2}" "$2"; sleep 3; } | nc "$HOST" "$PORT"; }
               cookie=$(post /admin/login_do "username=admin&password=admin" "" | sed -n 's/^Set-Cookie: \([^;]*\).*/\1/p' | head -1)
-              [ -n "$cookie" ] || { echo "login as admin/admin failed and the generated password does not work either"; exit 1; }
+              [ -n "$cookie" ] || { echo "gonic gave no session for admin/admin"; exit 1; }
               pw=$(printf '%s' "$ADMIN_PASSWORD" | sed 's/%/%25/g; s/&/%26/g; s/+/%2B/g; s/=/%3D/g')
               post "/admin/change_password_do?user=admin" "password_one=$pw&password_two=$pw" "Cookie: $cookie\r\nReferer: $U/admin/change_password?user=admin\r\n" >/dev/null
               ping "$ADMIN_PASSWORD" | grep -q '"status":"ok"' || { echo "the new admin password does not work"; exit 1; }

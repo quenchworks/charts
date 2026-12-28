@@ -36,6 +36,7 @@ spec:
           env:
             - { name: HOST, value: {{ printf "%s.%s.svc" $fullname .Release.Namespace | quote }} }
             - { name: PORT, value: {{ .Values.service.port | quote }} }
+            - { name: UPGRADE, value: {{ .Release.IsUpgrade | quote }} }
             - { name: EMAIL, value: {{ .Values.auth.email | quote }} }
             - name: PASSWORD
               valueFrom:
@@ -54,7 +55,7 @@ spec:
               for i in $(seq 1 60); do wget -q -O /dev/null "http://$HOST:$PORT/healthcheck" && break; sleep 5; done
               if signin; then echo "account $EMAIL already set up"; exit 0; fi
               post /register "$form" >/dev/null
-              signin || { echo "could not claim $EMAIL: someone registered first, or the password changed; set auth.* to that account"; exit 1; }
+              signin || { [ "$UPGRADE" = true ] && { echo "Somebody changed the password in the app: it stays."; exit 0; }; echo "could not claim $EMAIL: someone registered first, or the password changed; set auth.* to that account"; exit 1; }
               echo "account $EMAIL created"
           resources:
             requests: { cpu: 5m, memory: 8Mi }
