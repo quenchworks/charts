@@ -54,7 +54,7 @@ cosign verify ghcr.io/quenchworks/images/mealie \
 
 | Key | Default | Description |
 |---|---|---|
-| `settings` | `BASE_URL`, sign-ups off, `TZ` | Mealie environment variables |
+| `settings` | `BASE_URL`, sign-ups off, `TZ` | Mealie environment variables. The values may hold Helm templates |
 | `admin.password` / `existingSecret` | generated | The first password of the admin |
 | `extraEnvVarsSecret` | `""` | Secret with `POSTGRES_PASSWORD`, SMTP or OIDC secrets |
 | `persistence.size` | `5Gi` | The data volume |
