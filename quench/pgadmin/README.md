@@ -11,8 +11,8 @@ self-bundling Python wheels, so every one of them is scanned.
 
 ```sh
 helm install pgadmin oci://ghcr.io/quenchworks/charts/pgadmin --set admin.email=you@example.com
-kubectl get secret pgadmin -o jsonpath='{.data.admin-password}' | base64 -d
-kubectl port-forward svc/pgadmin 5050:5050
+kubectl get secret pgadmin-pgadmin -o jsonpath='{.data.admin-password}' | base64 -d
+kubectl port-forward svc/pgadmin-pgadmin 5050:5050
 ```
 
 The first start on an empty volume creates the admin. Accounts, saved servers and

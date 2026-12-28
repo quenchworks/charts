@@ -10,7 +10,7 @@ pinned by digest).
 
 ```sh
 helm install netdata oci://ghcr.io/quenchworks/charts/netdata -n monitoring --create-namespace
-kubectl -n monitoring port-forward ds/netdata 19999 &
+kubectl -n monitoring port-forward ds/netdata-netdata 19999 &
 curl -s localhost:19999/api/v1/info
 curl -s 'localhost:19999/api/v1/allmetrics?format=prometheus' | grep netdata_system_cpu
 ```

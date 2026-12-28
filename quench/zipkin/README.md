@@ -9,7 +9,7 @@ cosign-signed and pinned by digest.
 
 ```sh
 helm install zipkin oci://ghcr.io/quenchworks/charts/zipkin
-kubectl port-forward svc/zipkin 9411:9411
+kubectl port-forward svc/zipkin-zipkin 9411:9411
 # open http://127.0.0.1:9411/zipkin/
 ```
 

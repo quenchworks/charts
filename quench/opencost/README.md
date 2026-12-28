@@ -9,7 +9,7 @@ source, nonroot (uid 1001), CVE-gated at build, cosign-signed and pinned by dige
 
 ```sh
 helm install opencost oci://ghcr.io/quenchworks/charts/opencost
-kubectl port-forward svc/opencost 9003:9003
+kubectl port-forward svc/opencost-opencost 9003:9003
 curl 'http://127.0.0.1:9003/allocation/compute?window=1d'
 ```
 

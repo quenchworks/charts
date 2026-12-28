@@ -17,7 +17,7 @@ helm install redis-exporter oci://ghcr.io/quenchworks/charts/redis-exporter \
   --set target.address=redis://my-redis:6379 \
   --set auth.username=default \
   --set auth.existingSecret=redis-exporter-auth
-kubectl port-forward svc/redis-exporter 9121 & curl -s localhost:9121/metrics | grep '^redis_up '
+kubectl port-forward svc/redis-exporter-redis-exporter 9121 & curl -s localhost:9121/metrics | grep '^redis_up '
 ```
 
 `redis_up 1` means the exporter reached and authenticated to the server.

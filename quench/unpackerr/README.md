@@ -15,11 +15,11 @@ extraction history on a volume at `/config`.
 helm install unpackerr oci://ghcr.io/quenchworks/charts/unpackerr \
   --set 'extraEnvVars[0].name=UN_SONARR_0_URL' --set 'extraEnvVars[0].value=http://sonarr:8989' \
   --set 'extraEnvVarsSecret=unpackerr-env'   # holds UN_SONARR_0_API_KEY
-kubectl port-forward svc/unpackerr 5656:5656   # then open http://localhost:5656/
+kubectl port-forward svc/unpackerr-unpackerr 5656:5656   # then open http://localhost:5656/
 ```
 
 **Log in as admin with the temporary password printed in the log on first start**
-(`kubectl logs deploy/unpackerr | grep 'temporary UI password'`), then change it. Mount the download folders with
+(`kubectl logs deploy/unpackerr-unpackerr | grep 'temporary UI password'`), then change it. Mount the download folders with
 `extraVolumes` / `extraVolumeMounts` at the same paths the *arr apps and the download client use.
 
 ## Values

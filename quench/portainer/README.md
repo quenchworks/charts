@@ -8,8 +8,8 @@ is built from source (the webpack UI and the Go server) on a nonroot Wolfi base.
 
 ```bash
 helm install portainer oci://ghcr.io/quenchworks/charts/portainer
-kubectl get secret portainer -o jsonpath='{.data.admin-password}' | base64 -d; echo
-kubectl port-forward svc/portainer 9443
+kubectl get secret portainer-portainer -o jsonpath='{.data.admin-password}' | base64 -d; echo
+kubectl port-forward svc/portainer-portainer 9443
 ```
 
 Open `https://localhost:9443` and sign in as `admin` with that password.

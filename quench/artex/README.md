@@ -22,7 +22,7 @@ While no admin password exists, the server prints a one-time setup token to its 
 password on the `/setup` page, then sign in as user `ARTEX` (the only account):
 
 ```bash
-kubectl logs deploy/artex | grep 'Setup token'
+kubectl logs deploy/artex-artex | grep 'Setup token'
 ```
 
 ## Configuration

@@ -14,7 +14,7 @@ digest, never a tag.
 
 ```bash
 helm install polaris oci://ghcr.io/quenchworks/charts/polaris
-kubectl port-forward svc/polaris 8080:8080
+kubectl port-forward svc/polaris-polaris 8080:8080
 # http://127.0.0.1:8080/  and  http://127.0.0.1:8080/results.json
 ```
 

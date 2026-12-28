@@ -8,13 +8,13 @@ is built by QuenchWorks from the 0.26.1 tag, CVE-gated, signed with cosign and p
 
 ```sh
 helm install marimo oci://ghcr.io/quenchworks/charts/marimo
-kubectl port-forward svc/marimo 8080:8080
+kubectl port-forward svc/marimo-marimo 8080:8080
 ```
 
 marimo asks for the access token on the first visit. It is generated once and kept in the release Secret:
 
 ```sh
-kubectl get secret marimo -o jsonpath='{.data.token}' | base64 -d
+kubectl get secret marimo-marimo -o jsonpath='{.data.token}' | base64 -d
 ```
 
 ## How it runs

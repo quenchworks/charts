@@ -10,7 +10,7 @@ Wolfi base.
 
 ```bash
 helm install appsmith oci://ghcr.io/quenchworks/charts/appsmith
-kubectl port-forward svc/appsmith 8080:80
+kubectl port-forward svc/appsmith-appsmith 8080:80
 ```
 
 Open `http://localhost:8080`. The first sign-up becomes the instance admin. The first start takes a

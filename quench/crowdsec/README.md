@@ -13,10 +13,10 @@ dropped, because pod log files are 0640 root.
 
 ```bash
 helm install crowdsec oci://ghcr.io/quenchworks/charts/crowdsec
-kubectl exec deploy/crowdsec-lapi -- cscli bouncers add my-bouncer
+kubectl exec deploy/crowdsec-crowdsec-lapi -- cscli bouncers add my-bouncer
 ```
 
-Bouncers reach the LAPI at `http://crowdsec-lapi.<namespace>:8080` with that key.
+Bouncers reach the LAPI at `http://crowdsec-crowdsec-lapi.<namespace>:8080` with that key.
 
 ## Configuration
 

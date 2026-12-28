@@ -74,7 +74,7 @@ external-inline passwords are stored in the chart-managed Secret.
 
 ```bash
 helm install authentik oci://ghcr.io/quenchworks/charts/authentik
-kubectl port-forward svc/authentik 9000:80
+kubectl port-forward svc/authentik-authentik 9000:80
 # complete initial setup:
 open http://127.0.0.1:9000/if/flow/initial-setup/
 ```

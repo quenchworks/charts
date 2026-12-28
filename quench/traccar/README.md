@@ -9,13 +9,13 @@ signed with cosign and pinned by digest.
 
 ```sh
 helm install traccar oci://ghcr.io/quenchworks/charts/traccar
-kubectl port-forward svc/traccar 8082:8082
+kubectl port-forward svc/traccar-traccar 8082:8082
 ```
 
 Sign in as `admin@example.com` (`admin.email`). The password is generated once and kept in the release Secret:
 
 ```sh
-kubectl get secret traccar -o jsonpath='{.data.admin-password}' | base64 -d
+kubectl get secret traccar-traccar -o jsonpath='{.data.admin-password}' | base64 -d
 ```
 
 ## How it runs

@@ -11,7 +11,7 @@ the first administrator.
 ```bash
 helm install goalert oci://ghcr.io/quenchworks/charts/goalert -n goalert --create-namespace \
   --set publicUrl=https://goalert.example.com
-kubectl -n goalert get secret goalert -o jsonpath='{.data.admin-password}' | base64 -d
+kubectl -n goalert get secret goalert-goalert -o jsonpath='{.data.admin-password}' | base64 -d
 ```
 
 Sign in as `admin` with that password. GoAlert checks the sign-in referer against `publicUrl`,

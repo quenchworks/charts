@@ -15,7 +15,7 @@ entirely through environment variables; no config file is needed. Point any AWS
 SDK or CLI at the Service endpoint on port `4566` (LocalStack-compatible):
 
 ```sh
-kubectl port-forward svc/floci 4566:4566
+kubectl port-forward svc/floci-floci 4566:4566
 curl http://127.0.0.1:4566/_floci/health
 aws --endpoint-url http://127.0.0.1:4566 s3 mb s3://demo
 ```

@@ -10,7 +10,7 @@ The image is nonroot, CVE-gated at build, cosign-signed and pinned by digest.
 
 ```sh
 helm install dagster oci://ghcr.io/quenchworks/charts/dagster
-kubectl port-forward svc/dagster-webserver 3000:3000
+kubectl port-forward svc/dagster-dagster-webserver 3000:3000
 ```
 
 ## Your code

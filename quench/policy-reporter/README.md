@@ -15,7 +15,7 @@ This chart ships the core only; the web UI is a separate upstream project.
 ```bash
 helm install policy-reporter oci://ghcr.io/quenchworks/charts/policy-reporter \
   -n policy-reporter --create-namespace
-kubectl -n policy-reporter port-forward svc/policy-reporter 8080:8080
+kubectl -n policy-reporter port-forward svc/policy-reporter-policy-reporter 8080:8080
 curl 'http://127.0.0.1:8080/v1/namespaced-resources/results?namespaces=default'
 curl http://127.0.0.1:8080/metrics | grep policy_report_result
 ```

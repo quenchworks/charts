@@ -10,7 +10,7 @@ libpq) on a nonroot Wolfi base.
 
 ```bash
 helm install spoolman oci://ghcr.io/quenchworks/charts/spoolman
-kubectl port-forward svc/spoolman 8000
+kubectl port-forward svc/spoolman-spoolman 8000
 ```
 
 Spoolman has no login: anyone who reaches the Service can read and change the inventory. Keep it on

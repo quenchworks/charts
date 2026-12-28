@@ -11,7 +11,7 @@ The chart registers the first account (the admin) on the first start, so web reg
 
 ```bash
 helm install wallos oci://ghcr.io/quenchworks/charts/wallos --set admin.email=you@example.com --set tls.enabled=true
-kubectl get secret wallos -o jsonpath='{.data.admin-password}' | base64 -d   # sign in as admin
+kubectl get secret wallos-wallos -o jsonpath='{.data.admin-password}' | base64 -d   # sign in as admin
 ```
 
 ## Upgrading to Wallos 6 (chart 1.1)

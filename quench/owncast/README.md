@@ -8,14 +8,14 @@ ffmpeg for transcoding, on a nonroot base.
 
 ```bash
 helm install owncast oci://ghcr.io/quenchworks/charts/owncast
-kubectl port-forward svc/owncast 8080
+kubectl port-forward svc/owncast-owncast 8080
 ```
 
 Open `http://localhost:8080/admin` as `admin` with the generated password:
 
 ```bash
-kubectl get secret owncast -o jsonpath='{.data.admin-password}' | base64 -d
-kubectl get secret owncast -o jsonpath='{.data.stream-key}' | base64 -d
+kubectl get secret owncast-owncast -o jsonpath='{.data.admin-password}' | base64 -d
+kubectl get secret owncast-owncast -o jsonpath='{.data.stream-key}' | base64 -d
 ```
 
 Point OBS (or ffmpeg) at `rtmp://<host>:1935/live` with the stream key. Viewers watch on the web

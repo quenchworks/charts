@@ -17,7 +17,7 @@ helm install mysqld-exporter oci://ghcr.io/quenchworks/charts/mysqld-exporter \
   --set target.address=my-db:3306 \
   --set auth.username=exporter \
   --set auth.existingSecret=mysqld-exporter-auth
-kubectl port-forward svc/mysqld-exporter 9104 & curl -s localhost:9104/metrics | grep '^mysql_up '
+kubectl port-forward svc/mysqld-exporter-mysqld-exporter 9104 & curl -s localhost:9104/metrics | grep '^mysql_up '
 ```
 
 `mysql_up 1` means the exporter reached and authenticated to the server.

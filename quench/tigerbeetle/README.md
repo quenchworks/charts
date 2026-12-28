@@ -20,7 +20,7 @@ server, so `curl` will not work. Connect with an official
 the `tigerbeetle` CLI, pointed at the cluster id (default `0`).
 
 ```bash
-kubectl port-forward svc/my-tigerbeetle 3000:3000
+kubectl port-forward svc/my-tigerbeetle-tigerbeetle 3000:3000
 # then point a TigerBeetle client at 127.0.0.1:3000
 ```
 

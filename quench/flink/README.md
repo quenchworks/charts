@@ -10,7 +10,7 @@ CVEs, cosign-signed, pinned by digest).
 
 ```sh
 helm install flink oci://ghcr.io/quenchworks/charts/flink
-kubectl port-forward svc/flink-jobmanager 8081:8081
+kubectl port-forward svc/flink-flink-jobmanager 8081:8081
 flink run -m 127.0.0.1:8081 your-job.jar
 ```
 

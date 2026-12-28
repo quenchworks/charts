@@ -8,7 +8,7 @@ embedded in the Go backend) on a nonroot Wolfi base.
 
 ```bash
 helm install homebox oci://ghcr.io/quenchworks/charts/homebox
-kubectl port-forward svc/homebox 7745
+kubectl port-forward svc/homebox-homebox 7745
 ```
 
 Open `http://localhost:7745` and register the first user. Then close registration:

@@ -18,7 +18,7 @@ exposes it on the same port. Check health and publish a message over a
 port-forward:
 
 ```bash
-kubectl port-forward svc/ntfy 8080:8080
+kubectl port-forward svc/ntfy-ntfy 8080:8080
 curl http://127.0.0.1:8080/v1/health      # -> {"healthy":true}
 curl -d "hello" http://127.0.0.1:8080/mytopic
 ```

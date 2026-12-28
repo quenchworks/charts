@@ -13,7 +13,7 @@ The chart claims the server with the first account after install, so it never wa
 ```bash
 helm install komga oci://ghcr.io/quenchworks/charts/komga --set admin.email=you@example.com \
   --set media.existingClaim=my-comics --set tls.enabled=true
-kubectl get secret komga -o jsonpath='{.data.admin-password}' | base64 -d
+kubectl get secret komga-komga -o jsonpath='{.data.admin-password}' | base64 -d
 ```
 
 ## Configuration

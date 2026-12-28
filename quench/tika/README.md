@@ -15,7 +15,7 @@ helm install tika oci://ghcr.io/quenchworks/charts/tika
 Extract text and metadata from a document:
 
 ```sh
-kubectl port-forward svc/tika 9998:9998 &
+kubectl port-forward svc/tika-tika 9998:9998 &
 curl -T report.pdf -H 'Accept: text/plain' http://127.0.0.1:9998/tika
 curl -T report.pdf -H 'Accept: application/json' http://127.0.0.1:9998/meta
 ```

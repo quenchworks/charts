@@ -113,7 +113,7 @@ helm install airflow oci://ghcr.io/quenchworks/charts/airflow \
 Then port-forward and open the UI / hit health:
 
 ```sh
-kubectl port-forward svc/airflow 8080:8080
+kubectl port-forward svc/airflow-airflow 8080:8080
 curl http://127.0.0.1:8080/api/v2/monitor/health   # HTTP 200 once up
 ```
 

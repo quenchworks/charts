@@ -14,7 +14,7 @@ and pinned by digest.
 
 ```sh
 helm install grist oci://ghcr.io/quenchworks/charts/grist --set adminEmail=you@example.com
-kubectl port-forward svc/grist 8484:8484
+kubectl port-forward svc/grist-grist 8484:8484
 ```
 
 Open http://127.0.0.1:8484.

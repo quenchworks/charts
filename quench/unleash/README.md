@@ -10,8 +10,8 @@ pinned by digest. Unleash is AGPL-3.0-or-later since 8.0.
 
 ```sh
 helm install unleash oci://ghcr.io/quenchworks/charts/unleash --set url=https://flags.example.com
-kubectl get secret unleash -o jsonpath='{.data.admin-password}' | base64 -d
-kubectl port-forward svc/unleash 4242:4242
+kubectl get secret unleash-unleash -o jsonpath='{.data.admin-password}' | base64 -d
+kubectl port-forward svc/unleash-unleash 4242:4242
 ```
 
 The chart bundles the QuenchWorks PostgreSQL chart (`postgresql.enabled`), creates the

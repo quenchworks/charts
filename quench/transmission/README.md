@@ -13,8 +13,8 @@ every start.
 
 ```bash
 helm install transmission oci://ghcr.io/quenchworks/charts/transmission
-kubectl get secret transmission-auth -o jsonpath='{.data.password}' | base64 -d; echo
-kubectl port-forward svc/transmission 9091:9091   # then open http://localhost:9091/transmission/web/
+kubectl get secret transmission-transmission-auth -o jsonpath='{.data.password}' | base64 -d; echo
+kubectl port-forward svc/transmission-transmission 9091:9091   # then open http://localhost:9091/transmission/web/
 ```
 
 Point the *arr apps at host `transmission`, port 9091, URL base `/transmission/`. Share the downloads volume with

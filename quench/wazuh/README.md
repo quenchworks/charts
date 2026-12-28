@@ -34,8 +34,8 @@ helm install wazuh oci://ghcr.io/quenchworks/charts/wazuh
 ## First login
 
 ```sh
-kubectl get secret wazuh -o jsonpath='{.data.api-password}' | base64 -d
-kubectl port-forward svc/wazuh-manager 55000:55000
+kubectl get secret wazuh-wazuh -o jsonpath='{.data.api-password}' | base64 -d
+kubectl port-forward svc/wazuh-wazuh-manager 55000:55000
 curl -k -u wazuh:<password> -X POST https://127.0.0.1:55000/security/user/authenticate
 ```
 

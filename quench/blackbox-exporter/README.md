@@ -20,7 +20,7 @@ The exporter does not probe on a schedule. Prometheus calls `/probe` with the re
 target in a query parameter:
 
 ```sh
-kubectl port-forward svc/blackbox-exporter 9115:9115
+kubectl port-forward svc/blackbox-exporter-blackbox-exporter 9115:9115
 curl 'http://127.0.0.1:9115/probe?target=https://example.com&module=http_2xx'
 ```
 

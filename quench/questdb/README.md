@@ -35,7 +35,7 @@ probes; it is not exposed through the Service.
 ### Web console / REST
 
 ```bash
-kubectl port-forward svc/my-questdb 9000:9000
+kubectl port-forward svc/my-questdb-questdb 9000:9000
 # browse http://127.0.0.1:9000, or:
 curl -G http://127.0.0.1:9000/exec --data-urlencode "query=SELECT 1"
 ```
@@ -45,7 +45,7 @@ curl -G http://127.0.0.1:9000/exec --data-urlencode "query=SELECT 1"
 Default credentials are `admin` / `quest`.
 
 ```bash
-kubectl port-forward svc/my-questdb 8812:8812
+kubectl port-forward svc/my-questdb-questdb 8812:8812
 PGPASSWORD=quest psql -h 127.0.0.1 -p 8812 -U admin -d qdb -c "SELECT build();"
 ```
 

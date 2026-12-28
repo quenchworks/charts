@@ -9,7 +9,7 @@ CVE-gated, signed with cosign and pinned by digest.
 
 ```sh
 helm install kestra oci://ghcr.io/quenchworks/charts/kestra
-kubectl get secret kestra -o jsonpath='{.data.admin-password}' | base64 -d
+kubectl get secret kestra-kestra -o jsonpath='{.data.admin-password}' | base64 -d
 ```
 
 ## Values

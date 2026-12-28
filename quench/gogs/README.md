@@ -10,8 +10,8 @@ pinned by digest.
 ```sh
 helm install gogs oci://ghcr.io/quenchworks/charts/gogs \
   --set externalURL=https://git.example.com/ --set sshDomain=git.example.com
-kubectl get secret gogs -o jsonpath='{.data.admin-password}' | base64 -d
-kubectl port-forward svc/gogs 3000:3000
+kubectl get secret gogs-gogs -o jsonpath='{.data.admin-password}' | base64 -d
+kubectl port-forward svc/gogs-gogs 3000:3000
 ```
 
 The chart locks the install page. It renders `app.ini` into a ConfigMap, generates a

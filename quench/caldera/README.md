@@ -17,8 +17,8 @@ helm install caldera oci://ghcr.io/quenchworks/charts/caldera \
 Log in as `red` (or `blue`). The passwords and API keys are generated once and kept in the release Secret:
 
 ```sh
-kubectl get secret caldera -o jsonpath='{.data.red-password}' | base64 -d
-kubectl get secret caldera -o jsonpath='{.data.api-key-red}' | base64 -d
+kubectl get secret caldera-caldera -o jsonpath='{.data.red-password}' | base64 -d
+kubectl get secret caldera-caldera -o jsonpath='{.data.api-key-red}' | base64 -d
 ```
 
 ## How it runs

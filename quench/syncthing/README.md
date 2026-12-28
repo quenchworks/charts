@@ -8,13 +8,13 @@ synchronisation, CVE-gated, cosign-signed and pinned by digest. The image is bui
 
 ```bash
 helm install syncthing oci://ghcr.io/quenchworks/charts/syncthing
-kubectl port-forward svc/syncthing 8384
+kubectl port-forward svc/syncthing-syncthing 8384
 ```
 
 Log in as `admin` with the generated password:
 
 ```bash
-kubectl get secret syncthing -o jsonpath='{.data.password}' | base64 -d
+kubectl get secret syncthing-syncthing -o jsonpath='{.data.password}' | base64 -d
 ```
 
 An init container sets the GUI user and password in `config.xml` on every start, so the Secret

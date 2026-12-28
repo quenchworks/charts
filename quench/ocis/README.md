@@ -12,7 +12,7 @@ The admin password comes from a Secret.
 
 ```bash
 helm install ocis oci://ghcr.io/quenchworks/charts/ocis
-kubectl port-forward svc/ocis 9200
+kubectl port-forward svc/ocis-ocis 9200
 ```
 
 Open https://localhost:9200 and sign in as `admin`. The password is in the `ocis` Secret, key `admin-password`.

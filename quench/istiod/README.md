@@ -18,7 +18,7 @@ up (`:8080/ready`).
 ## Verify
 
 ```sh
-kubectl port-forward svc/istiod 15014:15014
+kubectl port-forward svc/istiod-istiod 15014:15014
 curl http://127.0.0.1:15014/version   # the stamped image version
 curl http://127.0.0.1:15014/metrics   # pilot_* and istiod_* metrics
 ```

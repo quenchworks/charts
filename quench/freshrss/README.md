@@ -8,14 +8,14 @@ behind a from-source nginx under supervisord, on a nonroot Wolfi base.
 
 ```bash
 helm install freshrss oci://ghcr.io/quenchworks/charts/freshrss --set baseUrl=https://rss.example.com
-kubectl port-forward svc/freshrss 8080
+kubectl port-forward svc/freshrss-freshrss 8080
 ```
 
 Log in as `admin` with the generated password:
 
 ```bash
-kubectl get secret freshrss -o jsonpath='{.data.password}' | base64 -d
-kubectl get secret freshrss -o jsonpath='{.data.api-password}' | base64 -d
+kubectl get secret freshrss-freshrss -o jsonpath='{.data.password}' | base64 -d
+kubectl get secret freshrss-freshrss -o jsonpath='{.data.api-password}' | base64 -d
 ```
 
 An init container sets up the data volume on first start with FreshRSS's CLI (install with

@@ -20,7 +20,7 @@ everything else to web.
 Create the first admin once the pods are Ready:
 
 ```sh
-kubectl exec deploy/mastodon-web -c web -- ruby launch.rb tootctl accounts create admin \
+kubectl exec deploy/mastodon-mastodon-web -c web -- ruby launch.rb tootctl accounts create admin \
   --email you@example.org --confirmed --role Owner
 ```
 

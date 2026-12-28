@@ -14,7 +14,7 @@ helm install karma oci://ghcr.io/quenchworks/charts/karma \
   --set 'config.alertmanager.servers[0].name=prod' \
   --set 'config.alertmanager.servers[0].uri=http://alertmanager.monitoring:9093' \
   --set 'config.alertmanager.servers[0].proxy=true'
-kubectl port-forward svc/karma 8080
+kubectl port-forward svc/karma-karma 8080
 ```
 
 Or run it with this catalog's Alertmanager next to it:

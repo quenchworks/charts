@@ -10,7 +10,7 @@ nonroot, CVE-gated at build, cosign-signed and pinned by digest.
 ```sh
 helm install akhq oci://ghcr.io/quenchworks/charts/akhq \
   --set 'connections.local.properties.bootstrap\.servers=kafka.data.svc:9092'
-kubectl port-forward svc/akhq 8080:8080
+kubectl port-forward svc/akhq-akhq 8080:8080
 # open http://127.0.0.1:8080/ui
 ```
 

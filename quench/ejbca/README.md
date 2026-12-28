@@ -17,9 +17,9 @@ The first start creates the database tables and takes a few minutes. The startup
 Run the EJB CLI inside the pod. It reaches the server over loopback (port 4447), which is not exposed outside the pod.
 
 ```sh
-kubectl exec deploy/ejbca -- ejbca ca init --caname MyCA --dn "CN=MyCA" --tokenType soft --tokenPass null \
+kubectl exec deploy/ejbca-ejbca -- ejbca ca init --caname MyCA --dn "CN=MyCA" --tokenType soft --tokenPass null \
   --keytype RSA --keyspec 3072 -v 3650 --policy null -s SHA256WithRSA
-kubectl exec deploy/ejbca -- ejbca ca listcas
+kubectl exec deploy/ejbca-ejbca -- ejbca ca listcas
 ```
 
 ## Admin and RA web (client-certificate TLS)
@@ -29,7 +29,7 @@ certificate on port 8443. Issue a management CA, a server keystore and a superad
 hand the keystores to the chart:
 
 ```sh
-E="kubectl exec deploy/ejbca --"
+E="kubectl exec deploy/ejbca-ejbca --"
 $E ejbca ca init --caname ManagementCA --dn "CN=ManagementCA" --tokenType soft --tokenPass null \
   --keytype RSA --keyspec 3072 -v 3650 --policy null -s SHA256WithRSA
 $E ejbca ra addendentity --username tlsserver --dn "CN=ejbca.example.com" --altname "dNSName=ejbca.example.com" \

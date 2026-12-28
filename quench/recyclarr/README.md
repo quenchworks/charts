@@ -22,7 +22,7 @@ extraEnvVarsSecret: recyclarr-keys   # holds SONARR_API_KEY
 
 ```bash
 helm install recyclarr oci://ghcr.io/quenchworks/charts/recyclarr -f values.yaml
-kubectl exec deploy/recyclarr -- recyclarr sync --preview
+kubectl exec deploy/recyclarr-recyclarr -- recyclarr sync --preview
 ```
 
 ## Values

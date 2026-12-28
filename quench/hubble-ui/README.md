@@ -14,7 +14,7 @@ install with Hubble enabled.
 ```sh
 helm install hubble-relay oci://ghcr.io/quenchworks/charts/hubble-relay -n kube-system --set fullnameOverride=hubble-relay
 helm install hubble-ui oci://ghcr.io/quenchworks/charts/hubble-ui -n kube-system
-kubectl -n kube-system port-forward svc/hubble-ui 12000:80
+kubectl -n kube-system port-forward svc/hubble-ui-hubble-ui 12000:80
 # open http://127.0.0.1:12000/
 ```
 

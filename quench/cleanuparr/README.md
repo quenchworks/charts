@@ -13,7 +13,7 @@ server); the Apprise CLI is not in the image.
 
 ```bash
 helm install cleanuparr oci://ghcr.io/quenchworks/charts/cleanuparr
-kubectl port-forward svc/cleanuparr 11011:11011
+kubectl port-forward svc/cleanuparr-cleanuparr 11011:11011
 ```
 
 ## Values

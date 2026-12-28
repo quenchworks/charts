@@ -12,7 +12,7 @@ image leaves it out, so the ZeroTier page in the panel reports it as unavailable
 
 ```bash
 helm install zoraxy oci://ghcr.io/quenchworks/charts/zoraxy
-kubectl port-forward svc/zoraxy 8000:8000
+kubectl port-forward svc/zoraxy-zoraxy 8000:8000
 ```
 
 Open http://127.0.0.1:8000 and create the admin account straight away: on an empty install the

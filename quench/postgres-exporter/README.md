@@ -17,7 +17,7 @@ helm install postgres-exporter oci://ghcr.io/quenchworks/charts/postgres-exporte
   --set target.address=my-db:5432 \
   --set auth.username=postgres \
   --set auth.existingSecret=postgres-exporter-auth
-kubectl port-forward svc/postgres-exporter 9187 & curl -s localhost:9187/metrics | grep '^pg_up '
+kubectl port-forward svc/postgres-exporter-postgres-exporter 9187 & curl -s localhost:9187/metrics | grep '^pg_up '
 ```
 
 `pg_up 1` means the exporter reached and authenticated to the server.

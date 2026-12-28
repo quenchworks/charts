@@ -9,9 +9,9 @@ source on Wolfi and run nonroot.
 
 ```bash
 helm install fleetbase oci://ghcr.io/quenchworks/charts/fleetbase
-kubectl port-forward svc/fleetbase-api 8000:8000
-kubectl port-forward svc/fleetbase-console 4200:4200
-kubectl port-forward svc/fleetbase-socket 38000:38000
+kubectl port-forward svc/fleetbase-fleetbase-api 8000:8000
+kubectl port-forward svc/fleetbase-fleetbase-console 4200:4200
+kubectl port-forward svc/fleetbase-fleetbase-socket 38000:38000
 ```
 
 Open `http://localhost:4200` and create the first account: it becomes the administrator. On a first

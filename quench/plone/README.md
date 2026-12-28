@@ -11,7 +11,7 @@ cosign-signed and pinned by digest.
 
 ```sh
 helm install plone oci://ghcr.io/quenchworks/charts/plone
-kubectl port-forward svc/plone 8080:8080
+kubectl port-forward svc/plone-plone 8080:8080
 curl -H 'Accept: application/json' http://127.0.0.1:8080/Plone/++api++
 ```
 
@@ -25,7 +25,7 @@ The first boot adds the Zope admin user and creates the site (`site.id`, default
 generates its password once and keeps it across upgrades; read it with:
 
 ```sh
-kubectl get secret plone -o jsonpath='{.data.admin-password}' | base64 -d
+kubectl get secret plone-plone -o jsonpath='{.data.admin-password}' | base64 -d
 ```
 
 Bring your own with `admin.existingSecret` / `admin.existingSecretKey`. The password is

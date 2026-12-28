@@ -9,7 +9,7 @@ by digest.
 
 ```sh
 helm install glances oci://ghcr.io/quenchworks/charts/glances
-kubectl port-forward ds/glances 61208:61208
+kubectl port-forward ds/glances-glances 61208:61208
 ```
 
 ## Upgrading to Glances 5 (chart 1.1)

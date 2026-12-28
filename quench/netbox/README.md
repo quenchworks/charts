@@ -8,7 +8,7 @@ built from source by QuenchWorks, CVE-gated, signed with cosign and pinned by di
 
 ```sh
 helm install netbox oci://ghcr.io/quenchworks/charts/netbox
-kubectl get secret netbox -o jsonpath='{.data.admin-password}' | base64 -d
+kubectl get secret netbox-netbox -o jsonpath='{.data.admin-password}' | base64 -d
 ```
 
 An init container runs the migrations and creates the admin user on every start (both idempotent). The RQ worker runs

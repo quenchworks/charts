@@ -8,8 +8,8 @@ Node 26 with install scripts off, and runs with no shell as uid 1001 on a read-o
 
 ```bash
 helm install verdaccio oci://ghcr.io/quenchworks/charts/verdaccio
-kubectl port-forward svc/verdaccio 4873
-kubectl get secret verdaccio -o jsonpath='{.data.admin-password}' | base64 -d
+kubectl port-forward svc/verdaccio-verdaccio 4873
+kubectl get secret verdaccio-verdaccio -o jsonpath='{.data.admin-password}' | base64 -d
 npm login --auth-type=legacy --registry http://localhost:4873/    # user admin
 npm publish --registry http://localhost:4873/
 ```

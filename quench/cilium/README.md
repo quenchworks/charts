@@ -15,7 +15,7 @@ Cilium is the cluster's network, so the cluster must start without another CNI (
 ```sh
 helm install cilium oci://ghcr.io/quenchworks/charts/cilium -n kube-system
 kubectl get ciliumnodes
-kubectl -n kube-system exec ds/cilium -- cilium-dbg status --brief
+kubectl -n kube-system exec ds/cilium-cilium -- cilium-dbg status --brief
 ```
 
 Nodes turn Ready once their agent is up.

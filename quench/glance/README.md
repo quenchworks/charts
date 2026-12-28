@@ -8,7 +8,7 @@ by digest. The image is one static Go binary built from source on a nonroot Wolf
 
 ```bash
 helm install glance oci://ghcr.io/quenchworks/charts/glance
-kubectl port-forward svc/glance 8080
+kubectl port-forward svc/glance-glance 8080
 ```
 
 ## Configure

@@ -6,7 +6,7 @@ bundled PostgreSQL. The image is the QuenchWorks build: nonroot, CVE-gated, cosi
 
 ```bash
 helm install sonarqube oci://ghcr.io/quenchworks/charts/sonarqube
-kubectl port-forward svc/sonarqube 9000
+kubectl port-forward svc/sonarqube-sonarqube 9000
 ```
 
 ## First login
@@ -15,7 +15,7 @@ User `admin`. SonarQube starts with admin/admin; a post-install Job replaces it 
 `<release>-sonarqube-admin` Secret (`adminPassword`, or generated once and kept across upgrades):
 
 ```bash
-kubectl get secret sonarqube-admin -o jsonpath='{.data.password}' | base64 -d
+kubectl get secret sonarqube-sonarqube-admin -o jsonpath='{.data.password}' | base64 -d
 ```
 
 ## Upgrading

@@ -12,7 +12,7 @@ The chart runs one pod with everything autobrr keeps (config.toml, the SQLite da
 
 ```bash
 helm install autobrr oci://ghcr.io/quenchworks/charts/autobrr
-kubectl port-forward svc/autobrr 7474:7474   # then open http://localhost:7474/
+kubectl port-forward svc/autobrr-autobrr 7474:7474   # then open http://localhost:7474/
 ```
 
 **Create the first user right away: until then anyone who reaches the web UI can.** Keep the Service private (the

@@ -8,13 +8,13 @@ API. The image is built by QuenchWorks from the 1.14.0 tag, CVE-gated, signed wi
 
 ```sh
 helm install langflow oci://ghcr.io/quenchworks/charts/langflow
-kubectl port-forward svc/langflow 7860:7860
+kubectl port-forward svc/langflow-langflow 7860:7860
 ```
 
 Log in as `admin`. The password is generated once and kept in the release Secret:
 
 ```sh
-kubectl get secret langflow -o jsonpath='{.data.admin-password}' | base64 -d
+kubectl get secret langflow-langflow -o jsonpath='{.data.admin-password}' | base64 -d
 ```
 
 ## How it runs

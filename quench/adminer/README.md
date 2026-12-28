@@ -17,7 +17,7 @@ helm install adminer oci://ghcr.io/quenchworks/charts/adminer
 ```
 
 ```bash
-kubectl port-forward svc/adminer 8080:8080
+kubectl port-forward svc/adminer-adminer 8080:8080
 # browse http://127.0.0.1:8080/
 ```
 

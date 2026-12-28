@@ -13,7 +13,7 @@ It needs an existing Cilium install with Hubble enabled. Turn off Cilium's own r
 
 ```sh
 helm install hubble-relay oci://ghcr.io/quenchworks/charts/hubble-relay -n kube-system
-kubectl -n kube-system port-forward svc/hubble-relay 4245:80
+kubectl -n kube-system port-forward svc/hubble-relay-hubble-relay 4245:80
 hubble status --server localhost:4245
 hubble observe --server localhost:4245 --last 20
 ```

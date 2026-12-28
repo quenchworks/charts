@@ -21,7 +21,7 @@ socket read-only.
 ## Watch events
 
 ```bash
-kubectl logs -n kube-system ds/tracee -f
+kubectl logs -n kube-system ds/tracee-tracee -f
 ```
 
 With the default `events: []`, Tracee runs its built-in signatures and logs

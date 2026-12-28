@@ -125,7 +125,7 @@ Port-forward and drive the REST API, create a collection, upsert a point, then
 search:
 
 ```sh
-kubectl port-forward svc/my-qdrant 6333:6333
+kubectl port-forward svc/my-qdrant-qdrant 6333:6333
 # open http://127.0.0.1:6333/dashboard
 
 # create a 4-dim collection

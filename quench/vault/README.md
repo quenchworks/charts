@@ -72,7 +72,7 @@ kubectl exec vault-0 -- vault kv put secret/hello v=quench
 kubectl exec vault-0 -- vault kv get secret/hello
 
 # the token itself, if you want it locally:
-kubectl get secret vault-dev -o jsonpath='{.data.dev-root-token}' | base64 -d
+kubectl get secret vault-vault-dev -o jsonpath='{.data.dev-root-token}' | base64 -d
 ```
 
 ## Verify the image
@@ -278,7 +278,7 @@ Vault's browser console is compiled into the image (built with `-tags ui`, the E
 assets built from source) and enabled by default, served at `/ui/`:
 
 ```bash
-kubectl port-forward svc/vault 8200:8200
+kubectl port-forward svc/vault-vault 8200:8200
 # then open http://127.0.0.1:8200/ui/ and log in with a token
 ```
 

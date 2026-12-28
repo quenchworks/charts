@@ -8,7 +8,7 @@ beat. The image is built from the release wheel by QuenchWorks, CVE-gated, signe
 
 ```sh
 helm install nautobot oci://ghcr.io/quenchworks/charts/nautobot
-kubectl get secret nautobot -o jsonpath='{.data.admin-password}' | base64 -d
+kubectl get secret nautobot-nautobot -o jsonpath='{.data.admin-password}' | base64 -d
 ```
 
 An init container runs `nautobot-server post_upgrade` (migrations and housekeeping) and creates the admin user when it

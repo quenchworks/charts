@@ -17,7 +17,7 @@ helm install mongodb-exporter oci://ghcr.io/quenchworks/charts/mongodb-exporter 
   --set target.address=my-db:27017 \
   --set auth.username=exporter \
   --set auth.existingSecret=mongodb-exporter-auth
-kubectl port-forward svc/mongodb-exporter 9216 & curl -s localhost:9216/metrics | grep '^mongodb_up '
+kubectl port-forward svc/mongodb-exporter-mongodb-exporter 9216 & curl -s localhost:9216/metrics | grep '^mongodb_up '
 ```
 
 `mongodb_up 1` means the exporter reached and authenticated to the server.

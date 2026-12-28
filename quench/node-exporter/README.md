@@ -9,7 +9,7 @@ CVE-gated at build, cosign-signed, pinned by digest).
 
 ```sh
 helm install node-exporter oci://ghcr.io/quenchworks/charts/node-exporter -n monitoring --create-namespace
-kubectl -n monitoring port-forward ds/node-exporter 9100 & curl -s localhost:9100/metrics | grep node_uname_info
+kubectl -n monitoring port-forward ds/node-exporter-node-exporter 9100 & curl -s localhost:9100/metrics | grep node_uname_info
 ```
 
 ## How it reads the node

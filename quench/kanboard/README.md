@@ -8,7 +8,7 @@ from-source nginx under supervisord, on a nonroot Wolfi base.
 
 ```bash
 helm install kanboard oci://ghcr.io/quenchworks/charts/kanboard
-kubectl port-forward svc/kanboard 8080
+kubectl port-forward svc/kanboard-kanboard 8080
 ```
 
 The first start creates the user `admin` with the password `admin`. Log in and change it at once,

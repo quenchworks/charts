@@ -7,7 +7,7 @@ minimal, nonroot, CVE-gated images built from source and pinned by digest.
 
 ```sh
 helm install zabbix oci://ghcr.io/quenchworks/charts/zabbix
-kubectl port-forward svc/zabbix-web 8080:8080
+kubectl port-forward svc/zabbix-zabbix-web 8080:8080
 ```
 
 Open http://127.0.0.1:8080/ and log in as `Admin` with the generated password:

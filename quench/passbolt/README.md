@@ -9,14 +9,14 @@ served by php-fpm 8.4 behind a from-source nginx, on a nonroot Wolfi base.
 
 ```bash
 helm install passbolt oci://ghcr.io/quenchworks/charts/passbolt --set fullBaseUrl=https://passbolt.example.com
-kubectl port-forward svc/passbolt 8080
+kubectl port-forward svc/passbolt-passbolt 8080
 ```
 
 Create the first administrator. The command prints a setup link; open it in a browser with the
 Passbolt extension installed:
 
 ```bash
-kubectl exec deploy/passbolt -c passbolt -- \
+kubectl exec deploy/passbolt-passbolt -c passbolt -- \
   /var/www/passbolt/bin/cake passbolt register_user -u you@example.com -f First -l Last -r admin
 ```
 

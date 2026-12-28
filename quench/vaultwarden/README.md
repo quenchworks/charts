@@ -9,7 +9,7 @@ image is built from source (Rust, `cargo auditable`) with the web vault from
 
 ```bash
 helm install vaultwarden oci://ghcr.io/quenchworks/charts/vaultwarden --set tls.enabled=true
-kubectl port-forward svc/vaultwarden 8080
+kubectl port-forward svc/vaultwarden-vaultwarden 8080
 ```
 
 Open `https://localhost:8080`, create an account, then set `settings.DOMAIN` to the URL the

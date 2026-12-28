@@ -10,7 +10,7 @@ The image is nonroot, CVE-gated at build, cosign-signed and pinned by digest.
 
 ```sh
 helm install prefect oci://ghcr.io/quenchworks/charts/prefect
-kubectl port-forward svc/prefect-server 4200:4200
+kubectl port-forward svc/prefect-prefect-server 4200:4200
 export PREFECT_API_URL=http://127.0.0.1:4200/api
 ```
 

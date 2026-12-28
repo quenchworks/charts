@@ -9,7 +9,7 @@ nonroot Wolfi base.
 
 ```bash
 helm install actual oci://ghcr.io/quenchworks/charts/actual --set tls.enabled=true
-kubectl port-forward svc/actual 5006
+kubectl port-forward svc/actual-actual 5006
 ```
 
 Open `https://localhost:5006` and set the server password on the first visit. Until then anyone

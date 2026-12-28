@@ -7,7 +7,7 @@ CVE-gated, cosign-signed and pinned by digest.
 
 ```sh
 helm install backrest oci://ghcr.io/quenchworks/charts/backrest
-kubectl port-forward svc/backrest 9898:9898   # then open http://localhost:9898/
+kubectl port-forward svc/backrest-backrest 9898:9898   # then open http://localhost:9898/
 ```
 
 The chart runs one pod, nonroot on a read-only root filesystem, with config.json and the operation log on a

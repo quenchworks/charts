@@ -11,7 +11,7 @@ The chart runs one Wekan on a bundled standalone MongoDB (or your own) and keeps
 
 ```bash
 helm install wekan oci://ghcr.io/quenchworks/charts/wekan --set rootUrl=https://wekan.example.com
-kubectl port-forward svc/wekan 8080
+kubectl port-forward svc/wekan-wekan 8080
 ```
 
 Register the first account in the UI: Wekan makes it the administrator. Then turn off self-registration in the

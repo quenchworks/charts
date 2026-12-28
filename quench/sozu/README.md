@@ -28,7 +28,7 @@ clusters: |
 ```
 
 A request whose Host matches no frontend gets a 404. Changing `clusters` rolls the pods. Routes
-added at runtime with the CLI (`kubectl exec deploy/sozu -- sozu -c /etc/sozu/config.toml
+added at runtime with the CLI (`kubectl exec deploy/sozu-sozu -- sozu -c /etc/sozu/config.toml
 frontend http add ...`) apply to that pod only and are lost when it restarts.
 
 ## TLS

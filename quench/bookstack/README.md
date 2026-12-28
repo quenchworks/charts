@@ -9,7 +9,7 @@ database migrations before it serves.
 
 ```bash
 helm install bookstack oci://ghcr.io/quenchworks/charts/bookstack --set appUrl=https://docs.example.com
-kubectl port-forward svc/bookstack 8080
+kubectl port-forward svc/bookstack-bookstack 8080
 ```
 
 The first start creates the admin `admin@admin.com` with the password `password`. Log in and change

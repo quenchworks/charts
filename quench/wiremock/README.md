@@ -10,7 +10,7 @@ The image is nonroot, CVE-gated at build, cosign-signed and pinned by digest.
 
 ```sh
 helm install wiremock oci://ghcr.io/quenchworks/charts/wiremock -f stubs.yaml
-kubectl port-forward svc/wiremock 8080:8080
+kubectl port-forward svc/wiremock-wiremock 8080:8080
 curl http://127.0.0.1:8080/__admin/mappings
 ```
 

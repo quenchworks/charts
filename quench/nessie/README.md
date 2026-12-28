@@ -9,7 +9,7 @@ The image is nonroot, CVE-gated at build, cosign-signed and pinned by digest.
 
 ```sh
 helm install nessie oci://ghcr.io/quenchworks/charts/nessie --set versionStore.type=ROCKSDB
-kubectl port-forward svc/nessie 19120:19120
+kubectl port-forward svc/nessie-nessie 19120:19120
 curl http://127.0.0.1:19120/api/v2/config
 ```
 

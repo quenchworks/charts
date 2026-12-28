@@ -20,7 +20,7 @@ The first start migrates the database, loads the country boundaries into PostGIS
 admin `admin.email` (default `admin@dawarich.local`). Its password is generated once:
 
 ```sh
-kubectl get secret dawarich -o jsonpath='{.data.admin-password}' | base64 -d
+kubectl get secret dawarich-dawarich -o jsonpath='{.data.admin-password}' | base64 -d
 ```
 
 Unlike upstream's compose setup, there is no `demo@dawarich.app` account with a published

@@ -34,8 +34,8 @@ in the `<release>-litellm-master-key` Secret, and kept across upgrades. Bring yo
 with `masterKey.existingSecret`.
 
 ```sh
-KEY=$(kubectl get secret litellm-master-key -o jsonpath='{.data.master-key}' | base64 -d)
-kubectl port-forward svc/litellm 4000:4000
+KEY=$(kubectl get secret litellm-litellm-master-key -o jsonpath='{.data.master-key}' | base64 -d)
+kubectl port-forward svc/litellm-litellm 4000:4000
 curl -H "Authorization: Bearer $KEY" http://127.0.0.1:4000/v1/models
 ```
 

@@ -8,7 +8,7 @@ embedded in the Python app, psycopg2 built against Wolfi libpq) on a nonroot Wol
 
 ```bash
 helm install mealie oci://ghcr.io/quenchworks/charts/mealie --set settings.BASE_URL=https://recipes.example.com
-kubectl port-forward svc/mealie 9000
+kubectl port-forward svc/mealie-mealie 9000
 ```
 
 The first start creates the admin `changeme@example.com` with the password `MyPassword`. Log in
