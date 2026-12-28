@@ -1,0 +1,56 @@
+# Paperless-ngx for the documents, Keycloak for the sign-in. Set the two addresses and the address of the first person.
+#
+# The objects that the parts share have fixed names (document-stack-*), so install the stack once per namespace.
+global:
+  documents:
+    host: ""                 # Paperless-ngx, for example docs.example.com
+    signInHost: ""           # Keycloak, for example login.example.com
+    # The first person, made in Keycloak with a generated password, and an admin in Paperless-ngx. Required.
+    email: ""
+    firstname: First
+    lastname: Person
+
+# Both addresses, with https.
+ingress:
+  enabled: true
+  className: ""
+  annotations: {}            # for example cert-manager.io/cluster-issuer: letsencrypt
+  tlsSecretName: documents-tls   # one certificate for both hosts
+
+paperless-ngx:
+  extraEnvVarsCM: document-stack-paperless
+  extraEnvVarsSecret: document-stack-paperless
+
+keycloak:
+  args: ["--import-realm"]
+  extraEnvVarsCM: document-stack-keycloak
+  production:
+    proxyHeaders: xforwarded
+  extraVolumes:
+    - name: realm
+      secret:
+        secretName: document-stack
+        items: [{ key: documents-realm.json, path: documents-realm.json }]
+  extraVolumeMounts:
+    - { name: realm, mountPath: /data/import, readOnly: true }
+  postgresql:
+    enabled: false
+  externalDatabase:
+    host: document-stack-keycloak-db
+    database: keycloak
+    user: kcadmin
+  db:
+    existingSecret: document-stack
+    existingSecretPasswordKey: keycloak-db-password
+
+keycloakdb:
+  fullnameOverride: document-stack-keycloak-db
+  auth:
+    username: kcadmin
+    database: keycloak
+    existingSecret: document-stack
+    existingSecretPasswordKey: keycloak-db-password
+  primary:
+    persistence:
+      enabled: true
+      size: 8Gi
