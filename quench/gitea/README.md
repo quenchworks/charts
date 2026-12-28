@@ -55,23 +55,33 @@ git clone http://127.0.0.1:3000/gitea_admin/<repo>.git
 git clone ssh://git@<host>:2222/gitea_admin/<repo>.git
 ```
 
-## Upgrading to Gitea 28 (chart 1.3)
+## Upgrading to Gitea 29 (chart 1.5)
 
 Back up the database and the `/data` volume first: the database is migrated on start and
-Gitea does not support going back. Two defaults changed:
+Gitea does not support going back.
 
-- **Old Actions runs are deleted.** Runs older than 400 days are removed with their logs and
-  artifacts. Set `RUN_RETENTION_DAYS` to `0` to keep them all.
-- **Private addresses are blocked for webhooks, OAuth and mirrors.** This includes services in
-  your own cluster. Allow them with `ALLOWED_HOST_LIST`: `security` covers webhooks and
-  OAuth, `migrations` covers migrations and mirrors.
+- **The lists of allowed hosts became rules.** `ALLOWED_HOST_LIST` still works and logs a warning, but Gitea does not
+  start when it stands next to an `[egress]` section. Move all of it at once, see below.
+- **Access tokens in the URL are refused.** Send them in the `Authorization` header.
+- **The API lists only open pull requests** when the request names no state.
+- **Gone:** adopting repositories from disk, migrating from a local path, SSH keys of type DSA, and Git over plain
+  ("dumb") HTTP.
+
+Coming from Gitea 27 or older, Actions runs older than 400 days are deleted with their logs and artifacts. Set
+`RUN_RETENTION_DAYS` to `0` to keep them all.
+
+## Webhooks, sign-in and mirrors inside your network
+
+Gitea does not call private addresses, and that includes services in your own cluster. Allow them by name or by range:
 
 ```yaml
 config:
-  actions: { RUN_RETENTION_DAYS: "0" }
-  security: { ALLOWED_HOST_LIST: "private" }
-  migrations: { ALLOWED_HOST_LIST: "private" }
+  egress.allow.cluster: { DOMAINS: "**.svc.cluster.local" }
+  egress.allow.office: { CIDRS: "10.20.0.0/16", PORTS: "443" }
 ```
+
+A rule under `egress.scopes.webhook.allow.<name>` or `egress.scopes.migrations.allow.<name>` counts only for webhooks, or
+only for migrations and mirrors.
 
 `config` takes any [app.ini](https://docs.gitea.com/administration/config-cheat-sheet) section.
 It is stored in a ConfigMap, so never put a secret in it.
