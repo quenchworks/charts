@@ -37,6 +37,15 @@ helm upgrade media oci://ghcr.io/quenchworks/charts/yamtrack --reset-then-reuse-
 | `settings` | `{}` | More Yamtrack variables: `URLS` and `CSRF` (needed behind an Ingress), `REGISTRATION`, `TZ`, `TMDB_API`, `MAL_API`, `IGDB_ID` / `IGDB_SECRET` |
 | `ingress.*` | off | Yamtrack has no TLS listener: terminate TLS at the Ingress |
 
+## Upgrading to Yamtrack 0.27
+
+- **You shared your calendar link?** Click Regenerate under Settings, Integrations. The old link contains the token that your
+  webhooks use too. Then update the calendar and the webhook addresses.
+- **You send notifications to a server in your own network,** such as ntfy or Gotify? They are blocked now. Allow the host:
+  `settings.NOTIFICATION_ALLOWED_HOSTS: "ntfy,192.168.1.10"`.
+- **You import from Trakt by username or sign-in?** You need your own Trakt client ID in `settings.TRAKT_API`. Importing the
+  file that Trakt exports works without one.
+
 ## Verify the image
 
 ```bash
