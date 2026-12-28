@@ -28,9 +28,20 @@ The admin UI is `/admin`, user `admin`; read the password from the chart Secret 
 | `postgresql.enabled` | `true` | Or `externalDatabase.*` with a Secret holding the password |
 | `settings` | `{}` | More settings as environment variables (`DEFAULT_PAD_TEXT`, `REQUIRE_AUTHENTICATION`, ...) |
 | `tls.enabled` | `false` | HTTPS on 9001 from `tls.existingSecret`, cert-manager, or a Helm-made CA |
-| `trustProxy` | `false` | Set true behind an Ingress that sets X-Forwarded-* |
+| `trustProxy` | `false` | Set true behind an Ingress that sets X-Forwarded-*. Without it, all visitors share one login limit |
 
 Etherpad runs one replica (the key files on one volume), replaced with the Recreate strategy.
+
+## Failed logins
+
+Since Etherpad 3.5.0, a client that fails 100 logins in 15 minutes has to wait, and so does an account after 50 failed
+logins from anywhere. Somebody who knows a username can use that to keep the account out. To turn the limit for accounts
+off:
+
+```yaml
+settings:
+  LOGIN_FAILURE_MAX_PER_ACCOUNT: "0"
+```
 
 ## Verify the image
 
