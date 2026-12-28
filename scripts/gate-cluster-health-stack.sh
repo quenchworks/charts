@@ -126,7 +126,9 @@ helm upgrade rtest "$chart" "${flags[@]}" "${strict[@]}" --wait --timeout 10m >/
 refuse() { while :; do kubectl -n hooked create configmap c >/dev/null 2>&1 || true; sleep 45; done; }
 refuse & p3=$!
 trap 'kill $p1 $p2 $p3 2>/dev/null || true' EXIT
-all="$(printf '%s\n' CronJobFailed ImagePullFailed NodeMemoryLow QuotaAlmostFull VolumeAlmostFull WebhookBlocksRequests WorkloadNotReady)"
+# ext4 has a fixed number of inodes, and more than 1% of them in use breaks the strict limit too; btrfs has no such number
+inodes="$(docker exec "$node" stat -f -c '%c %d' /mnt/vol | awk '$1 > 0 && 100*$2/$1 < 99 { print "VolumeInodesAlmostGone" }')"
+all="$(printf '%s\n' CronJobFailed ImagePullFailed NodeMemoryLow QuotaAlmostFull VolumeAlmostFull $inodes WebhookBlocksRequests WorkloadNotReady)"
 want 1500 "$all" || fail "the wrong alerts are active"
 
 n=0
