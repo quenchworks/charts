@@ -1,0 +1,103 @@
+{{- $ready := dict "httpGet" (dict "path" "/readyz" "port" "backend") "periodSeconds" 10 "timeoutSeconds" 5 -}}
+{{- $live := dict "tcpSocket" (dict "port" "backend") "periodSeconds" 20 -}}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "quench-common.fullname" . }}
+  labels:
+    {{- include "quench-common.labels" . | nindent 4 }}
+spec:
+  replicas: {{ .Values.replicaCount }}
+  {{- with .Values.updateStrategy }}
+  strategy:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+  selector:
+    matchLabels:
+      {{- include "quench-common.selectorLabels" . | nindent 6 }}
+  template:
+    metadata:
+      annotations:
+        # Penpot reads its settings at start: a change rolls the pods
+        checksum/config: {{ include "penpot.env" . | sha256sum }}
+        {{- with .Values.podAnnotations }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      labels:
+        {{- include "quench-common.selectorLabels" . | nindent 8 }}
+        {{- include "quench-common.podLabels" . | nindent 8 }}
+    spec:
+      serviceAccountName: {{ include "quench-common.serviceAccountName" . }}
+      # a Service with the name "penpot" would give the Pod variables like PENPOT_PORT, which Penpot reads as settings
+      enableServiceLinks: false
+      securityContext:
+        {{- include "quench-common.podSecurityContext" . | nindent 8 }}
+      {{- include "quench-common.podSpecFields" . | nindent 6 }}
+      {{- with .Values.initContainers }}
+      initContainers:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: backend
+          image: {{ include "quench-common.image" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          securityContext:
+            {{- include "quench-common.containerSecurityContext" . | nindent 12 }}
+          env:
+            {{- include "penpot.env" . | nindent 12 }}
+            {{- include "quench-common.extraEnvVars" . | nindent 12 }}
+          {{- include "quench-common.envFrom" . | nindent 10 }}
+          ports:
+            - { name: backend, containerPort: 6060 }
+          {{- include "quench-common.probe" (dict "ctx" . "name" "liveness" "default" $live) | nindent 10 }}
+          {{- include "quench-common.probe" (dict "ctx" . "name" "readiness" "default" $ready) | nindent 10 }}
+          # the first start creates the database schema
+          startupProbe:
+            {{- .Values.customStartupProbe | default (dict "httpGet" (dict "path" "/readyz" "port" "backend") "periodSeconds" 5 "timeoutSeconds" 5 "failureThreshold" 120) | toYaml | nindent 12 }}
+          {{- include "quench-common.lifecycleHooks" . | nindent 10 }}
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+            - name: assets
+              mountPath: /opt/data/assets
+            {{- include "quench-common.extraVolumeMounts" . | nindent 12 }}
+        - name: frontend
+          image: {{ include "quench-common.image" (dict "Values" (dict "image" .Values.frontend.image "global" .Values.global) "Chart" .Chart) }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          securityContext:
+            {{- include "quench-common.containerSecurityContext" . | nindent 12 }}
+          env:
+            {{- include "penpot.sharedEnv" . | nindent 12 }}
+            - { name: PENPOT_BACKEND_URI, value: "http://127.0.0.1:6060" }
+          ports:
+            {{- range (include "penpot.ports" . | fromJsonArray) }}
+            - name: {{ .name }}
+              containerPort: {{ .port }}
+              protocol: {{ .protocol }}
+            {{- end }}
+          livenessProbe: { httpGet: { path: /, port: http }, periodSeconds: 20 }
+          readinessProbe: { httpGet: { path: /, port: http }, periodSeconds: 10 }
+          resources:
+            {{- toYaml .Values.frontend.resources | nindent 12 }}
+          volumeMounts:
+            - name: tmp-frontend
+              mountPath: /tmp
+            # the backend checks who asks for an upload, and nginx sends the file
+            - name: assets
+              mountPath: /opt/data/assets
+              readOnly: true
+        {{- include "quench-common.sidecars" . | nindent 8 }}
+      volumes:
+        - name: tmp
+          emptyDir: {}
+        - name: tmp-frontend
+          emptyDir: {}
+        - name: assets
+          {{- if .Values.persistence.enabled }}
+          persistentVolumeClaim: { claimName: {{ .Values.persistence.existingClaim | default (include "quench-common.fullname" .) }} }
+          {{- else }}
+          emptyDir: {}
+          {{- end }}
+        {{- include "quench-common.extraVolumes" . | nindent 8 }}
