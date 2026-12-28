@@ -2,7 +2,7 @@
 {{/*
 Harbor exporter (optional). Aggregates Harbor metrics by reading the core API, the DB,
 and the jobservice Valkey namespace, and serves them on :8001/metrics. Read-only
-rootfs; only /tmp is writable. The DB + admin passwords come from the managed Secret.
+rootfs; only /tmp is writable. The passwords come from Secrets.
 */}}
 {{- $comp := "exporter" -}}
 {{- $liveness := dict "httpGet" (dict "path" "/" "port" .Values.metrics.exporter.service.port) "initialDelaySeconds" 20 "periodSeconds" 15 "timeoutSeconds" 5 "failureThreshold" 6 -}}
@@ -23,7 +23,6 @@ data:
   HARBOR_EXPORTER_CACHE_CLEAN_INTERVAL: "14400"
   HARBOR_METRIC_NAMESPACE: harbor
   HARBOR_METRIC_SUBSYSTEM: exporter
-  HARBOR_REDIS_URL: {{ include "harbor.redis.url" (dict "ctx" . "db" .Values.redisDB.jobservice) | quote }}
   HARBOR_REDIS_NAMESPACE: harbor_job_service_namespace
   HARBOR_REDIS_TIMEOUT: "3600"
   HARBOR_SERVICE_SCHEME: "http"
@@ -81,9 +80,10 @@ spec:
                   key: HARBOR_ADMIN_PASSWORD
             - name: HARBOR_DATABASE_PASSWORD
               valueFrom:
-                secretKeyRef:
-                  name: {{ include "harbor.secret" . }}
-                  key: POSTGRESQL_PASSWORD
+                secretKeyRef: {{ include "harbor.db.secretRef" . }}
+            {{- include "harbor.redis.passwordEnv" (dict "ctx" .) | nindent 12 }}
+            - name: HARBOR_REDIS_URL
+              value: {{ include "harbor.redis.url" (dict "ctx" . "db" .Values.redisDB.jobservice) | quote }}
           ports:
             - name: metrics
               containerPort: {{ .Values.metrics.exporter.service.port }}

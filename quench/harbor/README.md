@@ -193,7 +193,7 @@ Database (PostgreSQL).
 |-----|---------|-------|
 | `postgresql.enabled` | `true` | Bundle the in-cluster PostgreSQL subchart. |
 | `postgresql.auth.username` | `harbor` | |
-| `postgresql.auth.password` | `harbor` | |
+| `postgresql.auth.password` | generated | In Secret `<release>-postgresql`. |
 | `postgresql.auth.database` | `registry` | Core auto-migrates the schema on boot. |
 | `postgresql.primary.persistence.{enabled,size}` | `true` / `8Gi` | |
 | `externalDatabase.host` | `""` | Used when `postgresql.enabled=false`. |
@@ -211,7 +211,7 @@ Cache (Valkey).
 |-----|---------|-------|
 | `valkey.enabled` | `true` | Bundle the in-cluster Valkey subchart. |
 | `valkey.auth.enabled` | `true` | |
-| `valkey.auth.password` | `harbor-valkey` | |
+| `valkey.auth.password` | generated | In Secret `<release>-valkey`. |
 | `valkey.primary.persistence.{enabled,size}` | `true` / `8Gi` | |
 | `externalCache.host` | `""` | Used when `valkey.enabled=false`. |
 | `externalCache.port` | `6379` | |

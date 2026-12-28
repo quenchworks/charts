@@ -108,8 +108,18 @@ entries -- e.g. an alternate DNS name or a port-forward host like 127.0.0.1:8080
 {{- define "harbor.db.sslmode" -}}
 {{- if .Values.postgresql.enabled -}}disable{{- else -}}{{ default "disable" .Values.externalDatabase.sslmode }}{{- end -}}
 {{- end -}}
-{{- define "harbor.db.password" -}}
-{{- if .Values.postgresql.enabled -}}{{ .Values.postgresql.auth.password }}{{- else -}}{{ .Values.externalDatabase.password }}{{- end -}}
+{{/* The Secret and key with the database password: the bundled PostgreSQL's own, yours, or this chart's. */}}
+{{- define "harbor.db.secretRef" -}}
+{{- $a := .Values.postgresql.auth -}}{{- $e := .Values.externalDatabase -}}
+{{- if and .Values.postgresql.enabled $a.existingSecret -}}
+{ name: {{ $a.existingSecret | quote }}, key: {{ $a.existingSecretPasswordKey | default "postgres-password" | quote }} }
+{{- else if .Values.postgresql.enabled -}}
+{ name: {{ printf "%s-postgresql" .Release.Name | quote }}, key: postgres-password }
+{{- else if $e.existingSecret -}}
+{ name: {{ $e.existingSecret | quote }}, key: {{ $e.existingSecretPasswordKey | quote }} }
+{{- else -}}
+{ name: {{ include "harbor.secret" . | quote }}, key: POSTGRESQL_PASSWORD }
+{{- end -}}
 {{- end -}}
 
 {{/* ---------------- Redis / Valkey wiring ---------------- */}}
@@ -119,17 +129,34 @@ entries -- e.g. an alternate DNS name or a port-forward host like 127.0.0.1:8080
 {{- define "harbor.redis.port" -}}
 {{- if .Values.valkey.enabled -}}6379{{- else -}}{{ .Values.externalCache.port }}{{- end -}}
 {{- end -}}
-{{- define "harbor.redis.password" -}}
+{{/* The Secret and key with the cache password; empty when the cache has none. */}}
+{{- define "harbor.redis.secretRef" -}}
+{{- $a := .Values.valkey.auth -}}{{- $e := .Values.externalCache -}}
 {{- if .Values.valkey.enabled -}}
-{{- if .Values.valkey.auth.enabled -}}{{ .Values.valkey.auth.password }}{{- end -}}
-{{- else -}}{{ .Values.externalCache.password }}{{- end -}}
+{{- if and $a.enabled $a.existingSecret -}}
+{ name: {{ $a.existingSecret | quote }}, key: {{ $a.existingSecretPasswordKey | default "redis-password" | quote }} }
+{{- else if $a.enabled -}}
+{ name: {{ printf "%s-valkey" .Release.Name | quote }}, key: valkey-password }
 {{- end -}}
-{{/* The "[:password@]" credential prefix for a redis URL. */}}
+{{- else if $e.existingSecret -}}
+{ name: {{ $e.existingSecret | quote }}, key: {{ $e.existingSecretPasswordKey | quote }} }
+{{- else if $e.password -}}
+{ name: {{ include "harbor.secret" . | quote }}, key: REDIS_PASSWORD }
+{{- end -}}
+{{- end -}}
+{{/* An env entry with the cache password. A URL from harbor.redis.url needs it, as REDIS_PASSWORD, before it. */}}
+{{- define "harbor.redis.passwordEnv" -}}
+{{- with include "harbor.redis.secretRef" .ctx }}
+- name: {{ $.name | default "REDIS_PASSWORD" }}
+  valueFrom:
+    secretKeyRef: {{ . }}
+{{- end }}
+{{- end -}}
+{{/* The "[:password@]" credential prefix for a redis URL. Kubernetes fills the password in. */}}
 {{- define "harbor.redis.cred" -}}
-{{- $pw := include "harbor.redis.password" . -}}
-{{- if $pw -}}:{{ $pw }}@{{- end -}}
+{{- if include "harbor.redis.secretRef" . -}}:$(REDIS_PASSWORD)@{{- end -}}
 {{- end -}}
-{{/* Build a redis URL for a given DB index: redis://[:pw@]host:port/<db> */}}
+{{/* A redis URL for a DB index, for the value of an env entry: redis://[:pw@]host:port/<db> */}}
 {{- define "harbor.redis.url" -}}
 {{- printf "redis://%s%s:%s/%v" (include "harbor.redis.cred" .ctx) (include "harbor.redis.host" .ctx) (include "harbor.redis.port" .ctx) .db -}}
 {{- end -}}
