@@ -1,0 +1,72 @@
+# Karakeep for the bookmarks, Keycloak for the sign-in. Set the two addresses and the address of the first person.
+#
+# The objects that the parts share have fixed names (bookmark-stack-*), so install the stack once per namespace.
+global:
+  bookmarks:
+    host: ""                 # Karakeep, for example bookmarks.example.com
+    signInHost: ""           # Keycloak, for example login.example.com
+    # The first person, made in Keycloak with a generated password, and the admin of Karakeep. Required.
+    email: ""
+    firstname: First
+    lastname: Person
+
+# Both addresses, with https.
+ingress:
+  enabled: true
+  className: ""
+  annotations: {}            # for example cert-manager.io/cluster-issuer: letsencrypt
+  tlsSecretName: bookmark-tls    # one certificate for both hosts
+
+karakeep:
+  url: "https://{{ .Values.global.bookmarks.host }}"
+  settings:
+    # no passwords in Karakeep: the page goes on to Keycloak
+    DISABLE_PASSWORD_AUTH: "true"
+    OAUTH_AUTO_REDIRECT: "true"
+    OAUTH_PROVIDER_NAME: Keycloak
+    OAUTH_CLIENT_ID: karakeep
+    OAUTH_WELLKNOWN_URL: "https://{{ .Values.global.bookmarks.signInHost }}/realms/bookmarks/.well-known/openid-configuration"
+    # your own certificate authority, if you made the Secret bookmark-stack-ca with the key ca.crt
+    NODE_EXTRA_CA_CERTS: /trusted-ca/ca.crt
+  extraEnvVarsSecret: bookmark-stack-karakeep   # the client secret
+  extraVolumes:
+    - name: trusted-ca
+      secret:
+        secretName: bookmark-stack-ca
+        optional: true
+  extraVolumeMounts:
+    - { name: trusted-ca, mountPath: /trusted-ca, readOnly: true }
+
+keycloak:
+  args: ["--import-realm"]
+  extraEnvVarsCM: bookmark-stack-keycloak
+  production:
+    proxyHeaders: xforwarded
+  extraVolumes:
+    - name: realm
+      secret:
+        secretName: bookmark-stack
+        items: [{ key: bookmarks-realm.json, path: bookmarks-realm.json }]
+  extraVolumeMounts:
+    - { name: realm, mountPath: /data/import, readOnly: true }
+  postgresql:
+    enabled: false
+  externalDatabase:
+    host: bookmark-stack-keycloak-db
+    database: keycloak
+    user: kcadmin
+  db:
+    existingSecret: bookmark-stack
+    existingSecretPasswordKey: keycloak-db-password
+
+keycloakdb:
+  fullnameOverride: bookmark-stack-keycloak-db
+  auth:
+    username: kcadmin
+    database: keycloak
+    existingSecret: bookmark-stack
+    existingSecretPasswordKey: keycloak-db-password
+  primary:
+    persistence:
+      enabled: true
+      size: 8Gi
