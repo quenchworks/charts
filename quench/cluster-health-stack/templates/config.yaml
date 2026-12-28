@@ -1,0 +1,137 @@
+{{- $labels := include "quench-common.labels" . -}}
+{{- $a := .Values.alerts -}}
+# files/ holds copies from six single stacks: scripts/sync-cluster-health.py
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: cluster-health-stack-rules
+  labels:
+    {{- $labels | nindent 4 }}
+data:
+  cluster.yml: |
+    {{- .Files.Get "files/cluster.yml" | nindent 4 }}
+  {{- if $a.workloads.enabled }}
+  workloads.yml: |
+    {{- .Files.Get "files/workloads.yml"
+      | replace "__BROKEN__" (toString (int $a.workloads.brokenAfterMinutes))
+      | replace "__NOTREADY__" (toString (int $a.workloads.notReadyAfterMinutes)) | nindent 4 }}
+  {{- end }}
+  {{- if $a.cronjobs.enabled }}
+  cronjobs.yml: |
+    {{- .Files.Get "files/cronjobs.yml"
+      | replace "__LATE__" (mul (int $a.cronjobs.lateAfterMinutes) 60 | toString)
+      | replace "__LONG__" (mul (int $a.cronjobs.longAfterMinutes) 60 | toString)
+      | replace "__SUSPENDED__" (printf "%dh" (int $a.cronjobs.suspendedAfterHours)) | nindent 4 }}
+  {{- end }}
+  {{- if $a.scaling.enabled }}
+  scaling.yml: |
+    {{- .Files.Get "files/scaling.yml"
+      | replace "__LIMIT__" (toString (int $a.scaling.atLimitAfterMinutes))
+      | replace "__QUOTA__" (toString (int $a.scaling.quotaPercent))
+      | replace "__DRAIN__" (toString (int $a.scaling.drainBlockedAfterMinutes)) | nindent 4 }}
+  {{- end }}
+  {{- if $a.volumes.enabled }}
+  volumes.yml: |
+    {{- .Files.Get "files/volumes.yml"
+      | replace "__FREE__" (toString (int $a.volumes.freePercent))
+      | replace "__DAYS__" (toString (int $a.volumes.fullWithinDays)) | nindent 4 }}
+  {{- end }}
+  {{- if $a.nodes.enabled }}
+  nodes.yml: |
+    {{- .Files.Get "files/nodes.yml"
+      | replace "__NOTREADY__" (toString (int $a.nodes.notReadyAfterMinutes))
+      | replace "__DISK__" (toString $a.nodes.diskFreePercent)
+      | replace "__MEMORY__" (toString $a.nodes.memoryFreePercent) | nindent 4 }}
+  {{- end }}
+  {{- if $a.api.enabled }}
+  api.yml: |
+    {{- .Files.Get "files/api.yml"
+      | replace "__FAILURES__" (toString (int $a.api.webhookFailures))
+      | replace "__ERRORS__" (toString $a.api.errorPercent)
+      | replace "__SLOW__" (toString $a.api.slowSeconds) | nindent 4 }}
+  {{- end }}
+  scrape-state.yaml: |
+    scrape_configs:
+      - job_name: kube-state-metrics
+        # keep the namespace and the node that a metric is about
+        honor_labels: true
+        static_configs: [{ targets: ["cluster-health-kube-state-metrics:8080"] }]
+  {{- if $a.volumes.enabled }}
+  scrape-kubelet.yaml: |
+    scrape_configs:
+      # Each node's kubelet directly, not through the API server: that would need the right to nodes/proxy, which also
+      # lets its holder run commands in Pods.
+      - job_name: kubelet
+        scheme: https
+        authorization: { credentials_file: /var/run/secrets/kubernetes.io/serviceaccount/token }
+        # most kubelets sign their own certificate; with one from the cluster's CA, set ca_file here instead
+        tls_config: { insecure_skip_verify: true }
+        kubernetes_sd_configs: [{ role: node }]
+        relabel_configs:
+          - { source_labels: [__meta_kubernetes_node_name], target_label: instance }
+        metric_relabel_configs:
+          - { source_labels: [__name__], regex: "kubelet_volume_stats_.+", action: keep }
+  {{- end }}
+  {{- if $a.nodes.enabled }}
+  scrape-nodes.yaml: |
+    scrape_configs:
+      # node-exporter and node-problem-detector, on every node
+      - job_name: nodes
+        kubernetes_sd_configs: [{ role: pod, namespaces: { own_namespace: true } }]
+        relabel_configs:
+          - { source_labels: [__meta_kubernetes_pod_label_app_kubernetes_io_name], regex: "node-exporter|node-problem-detector", action: keep }
+          - { source_labels: [__meta_kubernetes_pod_container_port_name], regex: metrics, action: keep }
+          - { source_labels: [__meta_kubernetes_pod_label_app_kubernetes_io_name], target_label: job }
+          - { source_labels: [__meta_kubernetes_pod_node_name], target_label: node }
+          - { source_labels: [__meta_kubernetes_pod_node_name], target_label: instance }
+  {{- end }}
+  {{- if $a.api.enabled }}
+  scrape-apiserver.yaml: |
+    {{- .Files.Get "files/apiserver.yaml" | nindent 4 }}
+  {{- end }}
+  {{- with .Values.ruleGroups }}
+  yours.yml: |
+    groups:
+      {{- toYaml . | nindent 6 }}
+  {{- end }}
+{{- if .Values.grafana.enabled }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: cluster-health-stack-grafana
+  labels:
+    {{- $labels | nindent 4 }}
+data:
+  datasource.yaml: |
+    apiVersion: 1
+    datasources:
+      - name: Prometheus
+        type: prometheus
+        uid: prometheus
+        access: proxy
+        url: http://cluster-health-prometheus:{{ .Values.prometheus.service.port }}
+        isDefault: true
+  provider.yaml: |
+    apiVersion: 1
+    providers:
+      - name: cluster
+        type: file
+        options: { path: /var/lib/grafana/dashboards }
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: cluster-health-stack-dashboards
+  labels:
+    {{- $labels | nindent 4 }}
+data:
+  cluster.json: |
+    {{- .Files.Get "files/cluster.json" | nindent 4 }}
+  {{- range $group := list "workloads" "cronjobs" "scaling" "volumes" "nodes" "api" }}
+  {{- if (index $a $group).enabled }}
+  {{ $group }}.json: |
+    {{- $.Files.Get (printf "files/%s.json" $group) | nindent 4 }}
+  {{- end }}
+  {{- end }}
+{{- end }}

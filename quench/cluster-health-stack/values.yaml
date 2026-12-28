@@ -1,0 +1,130 @@
+# cluster-health-stack: the alerts and dashboards of six stacks on one Prometheus, Alertmanager and Grafana.
+# Every value of the component charts works under its name.
+
+# each group can be turned off, for example when its single stack is installed already
+alerts:
+  workloads:
+    enabled: true
+    # PodCrashLooping, ImagePullFailed, ContainerCannotStart and PodHasNoNode: broken for this many minutes
+    brokenAfterMinutes: 5
+    # WorkloadNotReady: fewer Pods ready than wanted for this many minutes. Longer than your slowest rollout
+    notReadyAfterMinutes: 15
+  cronjobs:
+    enabled: true
+    # CronJobLate: a run that should have started this many minutes ago has not
+    lateAfterMinutes: 5
+    # CronJobRunsLong: one run has been going for this many minutes
+    longAfterMinutes: 360
+    # CronJobSuspended: suspended for this many hours
+    suspendedAfterHours: 24
+  scaling:
+    enabled: true
+    # AutoscalerAtLimit: wants more Pods than its maximum for this many minutes
+    atLimitAfterMinutes: 15
+    # QuotaAlmostFull: this many percent of a quota are used
+    quotaPercent: 90
+    # DrainBlocked: a budget has let no Pod leave for this many minutes. Longer than your slowest rollout
+    drainBlockedAfterMinutes: 30
+  volumes:
+    enabled: true
+    # VolumeAlmostFull and VolumeInodesAlmostGone: less than this many percent is free
+    freePercent: 10
+    # VolumeFullSoon: full within this many days at the speed of the last 6 hours
+    fullWithinDays: 4
+  nodes:
+    enabled: true
+    # NodeNotReady: for this many minutes
+    notReadyAfterMinutes: 5
+    # NodeDiskAlmostFull: less than this much of a disk is free, in percent
+    diskFreePercent: 10
+    # NodeMemoryLow: less than this much memory is available, in percent
+    memoryFreePercent: 5
+  api:
+    enabled: true
+    # WebhookBlocksRequests and WebhookSkipped: a webhook did not answer this many times in 10 minutes
+    webhookFailures: 3
+    # ApiErrors: this many percent of all requests end in a server error
+    errorPercent: 5
+    # ApiSlow: 1 of 100 requests takes longer than this many seconds
+    slowSeconds: 1
+
+# more rules for Prometheus, as in the "groups" list of a rule file
+ruleGroups: []
+
+node-problem-detector:
+  enabled: true
+
+node-exporter:
+  # disks, memory and clock need neither the network nor the process list of the host
+  hostNetwork: false
+  hostPID: false
+
+kube-state-metrics:
+  # the scrape job of this chart names it
+  fullnameOverride: cluster-health-kube-state-metrics
+  # This chart brings the ClusterRole: it may read these kinds and nothing else.
+  extraArgs:
+    - --resources=pods,deployments,statefulsets,daemonsets,cronjobs,jobs,horizontalpodautoscalers,resourcequotas,poddisruptionbudgets,nodes
+    # only what the rules and the dashboards use: a large cluster has many Pods
+    - --metric-allowlist=kube_cronjob_created,kube_cronjob_labels,kube_cronjob_next_schedule_time,kube_cronjob_spec_suspend,kube_cronjob_status_active,kube_cronjob_status_last_schedule_time,kube_cronjob_status_last_successful_time,kube_daemonset_status_desired_number_scheduled,kube_daemonset_status_number_ready,kube_deployment_spec_replicas,kube_deployment_status_condition,kube_deployment_status_replicas_available,kube_horizontalpodautoscaler_info,kube_horizontalpodautoscaler_spec_max_replicas,kube_horizontalpodautoscaler_spec_min_replicas,kube_horizontalpodautoscaler_status_condition,kube_horizontalpodautoscaler_status_current_replicas,kube_horizontalpodautoscaler_status_desired_replicas,kube_job_failed,kube_job_owner,kube_job_status_active,kube_job_status_completion_time,kube_job_status_start_time,kube_node_info,kube_node_spec_unschedulable,kube_node_status_condition,kube_pod_container_status_last_terminated_reason,kube_pod_container_status_restarts_total,kube_pod_container_status_waiting_reason,kube_pod_info,kube_pod_status_phase,kube_pod_status_unschedulable,kube_poddisruptionbudget_status_current_healthy,kube_poddisruptionbudget_status_desired_healthy,kube_poddisruptionbudget_status_expected_pods,kube_poddisruptionbudget_status_pod_disruptions_allowed,kube_resourcequota,kube_statefulset_replicas,kube_statefulset_status_replicas_ready
+    - --metric-labels-allowlist=cronjobs=[cronjob-stack/alerts]
+  rbac:
+    create: false
+
+prometheus:
+  # the roles of this chart name it
+  fullnameOverride: cluster-health-prometheus
+  config:
+    prometheusYaml: |
+      global:
+        scrape_interval: 30s
+        evaluation_interval: 30s
+      rule_files: [/etc/prometheus-cluster/*.yml]
+      scrape_config_files: [/etc/prometheus-cluster/scrape-*.yaml]
+      alerting:
+        alertmanagers:
+          - static_configs: [{ targets: ["cluster-health-alertmanager:9093"] }]
+    # a changed limit takes effect without a restart
+    extraArgs: ["--config.auto-reload"]
+  extraVolumes:
+    - { name: rules, configMap: { name: cluster-health-stack-rules } }
+    # the token that finds the nodes and Pods and reads the metrics of the kubelets and the API server
+    - name: token
+      projected:
+        sources:
+          - serviceAccountToken: { path: token, expirationSeconds: 3607 }
+          - configMap: { name: kube-root-ca.crt, items: [{ key: ca.crt, path: ca.crt }] }
+          - downwardAPI: { items: [{ path: namespace, fieldRef: { fieldPath: metadata.namespace } }] }
+  extraVolumeMounts:
+    - { name: rules, mountPath: /etc/prometheus-cluster, readOnly: true }
+    - { name: token, mountPath: /var/run/secrets/kubernetes.io/serviceaccount, readOnly: true }
+  persistence:
+    size: 8Gi
+
+alertmanager:
+  # prometheusYaml above names it
+  fullnameOverride: cluster-health-alertmanager
+  # NOBODY IS TOLD until you add a receiver here: https://prometheus.io/docs/alerting/latest/configuration/#receiver
+  alertmanagerConfig: |
+    route:
+      receiver: nobody
+      group_by: [alertname]
+      group_wait: 30s
+      group_interval: 5m
+      repeat_interval: 24h
+    receivers:
+      - name: nobody
+
+grafana:
+  enabled: true
+  datasources: []
+  # the data source and the dashboards come from this chart on every start
+  persistence:
+    enabled: false
+  extraVolumes:
+    - { name: cluster, configMap: { name: cluster-health-stack-grafana } }
+    - { name: dashboards, configMap: { name: cluster-health-stack-dashboards } }
+  extraVolumeMounts:
+    - { name: cluster, mountPath: /etc/grafana/provisioning/datasources/cluster.yaml, subPath: datasource.yaml, readOnly: true }
+    - { name: cluster, mountPath: /etc/grafana/provisioning/dashboards/cluster.yaml, subPath: provider.yaml, readOnly: true }
+    - { name: dashboards, mountPath: /var/lib/grafana/dashboards, readOnly: true }

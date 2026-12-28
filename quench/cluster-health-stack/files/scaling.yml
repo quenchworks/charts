@@ -1,0 +1,55 @@
+groups:
+  - name: scaling-health-stack
+    rules:
+      # "Limited" alone is also true at the minimum, and while Kubernetes adds Pods in steps: only at the maximum does it
+      # mean that more Pods are wanted than allowed. The same minimum and maximum is a fixed size on purpose.
+      - alert: AutoscalerAtLimit
+        expr: |
+          max by (namespace, horizontalpodautoscaler) (kube_horizontalpodautoscaler_status_desired_replicas)
+            >= max by (namespace, horizontalpodautoscaler) (kube_horizontalpodautoscaler_spec_max_replicas)
+          and on (namespace, horizontalpodautoscaler) kube_horizontalpodautoscaler_status_condition{condition="ScalingLimited",status="true"} == 1
+          and on (namespace, horizontalpodautoscaler) (kube_horizontalpodautoscaler_spec_max_replicas > kube_horizontalpodautoscaler_spec_min_replicas)
+        for: __LIMIT__m
+        labels: { severity: warning }
+        annotations:
+          summary: "Autoscaler {{ $labels.namespace }}/{{ $labels.horizontalpodautoscaler }} is at its limit"
+          description: "It runs its maximum of {{ $value }} Pods and wants more. Raise maxReplicas, or find out why the load grew: kubectl -n {{ $labels.namespace }} describe hpa {{ $labels.horizontalpodautoscaler }}"
+      # a target that was scaled to 0 pauses its autoscaler: that is not an error
+      - alert: AutoscalerBroken
+        expr: |
+          max by (namespace, horizontalpodautoscaler) (
+            kube_horizontalpodautoscaler_status_condition{condition="AbleToScale",status="false"} == 1
+            or (kube_horizontalpodautoscaler_status_condition{condition="ScalingActive",status="false"} == 1
+                and on (namespace, horizontalpodautoscaler) kube_horizontalpodautoscaler_status_current_replicas > 0))
+        for: 10m
+        labels: { severity: critical }
+        annotations:
+          summary: "Autoscaler {{ $labels.namespace }}/{{ $labels.horizontalpodautoscaler }} does not work"
+          description: "It cannot read its metric or change its target, so the app stays at its size. Often a missing CPU request, a missing metrics-server or a target that does not exist: kubectl -n {{ $labels.namespace }} describe hpa {{ $labels.horizontalpodautoscaler }}"
+      # what a Pod needs. A quota of 0 forbids something on purpose
+      - alert: QuotaAlmostFull
+        expr: |
+          100 * max by (namespace, resourcequota, resource) (kube_resourcequota{type="used",resource=~"pods|count/pods|cpu|memory|(requests|limits)[.].+"})
+            / (max by (namespace, resourcequota, resource) (kube_resourcequota{type="hard"}) > 0) >= __QUOTA__
+        for: 10m
+        labels: { severity: warning }
+        annotations:
+          summary: "The quota of namespace {{ $labels.namespace }} is almost full"
+          description: "{{ $value | printf \"%.0f\" }}% of {{ $labels.resource }} in {{ $labels.resourcequota }} are used. When it is full, Kubernetes refuses new Pods: kubectl -n {{ $labels.namespace }} describe quota {{ $labels.resourcequota }}"
+      - alert: PodsRefused
+        expr: |
+          max by (namespace, deployment) (kube_deployment_status_condition{condition="ReplicaFailure",status="true"}) == 1
+        for: 5m
+        labels: { severity: critical }
+        annotations:
+          summary: "Kubernetes refuses new Pods of {{ $labels.namespace }}/{{ $labels.deployment }}"
+          description: "Often a full quota, sometimes a policy or a missing ServiceAccount. The reason: kubectl -n {{ $labels.namespace }} describe deployment {{ $labels.deployment }}"
+      - alert: DrainBlocked
+        expr: |
+          max by (namespace, poddisruptionbudget) (kube_poddisruptionbudget_status_pod_disruptions_allowed) == 0
+          and on (namespace, poddisruptionbudget) kube_poddisruptionbudget_status_expected_pods > 0
+        for: __DRAIN__m
+        labels: { severity: warning }
+        annotations:
+          summary: "{{ $labels.namespace }}/{{ $labels.poddisruptionbudget }} blocks every node drain"
+          description: "This disruption budget lets no Pod leave, so kubectl drain and node upgrades wait forever. It asks for as many Pods as there are, or some of them are not ready: kubectl -n {{ $labels.namespace }} describe pdb {{ $labels.poddisruptionbudget }}"
