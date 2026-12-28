@@ -1,0 +1,79 @@
+# Zammad for the tickets, Keycloak for the sign-in. Set the two addresses and the address of the first person.
+#
+# The objects that the parts share have fixed names (helpdesk-stack-*), so install the stack once per namespace.
+global:
+  helpdesk:
+    host: ""                 # Zammad, for example help.example.com
+    signInHost: ""           # Keycloak, for example login.example.com
+
+# Both addresses, with https. Zammad only accepts a sign-in server with https.
+ingress:
+  enabled: true
+  className: ""
+  annotations: {}            # for example cert-manager.io/cluster-issuer: letsencrypt
+  tlsSecretName: helpdesk-tls   # one certificate for both hosts
+
+zammad:
+  # The first person: admin in Zammad, and the first user in Keycloak. Required.
+  admin:
+    email: ""
+    firstname: Help
+    lastname: Desk
+  # Set at every start. More of your own settings go here too.
+  settings:
+    fqdn: "{{ .Values.global.helpdesk.host }}"
+    http_type: https
+    auth_openid_connect: true
+    auth_openid_connect_credentials:
+      display_name: Keycloak
+      identifier: zammad
+      issuer: "https://{{ .Values.global.helpdesk.signInHost }}/realms/helpdesk"
+      pkce: true
+    # A person whose e-mail address Zammad knows already gets that account. Safe while Keycloak decides who has which
+    # address: keep the self-registration in Keycloak off, or let it verify the addresses.
+    auth_third_party_auto_link_at_inital_login: true
+  # The Ingress ends TLS, so nginx has to tell Zammad that people came over https.
+  extraEnvVars:
+    - { name: NGINX_SERVER_SCHEME, value: https }
+  # Your own certificate authority, if a public one did not sign the certificate of the sign-in address:
+  # a Secret whose *.crt keys Zammad trusts.
+  caCertificates:
+    existingSecret: ""
+  postgresql:
+    primary:
+      persistence:
+        size: 10Gi
+
+keycloak:
+  args: ["--import-realm"]
+  extraEnvVarsCM: helpdesk-stack-keycloak
+  production:
+    proxyHeaders: xforwarded
+  extraVolumes:
+    - name: realm
+      secret:
+        secretName: helpdesk-stack
+        items: [{ key: helpdesk-realm.json, path: helpdesk-realm.json }]
+  extraVolumeMounts:
+    - { name: realm, mountPath: /data/import, readOnly: true }
+  postgresql:
+    enabled: false
+  externalDatabase:
+    host: helpdesk-stack-keycloak-db
+    database: keycloak
+    user: kcadmin
+  db:
+    existingSecret: helpdesk-stack
+    existingSecretPasswordKey: keycloak-db-password
+
+keycloakdb:
+  fullnameOverride: helpdesk-stack-keycloak-db
+  auth:
+    username: kcadmin
+    database: keycloak
+    existingSecret: helpdesk-stack
+    existingSecretPasswordKey: keycloak-db-password
+  primary:
+    persistence:
+      enabled: true
+      size: 8Gi
