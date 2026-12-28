@@ -1,0 +1,61 @@
+# BookStack for the pages, Keycloak for the sign-in. Set the two addresses and the address of the first person.
+#
+# The objects that the parts share have fixed names (wiki-stack-*), so install the stack once per namespace.
+global:
+  wiki:
+    host: ""                 # BookStack, for example wiki.example.com
+    signInHost: ""           # Keycloak, for example login.example.com
+    # The first person, made in Keycloak with a generated password, and an admin in BookStack. Required.
+    email: ""
+    firstname: First
+    lastname: Person
+
+# Both addresses, with https.
+ingress:
+  enabled: true
+  className: ""
+  annotations: {}            # for example cert-manager.io/cluster-issuer: letsencrypt
+  tlsSecretName: wiki-tls    # one certificate for both hosts
+
+bookstack:
+  appUrl: "https://{{ .Values.global.wiki.host }}"
+  extraEnvVarsCM: wiki-stack-bookstack
+  extraEnvVarsSecret: wiki-stack-bookstack
+  # BookStack asks Keycloak at its public address. For a certificate of your own authority, make this Secret with the key
+  # ca.crt before the install.
+  trustedCA:
+    existingSecret: wiki-stack-ca
+
+keycloak:
+  args: ["--import-realm"]
+  extraEnvVarsCM: wiki-stack-keycloak
+  production:
+    proxyHeaders: xforwarded
+  extraVolumes:
+    - name: realm
+      secret:
+        secretName: wiki-stack
+        items: [{ key: wiki-realm.json, path: wiki-realm.json }]
+  extraVolumeMounts:
+    - { name: realm, mountPath: /data/import, readOnly: true }
+  postgresql:
+    enabled: false
+  externalDatabase:
+    host: wiki-stack-keycloak-db
+    database: keycloak
+    user: kcadmin
+  db:
+    existingSecret: wiki-stack
+    existingSecretPasswordKey: keycloak-db-password
+
+keycloakdb:
+  fullnameOverride: wiki-stack-keycloak-db
+  auth:
+    username: kcadmin
+    database: keycloak
+    existingSecret: wiki-stack
+    existingSecretPasswordKey: keycloak-db-password
+  primary:
+    persistence:
+      enabled: true
+      size: 8Gi
