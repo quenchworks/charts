@@ -3,19 +3,25 @@
 {{- toJson (list (dict "name" "http" "port" 8080 "servicePort" (int .Values.service.port) "protocol" "TCP")) -}}
 {{- end -}}
 
-{{/* The feature flags, the same for both parts. The admin console is a separate service that this chart does not have. */}}
+{{/* The feature flags, the same for both parts. The admin console is a separate service that this chart does not have.
+     Penpot reads the list as a set, without an order: with enable-x and disable-x in it, either can win. So one of ours
+     goes when .Values.flags names the same feature. */}}
 {{- define "penpot.flags" -}}
 {{- $f := list "disable-admin-console" "enable-login-with-password" -}}
 {{- $f = append $f (ternary "enable-registration" "disable-registration" .Values.registration.enabled) -}}
 {{- if .Values.smtp.enabled }}{{ $f = concat $f (list "enable-smtp" "enable-email-verification") }}{{ else }}{{ $f = append $f "disable-email-verification" }}{{ end -}}
-{{- if hasPrefix "http://" .Values.publicURL }}{{ $f = append $f "disable-secure-session-cookies" }}{{ end -}}
-{{- concat $f .Values.flags | join " " -}}
+{{- if hasPrefix "http://" (tpl .Values.publicURL .) }}{{ $f = append $f "disable-secure-session-cookies" }}{{ end -}}
+{{- $own := list -}}
+{{- range .Values.flags }}{{ $own = append $own (. | trimPrefix "enable-" | trimPrefix "disable-") }}{{ end -}}
+{{- $out := list -}}
+{{- range $f }}{{ if not (has (. | trimPrefix "enable-" | trimPrefix "disable-") $own) }}{{ $out = append $out . }}{{ end }}{{ end -}}
+{{- concat $out .Values.flags | join " " -}}
 {{- end -}}
 
 {{/* What both parts read. */}}
 {{- define "penpot.sharedEnv" -}}
 - { name: PENPOT_FLAGS, value: {{ include "penpot.flags" . | quote }} }
-- { name: PENPOT_PUBLIC_URI, value: {{ .Values.publicURL | quote }} }
+- { name: PENPOT_PUBLIC_URI, value: {{ tpl .Values.publicURL . | quote }} }
 {{- end -}}
 
 {{/* The backend. The passwords come from the Secrets of the subcharts; the Redis address takes one in by Kubernetes
