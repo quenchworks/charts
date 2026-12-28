@@ -1,6 +1,6 @@
 # Quenchworks stalwart
 
-[Stalwart](https://stalw.art) 1.3: a mail and collaboration server in one Rust binary. SMTP with spam
+[Stalwart](https://stalw.art) 1.4: a mail and collaboration server in one Rust binary. SMTP with spam
 filtering, DKIM, SPF, DMARC and ARC, IMAP, POP3, JMAP, ManageSieve, CalDAV, CardDAV and WebDAV, with a web
 admin UI. The image builds Stalwart from source on Wolfi without the enterprise feature, so it is AGPL-3.0
 only, with the web UI and spam rules baked in at pinned versions. CVE-gated, cosign-signed and pinned by
@@ -41,6 +41,22 @@ What differs from upstream's container:
 | `auth.enabled` / `auth.password` / `auth.existingSecret` | on / generated | The recovery administrator |
 | `persistence.size` | `10Gi` | `/var/lib/stalwart`: settings, accounts, mail, search index, queues |
 | `ingress.*` | off | The web UI, JMAP and DAV over the HTTP listener, with TLS |
+
+## Upgrading to Stalwart 1.4
+
+**Your data stays, but people cannot use the new calendar links yet.** The roles of an existing server lack the permissions
+for them. Add them once, then take the variable out again:
+
+```sh
+helm upgrade mail oci://ghcr.io/quenchworks/charts/stalwart --reset-then-reuse-values \
+  --set 'extraEnvVars[0].name=STALWART_UPDATE_ROLE_PERMISSIONS' --set-string 'extraEnvVars[0].value=true' --wait
+helm upgrade mail oci://ghcr.io/quenchworks/charts/stalwart --reset-then-reuse-values --set 'extraEnvVars=null'
+```
+
+If you already use `extraEnvVars`, add the variable to your list instead. A new install needs none of this.
+
+**Alerts on failed sign-ins may need a new limit.** A first request without a password now counts as
+`auth.credentials-required` and no longer as `auth.failed`.
 
 ## Release gate
 
