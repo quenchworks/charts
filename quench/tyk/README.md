@@ -29,9 +29,8 @@ kubectl get secret my-tyk-tyk -o jsonpath='{.data.api-secret}' | base64 -d ; ech
 ```
 
 > **Rotate the secrets before production.** Set a strong `gateway.secret` /
-> `gateway.nodeSecret` (or `gateway.existingSecret`) and a strong
-> `redis.auth.password` (shared with the gateway's `storage.password`), or use
-> external Redis.
+> `gateway.nodeSecret` (or `gateway.existingSecret`). The Redis
+> password is generated; an install from before chart 1.6 keeps the one it has: `tyk-redis`, unless you had set one.
 
 ## Configuration
 
@@ -63,7 +62,7 @@ curl -H "X-Tyk-Authorization: <secret>" http://127.0.0.1:8080/tyk/reload/group
 **Bundled Redis (default).** `redis.enabled=true` pulls QuenchWorks' own hardened
 `redis` subchart. `tyk.conf` `storage.*` points at the subchart's `<release>-redis`
 Service (port 6379). The Redis password is shared between the subchart and the
-gateway, so both read the same `redis.auth.password`.
+gateway, so both read the same Secret, `<release>-redis`.
 
 **External Redis.** Disable the subchart and point at your own instance:
 
@@ -141,7 +140,7 @@ gh attestation verify oci://ghcr.io/quenchworks/images/tyk \
 | `tls.selfSigned.validityDays` | `365` | otherwise Helm generates a CA + certificate, kept across upgrades |
 | `redis.enabled`               | `true`                           | Bundled hardened Redis subchart.                                                          |
 | `redis.auth.enabled`          | `true`                           |                                                                                           |
-| `redis.auth.password`         | `tyk-redis`                      | **Shared with the gateway's `storage.password`; override for production.**                |
+| `redis.auth.password`         | generated | In the Secret `<release>-redis`. |
 | `externalRedis.*`             | (unset)                          | Used when `redis.enabled=false`.                                                          |
 | `serviceAccount.create`       | `true`                           | Token automount is off.                                                                   |
 | `rbac.create`                 | `false`                          | Minimal empty Role/RoleBinding when enabled.                                              |

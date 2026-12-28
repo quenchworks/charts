@@ -27,17 +27,16 @@ The default admin login is `admin` with a password stored in the release Secret:
 kubectl get secret my-miniflux-miniflux -o jsonpath='{.data.admin-password}' | base64 -d ; echo
 ```
 
-> **Change the password after first login** under Settings. For production, set a
-> strong `postgresql.auth.password` (it is shared with miniflux's `DATABASE_URL`)
-> and either set `admin.password` / `admin.existingSecret` or use an external DB.
+> **Change the password after first login** under Settings. Or set
+> `admin.password` / `admin.existingSecret` before the first start.
 
 ## Database modes
 
 **Bundled PostgreSQL (default).** `postgresql.enabled=true` pulls QuenchWorks' own
 hardened `postgresql` subchart. Miniflux's `DATABASE_URL` is built from
 `postgresql.auth.*` and points at the subchart's `<release>-postgresql` Service.
-The password is shared between the subchart and miniflux, so both read the same
-`postgresql.auth.password`.
+The subchart generates the password into its Secret and miniflux reads it there. An install from
+before chart 1.4 keeps the password it has: `miniflux`, unless you had set one.
 
 **External PostgreSQL.** Disable the subchart and point at your own database:
 
@@ -99,7 +98,7 @@ gh attestation verify oci://ghcr.io/quenchworks/images/miniflux \
 | `admin.password`              | `""`                                  | Random+persisted if empty. Or use `admin.existingSecret`.                                 |
 | `postgresql.enabled`          | `true`                                | Bundled hardened PostgreSQL subchart.                                                     |
 | `postgresql.auth.username`    | `postgres`                            | DB owner (superuser); must differ from the DB name for the bundled image to create it.    |
-| `postgresql.auth.password`    | `miniflux`                            | **Shared with `DATABASE_URL`; override for production.**                                  |
+| `postgresql.auth.password`    | generated | In the Secret `<release>-postgresql`. |
 | `postgresql.auth.database`    | `miniflux`                            |                                                                                           |
 | `externalDatabase.*`          | (unset)                               | Used when `postgresql.enabled=false`.                                                     |
 | `serviceAccount.create`       | `true`                                | Token automount is off.                                                                   |

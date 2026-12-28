@@ -15,7 +15,7 @@
 {{- define "rundeck.db" -}}
 {{- if .Values.postgresql.enabled -}}
 {{- $a := .Values.postgresql.auth -}}
-{{- dict "host" (printf "%s-postgresql" .Release.Name) "port" 5432 "user" $a.username "database" $a.database "sslmode" "disable" "password" (required "postgresql.auth.password is required" $a.password) "secret" (include "quench-common.fullname" .) "key" "database-password" | toJson -}}
+{{- dict "host" (printf "%s-postgresql" .Release.Name) "port" 5432 "user" $a.username "database" $a.database "sslmode" "disable" "secret" (printf "%s-postgresql" .Release.Name) "key" "postgres-password" | toJson -}}
 {{- else -}}
 {{- $e := .Values.externalDatabase -}}
 {{- dict "host" (required "externalDatabase.host is required when postgresql.enabled=false" $e.host) "port" $e.port "user" $e.user "database" $e.database "sslmode" $e.sslmode "password" $e.password "secret" ($e.existingSecret | default (include "quench-common.fullname" .)) "key" (ternary $e.existingSecretKey "database-password" (ne $e.existingSecret "")) | toJson -}}

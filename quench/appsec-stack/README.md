@@ -25,7 +25,7 @@ helm install appsec oci://ghcr.io/quenchworks/charts/appsec-stack -n appsec --cr
 ```
 
 - DefectDojo: user `admin`, password in Secret `appsec-defectdojo` key `admin-password`.
-- Dependency-Track: `admin` / `admin`, which it makes you change on first login.
+- Dependency-Track: user `admin`, password in Secret `appsec-dependency-track-admin` key `admin-password`.
 - ZAP: API key in Secret `appsec-zap` key `api-key`. ZAP answers as its API only when the request's
   Host is one of its names (`appsec-zap`, its Service DNS names, `zap.extraAliases`).
 

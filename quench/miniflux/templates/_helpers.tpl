@@ -24,7 +24,7 @@ name "postgresql"); otherwise it is the externally provided host.
 {{- define "miniflux.databaseURL" -}}
 {{- if .Values.postgresql.enabled -}}
 {{- $user := .Values.postgresql.auth.username -}}
-{{- $pass := required "postgresql.auth.password is required (it is shared with miniflux's DATABASE_URL)" .Values.postgresql.auth.password -}}
+{{- $pass := .Values.postgresql.auth.password -}}
 {{- $db := .Values.postgresql.auth.database -}}
 {{- printf "postgres://%s:%s@%s:5432/%s?sslmode=disable" (urlquery $user) (urlquery $pass) (include "miniflux.dbHost" .) $db -}}
 {{- else -}}
@@ -38,7 +38,7 @@ name "postgresql"); otherwise it is the externally provided host.
 
 {{/* Whether this chart creates its own Secret (for the DB URL and/or admin password). */}}
 {{- define "miniflux.createsSecret" -}}
-{{- $ownsURL := or .Values.postgresql.enabled (not .Values.externalDatabase.existingSecret) -}}
+{{- $ownsURL := ternary .Values.postgresql.auth.password (not .Values.externalDatabase.existingSecret) .Values.postgresql.enabled -}}
 {{- $ownsAdmin := and .Values.admin.create (not .Values.admin.existingSecret) -}}
 {{- if or $ownsURL $ownsAdmin -}}true{{- end -}}
 {{- end -}}
@@ -94,4 +94,24 @@ stable across upgrades.
 {{- randAlphaNum 20 -}}
 {{- end -}}
 {{- end -}}
+{{- end -}}
+
+{{/* The connection to the database, as the app reads it. */}}
+{{- define "miniflux.dbEnv" -}}
+{{- if and .Values.postgresql.enabled (not .Values.postgresql.auth.password) }}
+# the password that the bundled PostgreSQL generated
+- name: BUNDLED_DB_PASSWORD
+  valueFrom:
+    secretKeyRef:
+      name: {{ printf "%s-postgresql" .Release.Name }}
+      key: postgres-password
+- name: DATABASE_URL
+  value: {{ printf "postgres://%s:$(BUNDLED_DB_PASSWORD)@%s:5432/%s?sslmode=disable" (urlquery .Values.postgresql.auth.username) (include "miniflux.dbHost" .) .Values.postgresql.auth.database | quote }}
+{{- else }}
+- name: DATABASE_URL
+  valueFrom:
+    secretKeyRef:
+      name: {{ include "miniflux.dbSecretName" . }}
+      key: {{ include "miniflux.dbURLKey" . }}
+{{- end }}
 {{- end -}}

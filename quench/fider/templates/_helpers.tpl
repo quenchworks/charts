@@ -24,7 +24,7 @@ name "postgresql"); otherwise it is the externally provided host.
 {{- define "fider.databaseURL" -}}
 {{- if .Values.postgresql.enabled -}}
 {{- $user := .Values.postgresql.auth.username -}}
-{{- $pass := required "postgresql.auth.password is required (it is shared with fider's DATABASE_URL)" .Values.postgresql.auth.password -}}
+{{- $pass := .Values.postgresql.auth.password -}}
 {{- $db := .Values.postgresql.auth.database -}}
 {{- printf "postgres://%s:%s@%s:5432/%s?sslmode=disable" (urlquery $user) (urlquery $pass) (include "fider.dbHost" .) $db -}}
 {{- else -}}
@@ -67,11 +67,7 @@ database-url
 
 {{/* Environment shared by the migration and the server: Fider checks all of it in both. */}}
 {{- define "fider.env" -}}
-- name: DATABASE_URL
-  valueFrom:
-    secretKeyRef:
-      name: {{ include "fider.dbSecretName" . }}
-      key: {{ include "fider.dbURLKey" . }}
+{{- include "fider.dbEnv" . | trim }}
 - name: JWT_SECRET
   valueFrom:
     secretKeyRef:
@@ -108,4 +104,24 @@ database-url
       key: {{ ternary .Values.smtp.existingSecretKey "smtp-password" (ne .Values.smtp.existingSecret "") }}
 {{- end }}
 {{- include "quench-common.extraEnvVars" . | nindent 0 }}
+{{- end -}}
+
+{{/* The connection to the database, as the app reads it. */}}
+{{- define "fider.dbEnv" -}}
+{{- if and .Values.postgresql.enabled (not .Values.postgresql.auth.password) }}
+# the password that the bundled PostgreSQL generated
+- name: BUNDLED_DB_PASSWORD
+  valueFrom:
+    secretKeyRef:
+      name: {{ printf "%s-postgresql" .Release.Name }}
+      key: postgres-password
+- name: DATABASE_URL
+  value: {{ printf "postgres://%s:$(BUNDLED_DB_PASSWORD)@%s:5432/%s?sslmode=disable" (urlquery .Values.postgresql.auth.username) (include "fider.dbHost" .) .Values.postgresql.auth.database | quote }}
+{{- else }}
+- name: DATABASE_URL
+  valueFrom:
+    secretKeyRef:
+      name: {{ include "fider.dbSecretName" . }}
+      key: {{ include "fider.dbURLKey" . }}
+{{- end }}
 {{- end -}}

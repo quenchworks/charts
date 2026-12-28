@@ -81,7 +81,9 @@ stays stable across upgrades.
 
 {{/* Secret + key carrying the Redis password consumed as TYK_GW_STORAGE_PASSWORD. */}}
 {{- define "tyk.redisPasswordSecretName" -}}
-{{- if and (not .Values.redis.enabled) .Values.externalRedis.existingSecret -}}
+{{- if and .Values.redis.enabled .Values.redis.auth.enabled -}}
+{{- printf "%s-redis" .Release.Name -}}
+{{- else if and (not .Values.redis.enabled) .Values.externalRedis.existingSecret -}}
 {{- .Values.externalRedis.existingSecret -}}
 {{- else -}}
 {{- include "quench-common.fullname" . -}}
@@ -96,20 +98,14 @@ redis-password
 {{- end -}}
 {{- end -}}
 
-{{/* Redis password value stored in the chart's own Secret (shared with the subchart). */}}
+{{/* Redis password value stored in the chart's own Secret (external Redis, or empty without auth). */}}
 {{- define "tyk.redisPasswordValue" -}}
-{{- if .Values.redis.enabled -}}
-{{- if .Values.redis.auth.enabled -}}
-{{- required "redis.auth.password is required (it is shared with tyk's storage.password) when redis.auth.enabled=true" .Values.redis.auth.password -}}
-{{- end -}}
-{{- else -}}
-{{- .Values.externalRedis.password -}}
-{{- end -}}
+{{- if not .Values.redis.enabled -}}{{- .Values.externalRedis.password -}}{{- end -}}
 {{- end -}}
 
 {{/* Whether this chart owns a Secret carrying the redis-password key. */}}
 {{- define "tyk.ownsRedisPassword" -}}
-{{- if not (and (not .Values.redis.enabled) .Values.externalRedis.existingSecret) -}}true{{- end -}}
+{{- if ternary (not .Values.redis.auth.enabled) (not .Values.externalRedis.existingSecret) .Values.redis.enabled -}}true{{- end -}}
 {{- end -}}
 
 {{/* Whether this chart creates its own Secret at all. */}}

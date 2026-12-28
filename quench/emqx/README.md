@@ -34,8 +34,12 @@ Liveness/readiness probe `GET /status` on the dashboard port (`18083`); it retur
 ```sh
 kubectl port-forward svc/emqx-emqx 18083:18083
 curl http://127.0.0.1:18083/status      # node health
-# browse http://127.0.0.1:18083  (admin / <dashboardPassword>)
+# browse http://127.0.0.1:18083, as admin with this password:
+kubectl get secret emqx-emqx-dashboard -o jsonpath='{.data.dashboard-password}' | base64 -d
 ```
+
+**Upgrading from a chart before 1.2:** if `admin` still has EMQX's own first password, `public`, the upgrade replaces it with
+a generated one, because everybody knows it. A password that you chose stays.
 
 ## Configuration
 
@@ -44,7 +48,7 @@ curl http://127.0.0.1:18083/status      # node health
 | `image.repository` | `ghcr.io/quenchworks/images/emqx` | |
 | `image.digest` | (CI-maintained) | signed multi-arch index |
 | `replicaCount` | `1` | **>1 = cluster, needs a commercial license** |
-| `dashboardPassword` | `public` | dashboard admin password (user `admin`) |
+| `dashboardPassword` | generated | first password of the dashboard user `admin` |
 | `existingSecret` | `""` | read the password from a Secret instead (wins) |
 | `existingSecretPasswordKey` | `dashboard-password` | key in `existingSecret` |
 | `persistence.enabled` | `true` | volumeClaimTemplate at `/opt/emqx/data` |
@@ -59,8 +63,6 @@ curl http://127.0.0.1:18083/status      # node health
 
 ### Production notes
 
-- Set a dashboard password (`dashboardPassword` or `existingSecret`); the
-  upstream default is `admin`/`public`.
 - The chart injects a single-node `EMQX_NODE__NAME` bound to the pod IP. For
   clustering (commercial license), use upstream's EMQX Operator or extend this
   chart with EMQX's cluster discovery. The BSL terms apply.

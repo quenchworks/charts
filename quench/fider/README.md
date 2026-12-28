@@ -15,8 +15,7 @@ helm install my-fider oci://ghcr.io/quenchworks/charts/fider \
   --set baseURL=https://feedback.example.com \
   --set smtp.host=smtp.example.com \
   --set smtp.from=feedback@example.com \
-  --set smtp.username=feedback --set smtp.password='...' \
-  --set postgresql.auth.password="$(openssl rand -hex 16)"
+  --set smtp.username=feedback --set smtp.password='...'
 ```
 
 Open the address, name your site and enter your email address: that person
@@ -88,7 +87,7 @@ gh attestation verify oci://ghcr.io/quenchworks/images/fider \
 | `smtp.username` / `smtp.password` | `""` | Or `smtp.existingSecret` with `smtp.existingSecretKey`. |
 | `smtp.startTLS` / `smtp.implicitTLS` | `true` / `false` | For port 465 set them to `false` / `true`. |
 | `postgresql.enabled` | `true` | Bundled hardened PostgreSQL. |
-| `postgresql.auth.password` | `fider` | **Shared with `DATABASE_URL`; override it.** |
+| `postgresql.auth.password` | generated | In the Secret `<release>-postgresql`. An install from before chart 1.1 keeps the password it has: `fider`, unless you had set one. |
 | `externalDatabase.*` | (unset) | Used when `postgresql.enabled=false`. |
 | `containerPort` / `service.port` | `3000` / `80` | |
 | `extraEnvVars`, `extraEnvVarsSecret` | `[]`, `""` | Any other [Fider setting](https://docs.fider.io/hosting-instance/). |

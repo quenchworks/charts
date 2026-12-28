@@ -19,7 +19,7 @@ name "postgresql"); otherwise it is the externally provided host.
 {{- define "postgrest.databaseURI" -}}
 {{- if .Values.postgresql.enabled -}}
 {{- $user := .Values.postgresql.auth.username -}}
-{{- $pass := required "postgresql.auth.password is required (it is shared with PGRST_DB_URI)" .Values.postgresql.auth.password -}}
+{{- $pass := .Values.postgresql.auth.password -}}
 {{- $db := .Values.postgresql.auth.database -}}
 {{- printf "postgres://%s:%s@%s:5432/%s?sslmode=disable" (urlquery $user) (urlquery $pass) (include "postgrest.dbHost" .) $db -}}
 {{- else -}}
@@ -33,7 +33,7 @@ name "postgresql"); otherwise it is the externally provided host.
 
 {{/* True when the chart renders the URI itself rather than reusing an existing Secret. */}}
 {{- define "postgrest.ownsURI" -}}
-{{- if or .Values.postgresql.enabled (not .Values.externalDatabase.existingSecret) -}}true{{- end -}}
+{{- if ternary .Values.postgresql.auth.password (not .Values.externalDatabase.existingSecret) .Values.postgresql.enabled -}}true{{- end -}}
 {{- end -}}
 
 {{/* True when the chart stores the JWT secret itself. */}}
@@ -71,4 +71,24 @@ name "postgresql"); otherwise it is the externally provided host.
 
 {{- define "postgrest.jwtSecretKey" -}}
 {{- if .Values.jwt.existingSecret -}}{{ .Values.jwt.existingSecretKey }}{{- else -}}jwt-secret{{- end -}}
+{{- end -}}
+
+{{/* The connection to the database, as the app reads it. */}}
+{{- define "postgrest.dbEnv" -}}
+{{- if and .Values.postgresql.enabled (not .Values.postgresql.auth.password) }}
+# the password that the bundled PostgreSQL generated
+- name: BUNDLED_DB_PASSWORD
+  valueFrom:
+    secretKeyRef:
+      name: {{ printf "%s-postgresql" .Release.Name }}
+      key: postgres-password
+- name: PGRST_DB_URI
+  value: {{ printf "postgres://%s:$(BUNDLED_DB_PASSWORD)@%s:5432/%s?sslmode=disable" (urlquery .Values.postgresql.auth.username) (include "postgrest.dbHost" .) .Values.postgresql.auth.database | quote }}
+{{- else }}
+- name: PGRST_DB_URI
+  valueFrom:
+    secretKeyRef:
+      name: {{ include "postgrest.dbSecretName" . }}
+      key: {{ include "postgrest.dbURIKey" . }}
+{{- end }}
 {{- end -}}

@@ -17,8 +17,8 @@ helm install api oci://ghcr.io/quenchworks/charts/postgrest
 ```
 
 That pulls the QuenchWorks `postgresql` subchart, builds the connection URI from
-`postgresql.auth.*`, and stores it in a Secret as `PGRST_DB_URI`. **Change
-`postgresql.auth.password` for anything real**, it is shared with the URI.
+`postgresql.auth.*`, and takes the password that the subchart generated. An
+install from before chart 2.1 keeps the password it has: `postgrest`, unless you had set one.
 
 Against your own server instead:
 
@@ -136,7 +136,7 @@ gh attestation verify oci://ghcr.io/quenchworks/images/postgrest \
 | `replicaCount`                               | `1`                                    | Stateless; scale freely (mind `db.pool` × replicas vs `max_connections`).                 |
 | `postgresql.enabled`                         | `true`                                 | Bundle the QuenchWorks PostgreSQL subchart.                                               |
 | `postgresql.auth.username`                   | `postgres`                             | Superuser; also the URI user.                                                             |
-| `postgresql.auth.password`                   | `postgrest`                            | **Shared with `PGRST_DB_URI`. Override it.**                                              |
+| `postgresql.auth.password`                   | generated | In the Secret `<release>-postgresql`. |
 | `postgresql.auth.database`                   | `postgrest`                            | Database PostgREST connects to.                                                           |
 | `postgresql.primary.persistence.*`           | `enabled: true`, `8Gi`                 | Passed through to the subchart.                                                           |
 | `externalDatabase.host`                      | `""`                                   | Required when `postgresql.enabled=false`.                                                 |

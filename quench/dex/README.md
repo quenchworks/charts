@@ -58,8 +58,9 @@ band (e.g. to keep connector secrets separate); when set it wins over
 The default config uses `storage: { type: memory }` so the chart boots on a
 read-only root filesystem with no volume. In-memory storage loses all clients,
 refresh tokens, and signing keys on every restart and cannot be scaled out, so it
-is for evaluation only. The default also ships a static example user
-(`admin@example.com` / `password`) and binds the issuer to `0.0.0.0`.
+is for evaluation only. The default has no users and no apps, so nobody can sign in, and it
+binds the issuer to `0.0.0.0`. Charts before 2.0 had an example user, `admin@example.com` / `password`: if you use the
+default config with that login, copy it into your values, with a password of your own.
 
 For production:
 
@@ -67,7 +68,7 @@ For production:
 - Switch storage to a shared backend: `postgres`, `etcd`, or `kubernetes`
   (CRDs). For `sqlite3`, add a writable volume via `extraVolumes`/`extraVolumeMounts`
   and point `storage.config.file` at it (read-only rootfs blocks writes elsewhere).
-- Replace `staticPasswords` with a real connector (LDAP, SAML, OIDC, GitHub,
+- Add your apps (`staticClients`) and a connector (LDAP, SAML, OIDC, GitHub,
   Google, etc.).
 
 | Value                      | Default                          | Notes                                                                                     |
@@ -75,7 +76,7 @@ For production:
 | `image.repository`         | `ghcr.io/quenchworks/images/dex` |                                                                                           |
 | `image.digest`             | (CI-maintained)                  | signed multi-arch index                                                                   |
 | `replicaCount`             | `1`                              | safe only with shared storage                                                             |
-| `config.yaml`              | in-memory example                | inline Dex config (rendered + mounted)                                                    |
+| `config.yaml`              | in-memory, no users              | inline Dex config (rendered + mounted)                                                    |
 | `config.existingConfigMap` | `""`                             | external config ConfigMap (key `config.yaml`, wins)                                       |
 | `configMountPath`          | `/etc/dex/config.yaml`           | where the config is mounted                                                               |
 | `command` / `args`         | `dex` / `serve <config>`         | container command override                                                                |

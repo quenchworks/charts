@@ -68,9 +68,11 @@ jobs:
             case "$to" in */menu/home) return 0;; */user/error) return 1;; *) echo "login went to '$to'"; exit 1;; esac
           }
           signin() {
+            # for a few seconds after the start Rundeck refuses everybody: the good password first, so the refusals below count
+            for i in $(seq 1 10); do login admin "$pw" && break; [ "$i" -lt 10 ] || { echo "the generated password is refused"; exit 1; }; sleep 3; done
             ! login admin admin || { echo "admin:admin works"; exit 1; }
             ! login user user || { echo "user:user works"; exit 1; }
-            login admin "$pw" || { echo "the generated password is refused"; exit 1; }
+            login admin "$pw"
           }
           run_job() {
             x=$(api POST "/job/$job/run" -H 'Content-Type: application/json' -d '{}' | jq -r .id); st=
@@ -86,7 +88,7 @@ jobs:
           job=$(api POST /project/gate/jobs/import -H 'Content-Type: application/yaml' --data-binary @/tmp/job.yaml | jq -r '.succeeded[0].id')
           run_job
           # everything is in PostgreSQL, and the stored key is not there in clear text (binary columns are dumped as hex)
-          q() { kubectl exec rtest-postgresql-0 -- env PGPASSWORD=quench-ci-pg "$@"; }
+          q() { kubectl exec rtest-postgresql-0 -- env PGPASSWORD="$(kubectl get secret rtest-postgresql -o jsonpath='{.data.postgres-password}' | base64 -d)" "$@"; }
           [ "$(q psql -h 127.0.0.1 -U postgres -d rundeck -Atc 'select count(*) from execution')" -ge 1 ]
           q pg_dump -h 127.0.0.1 -U postgres -d rundeck > /tmp/dump.sql; [ "$(wc -l < /tmp/dump.sql)" -gt 100 ]
           if grep -c -e gate-secret-value -e "$(printf gate-secret-value | od -An -tx1 | tr -d ' \n')" /tmp/dump.sql; then echo "the stored key is in clear text"; exit 1; fi

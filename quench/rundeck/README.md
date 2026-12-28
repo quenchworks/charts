@@ -17,8 +17,7 @@ makes the install self-contained; you can also bring your own.
 
 ```bash
 helm install my-rundeck oci://ghcr.io/quenchworks/charts/rundeck \
-  --set baseURL=https://rundeck.example.com \
-  --set postgresql.auth.password="$(openssl rand -hex 16)"
+  --set baseURL=https://rundeck.example.com
 ```
 
 The first start takes about a minute. Sign in as `admin` with:
@@ -88,7 +87,7 @@ gh attestation verify oci://ghcr.io/quenchworks/images/rundeck \
 | `persistence.enabled` / `.size` | `true` / `10Gi` | The volume at `/home/rundeck`. |
 | `persistence.existingClaim` | `""` | Use your own claim. |
 | `postgresql.enabled` | `true` | Bundled hardened PostgreSQL. |
-| `postgresql.auth.password` | `rundeck` | **Shared with Rundeck; override it.** |
+| `postgresql.auth.password` | generated | In the Secret `<release>-postgresql`. An install from before chart 1.1 keeps the password it has: `rundeck`, unless you had set one. |
 | `externalDatabase.*` | (unset) | Used when `postgresql.enabled=false`. |
 | `resources.limits.memory` | `2Gi` | Java takes 75% of it. |
 | `service.port` | `80` | |
