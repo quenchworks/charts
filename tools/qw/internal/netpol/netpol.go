@@ -14,6 +14,7 @@ import (
 
 var netpolAllow = map[string][]string{
 	"haproxy-kubernetes-ingress": {"healthz"}, // kubelet probes only
+	"penpot":                     {"backend"}, // people come in through the web app in the same Pod; only the kubelet probes it
 	"argocd":                     {"probe"},
 	"coredns":                    {"health", "ready"},
 	"envoy-gateway":              {"health"},
@@ -164,7 +165,7 @@ func Run(args []string) int {
 		}
 	}
 	if bad > 0 {
-		fmt.Fprintf(os.Stderr, "\n%d chart(s) open ports their NetworkPolicy drops; admit them or add them to netpolAllow (tools/qw/netpol.go) with the reason.\n", bad)
+		fmt.Fprintf(os.Stderr, "\n%d chart(s) open ports their NetworkPolicy drops; admit them or add them to netpolAllow (tools/qw/internal/netpol/netpol.go) with the reason.\n", bad)
 		return 1
 	}
 	fmt.Printf("all %d NetworkPolicies admit every container port (or document why not)\n", len(charts))
