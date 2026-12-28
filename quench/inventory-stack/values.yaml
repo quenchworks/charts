@@ -1,0 +1,83 @@
+# Homebox for the things you own, Keycloak for the sign-in. Set the two addresses and the address of the first person.
+#
+# The objects that the parts share have fixed names (inventory-stack-*), so install the stack once per namespace.
+global:
+  inventory:
+    host: ""                 # Homebox, for example inventory.example.com
+    signInHost: ""           # Keycloak, for example login.example.com
+    # The first person, made in Keycloak with a generated password. Required.
+    email: ""
+    firstname: First
+    lastname: Person
+
+# Both addresses, with https.
+ingress:
+  enabled: true
+  className: ""
+  annotations: {}            # for example cert-manager.io/cluster-issuer: letsencrypt
+  tlsSecretName: inventory-tls   # one certificate for both hosts
+
+homebox:
+  settings:
+    HBOX_OPTIONS_HOSTNAME: "{{ .Values.global.inventory.host }}"
+    HBOX_OPTIONS_TRUST_PROXY: "true"          # https, as the Ingress says
+    # no passwords and no sign-ups in Homebox: the page goes on to Keycloak
+    HBOX_OPTIONS_ALLOW_LOCAL_LOGIN: "false"
+    HBOX_OPTIONS_ALLOW_REGISTRATION: "false"
+    HBOX_OIDC_ENABLED: "true"
+    HBOX_OIDC_AUTO_REDIRECT: "true"
+    HBOX_OIDC_ISSUER_URL: "https://{{ .Values.global.inventory.signInHost }}/realms/inventory"
+    HBOX_OIDC_CLIENT_ID: homebox
+    # Homebox finds an account by its e-mail address too, so an address that nobody checked must not sign in
+    HBOX_OIDC_VERIFY_EMAIL: "true"
+  extraEnvVarsSecret: inventory-stack-homebox   # the client secret
+  extraEnvVars:
+    # your own certificate authority, if you made the Secret inventory-stack-ca with the key ca.crt
+    - { name: SSL_CERT_DIR, value: "/etc/ssl/certs:/trusted-ca" }
+  extraVolumes:
+    - name: trusted-ca
+      secret:
+        secretName: inventory-stack-ca
+        optional: true
+  extraVolumeMounts:
+    - { name: trusted-ca, mountPath: /trusted-ca, readOnly: true }
+  # Homebox looks for Keycloak only once, at its start. Until the sign-in works, start it again.
+  customStartupProbe:
+    httpGet: { path: /api/v1/users/login/oidc, port: http }
+    periodSeconds: 5
+    timeoutSeconds: 5
+    failureThreshold: 8
+
+keycloak:
+  args: ["--import-realm"]
+  extraEnvVarsCM: inventory-stack-keycloak
+  production:
+    proxyHeaders: xforwarded
+  extraVolumes:
+    - name: realm
+      secret:
+        secretName: inventory-stack
+        items: [{ key: inventory-realm.json, path: inventory-realm.json }]
+  extraVolumeMounts:
+    - { name: realm, mountPath: /data/import, readOnly: true }
+  postgresql:
+    enabled: false
+  externalDatabase:
+    host: inventory-stack-keycloak-db
+    database: keycloak
+    user: kcadmin
+  db:
+    existingSecret: inventory-stack
+    existingSecretPasswordKey: keycloak-db-password
+
+keycloakdb:
+  fullnameOverride: inventory-stack-keycloak-db
+  auth:
+    username: kcadmin
+    database: keycloak
+    existingSecret: inventory-stack
+    existingSecretPasswordKey: keycloak-db-password
+  primary:
+    persistence:
+      enabled: true
+      size: 8Gi
