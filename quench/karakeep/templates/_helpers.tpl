@@ -15,7 +15,7 @@
      NEXTAUTH_URL is the address users open (better-auth checks request origins against it). */}}
 {{- define "karakeep.env" -}}
 - { name: DATA_DIR, value: /data }
-- { name: NEXTAUTH_URL, value: {{ .Values.url | quote }} }
+- { name: NEXTAUTH_URL, value: {{ tpl .Values.url . | quote }} }
 - name: NEXTAUTH_SECRET
   valueFrom:
     secretKeyRef: { name: {{ include "karakeep.secretName" . }}, key: {{ ternary .Values.auth.existingSecretKey "nextauth-secret" (ne .Values.auth.existingSecret "") }} }
@@ -31,7 +31,7 @@
     secretKeyRef: { name: {{ required "externalMeilisearch.existingSecret" .Values.externalMeilisearch.existingSecret }}, key: {{ .Values.externalMeilisearch.existingSecretKey }} }
 {{- end }}
 {{- range $k, $v := .Values.settings }}
-- { name: {{ $k }}, value: {{ $v | quote }} }
+- { name: {{ $k }}, value: {{ tpl (toString $v) $ | quote }} }
 {{- end }}
 {{ include "quench-common.extraEnvVars" . }}
 {{- end -}}

@@ -34,12 +34,12 @@ Full-page archives with monolith are in the image; turn them on with `settings.C
 
 | Key | Default | Meaning |
 |---|---|---|
-| `url` | `http://localhost:3000` | The address users open (`NEXTAUTH_URL`) |
+| `url` | `http://localhost:3000` | The address users open (`NEXTAUTH_URL`). May hold Helm templates |
 | `auth.existingSecret` | `""` | A Secret holding `NEXTAUTH_SECRET` instead of the generated one (kept across upgrades) |
 | `meilisearch.enabled` | `true` | The bundled Meilisearch (QuenchWorks `meilisearch` chart) for full-text search |
 | `externalMeilisearch.*` | empty | A Meilisearch of your own when `meilisearch.enabled` is false; leave `url` empty for no search |
 | `persistence.*` | 10Gi | SQLite and the assets (archives, images, PDFs) |
-| `settings` | `{}` | More Karakeep variables, e.g. `DISABLE_SIGNUPS`, `OLLAMA_BASE_URL`, `BROWSER_WEB_URL`, `CRAWLER_FULL_PAGE_ARCHIVE` |
+| `settings` | `{}` | More Karakeep variables, e.g. `DISABLE_SIGNUPS`, `OLLAMA_BASE_URL`, `BROWSER_WEB_URL`, `CRAWLER_FULL_PAGE_ARCHIVE`. The values may hold Helm templates |
 | `resources`, `workers.resources` | see values | The web server (and migrations), and the workers |
 | `ingress.*` | off | Karakeep has no TLS listener: terminate TLS at the Ingress |
 
