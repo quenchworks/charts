@@ -1,0 +1,56 @@
+# Immich for the photos, Keycloak for the sign-in. Set the two addresses and the address of the first person.
+#
+# The objects that the parts share have fixed names (photo-stack-*), so install the stack once per namespace.
+global:
+  photos:
+    host: ""                 # Immich, for example photos.example.com
+    signInHost: ""           # Keycloak, for example login.example.com
+    # The first person, made in Keycloak with a generated password, and an admin in Immich. Required.
+    email: ""
+    firstname: First
+    lastname: Person
+
+# Both addresses, with https.
+ingress:
+  enabled: true
+  className: ""
+  annotations: {}            # for example cert-manager.io/cluster-issuer: letsencrypt
+  tlsSecretName: photos-tls  # one certificate for both hosts
+
+immich:
+  extraEnvVarsCM: photo-stack-immich
+  extraEnvVarsSecret: photo-stack-immich
+
+keycloak:
+  args: ["--import-realm"]
+  extraEnvVarsCM: photo-stack-keycloak
+  production:
+    proxyHeaders: xforwarded
+  extraVolumes:
+    - name: realm
+      secret:
+        secretName: photo-stack
+        items: [{ key: photos-realm.json, path: photos-realm.json }]
+  extraVolumeMounts:
+    - { name: realm, mountPath: /data/import, readOnly: true }
+  postgresql:
+    enabled: false
+  externalDatabase:
+    host: photo-stack-keycloak-db
+    database: keycloak
+    user: kcadmin
+  db:
+    existingSecret: photo-stack
+    existingSecretPasswordKey: keycloak-db-password
+
+keycloakdb:
+  fullnameOverride: photo-stack-keycloak-db
+  auth:
+    username: kcadmin
+    database: keycloak
+    existingSecret: photo-stack
+    existingSecretPasswordKey: keycloak-db-password
+  primary:
+    persistence:
+      enabled: true
+      size: 8Gi
