@@ -64,7 +64,8 @@ cosign verify ghcr.io/quenchworks/images/bookstack \
 
 | Key | Default | Description |
 |---|---|---|
-| `appUrl` | `http://localhost:8080` | The URL users reach BookStack at |
+| `appUrl` | `http://localhost:8080` | The URL users reach BookStack at. May be a template |
+| `trustedCA.existingSecret`, `.key` | `""`, `ca.crt` | A certificate authority of your own to trust, for example of your sign-in server |
 | `appKey.value` / `existingSecret` | generated | `APP_KEY` |
 | `admin.email` | `admin@admin.com` | The first admin |
 | `admin.password` / `existingSecret` | generated | Its first password |

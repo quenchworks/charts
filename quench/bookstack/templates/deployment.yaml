@@ -18,7 +18,7 @@ spec:
     metadata:
       annotations:
         # settings are read at start: a change rolls the pod
-        checksum/settings: {{ toJson (list .Values.settings .Values.appUrl) | sha256sum }}
+        checksum/settings: {{ toJson (list .Values.settings (tpl .Values.appUrl .)) | sha256sum }}
         checksum/secret: {{ include (print $.Template.BasePath "/secret.yaml") . | sha256sum }}
         {{- if $tls }}
         checksum/proxy: {{ include (print $.Template.BasePath "/configmap.yaml") . | sha256sum }}
@@ -49,6 +49,12 @@ spec:
               for d in storage/app storage/backups storage/clockwork storage/fonts/dompdf/cache storage/framework/cache \
                        storage/framework/sessions storage/framework/views storage/logs storage/uploads/files \
                        storage/uploads/images uploads; do mkdir -p "/data/$d"; done
+              {{- if .Values.trustedCA.existingSecret }}
+              # PHP reads one file: the public authorities, then yours
+              cat /etc/ssl/certs/ca-certificates.crt > /trusted-ca/ca.crt
+              own=/own-ca/{{ .Values.trustedCA.key }}; if [ -f "$own" ]; then { echo; cat "$own"; } >> /trusted-ca/ca.crt; fi
+              printf 'curl.cainfo=/trusted-ca/ca.crt\nopenssl.cafile=/trusted-ca/ca.crt\n' > /trusted-ca/ca.ini
+              {{- end }}
               until php -r 'new PDO("mysql:host=".getenv("DB_HOST").";port=".getenv("DB_PORT"), getenv("DB_USERNAME"), getenv("DB_PASSWORD"));' 2>/dev/null; do
                 echo "waiting for $DB_HOST:$DB_PORT"; sleep 3
               done
@@ -57,6 +63,10 @@ spec:
           volumeMounts:
             - { name: data, mountPath: /data }
             - { name: tmp, mountPath: /tmp }
+            {{- if .Values.trustedCA.existingSecret }}
+            - { name: own-ca, mountPath: /own-ca, readOnly: true }
+            - { name: trusted-ca, mountPath: /trusted-ca }
+            {{- end }}
         # BookStack's migration makes admin@admin.com with the password "password". Replace that password before the
         # web server starts; a password that somebody chose stays.
         - name: first-admin
@@ -139,6 +149,12 @@ spec:
       volumes:
         - name: tmp
           emptyDir: {}
+        {{- if .Values.trustedCA.existingSecret }}
+        - name: own-ca
+          secret: { secretName: {{ .Values.trustedCA.existingSecret }}, optional: true }
+        - name: trusted-ca
+          emptyDir: {}
+        {{- end }}
         - name: data
           {{- if .Values.persistence.enabled }}
           persistentVolumeClaim:

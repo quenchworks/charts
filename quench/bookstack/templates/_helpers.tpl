@@ -75,7 +75,11 @@ db-password
 
 {{/* What BookStack reads and where its files are: the web server and the first-admin init container. */}}
 {{- define "bookstack.env" -}}
-- { name: APP_URL, value: {{ .Values.appUrl | quote }} }
+- { name: APP_URL, value: {{ tpl .Values.appUrl . | quote }} }
+{{- if .Values.trustedCA.existingSecret }}
+# the leading colon keeps the directory of the image
+- { name: PHP_INI_SCAN_DIR, value: ":/trusted-ca" }
+{{- end }}
 - name: APP_KEY
   valueFrom: { secretKeyRef: { name: {{ include "bookstack.keySecretName" . }}, key: {{ .Values.appKey.existingSecretKey }} } }
 {{- include "bookstack.dbEnv" . | nindent 0 }}
@@ -89,5 +93,8 @@ db-password
 - { name: data, mountPath: /var/www/bookstack/storage, subPath: storage }
 - { name: data, mountPath: /var/www/bookstack/public/uploads, subPath: uploads }
 - { name: tmp, mountPath: /tmp }
+{{- if .Values.trustedCA.existingSecret }}
+- { name: trusted-ca, mountPath: /trusted-ca, readOnly: true }
+{{- end }}
 {{- include "quench-common.extraVolumeMounts" . | nindent 0 }}
 {{- end -}}
