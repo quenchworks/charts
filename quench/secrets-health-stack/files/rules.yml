@@ -1,0 +1,61 @@
+groups:
+  - name: secrets-health-stack
+    rules:
+      - alert: SecretNotSynced
+        expr: |
+          max by (kind, namespace, name) (
+            label_replace(externalsecret_status_condition{condition="Ready",status="False"}, "kind", "ExternalSecret", "", "")
+              or label_replace(clusterexternalsecret_status_condition{condition="Ready",status="False"}, "kind", "ClusterExternalSecret", "", "")
+          ) == 1
+        for: __MINUTES__m
+        labels: { severity: critical }
+        annotations:
+          summary: "{{ $labels.kind }} {{ $labels.namespace }}/{{ $labels.name }} does not sync"
+          description: "The app keeps its old secret, or has none, and fails when the old one stops working. The reason: kubectl -n {{ $labels.namespace }} describe {{ $labels.kind }} {{ $labels.name }}"
+      - alert: SecretStoreFails
+        expr: |
+          max by (kind, namespace, name) (
+            label_replace(secretstore_status_condition{condition="Ready",status="False"}, "kind", "SecretStore", "", "")
+              or label_replace(clustersecretstore_status_condition{condition="Ready",status="False"}, "kind", "ClusterSecretStore", "", "")
+          ) == 1
+        for: __MINUTES__m
+        labels: { severity: critical }
+        annotations:
+          summary: "{{ $labels.kind }} {{ $labels.namespace }}/{{ $labels.name }} cannot be used"
+          description: "External Secrets cannot reach the place where these secrets are kept, or is not allowed in. No secret from it is updated any more."
+      - alert: PushSecretFails
+        expr: |
+          max by (kind, namespace, name) (
+            label_replace(pushsecret_status_condition{condition="Ready",status="False"}, "kind", "PushSecret", "", "")
+              or label_replace(clusterpushsecret_status_condition{condition="Ready",status="False"}, "kind", "ClusterPushSecret", "", "")
+          ) == 1
+        for: __MINUTES__m
+        labels: { severity: warning }
+        annotations:
+          summary: "{{ $labels.kind }} {{ $labels.namespace }}/{{ $labels.name }} does not reach its store"
+          description: "The store outside the cluster has an old value or none. If you deleted this PushSecret, restart the External Secrets controller: it reports a deleted one until then."
+      - alert: SealedSecretFails
+        expr: |
+          max by (namespace, name) (sealed_secrets_controller_condition_info{condition="Synced"} == -1)
+        for: __MINUTES__m
+        labels: { severity: critical }
+        annotations:
+          summary: "SealedSecret {{ $labels.namespace }}/{{ $labels.name }} cannot be opened"
+          description: "No Secret comes out of it. It was often sealed for another cluster, another namespace or a key that is gone: seal it again."
+      # a controller that was there in the last day and gives no answer now
+      - alert: SecretsControllerDown
+        expr: |
+          group by (tool) (last_over_time(up{job="secrets"}[1d])) unless group by (tool) (up{job="secrets"} == 1)
+        for: 5m
+        labels: { severity: critical }
+        annotations:
+          summary: "The controller of {{ $labels.tool }} is down"
+          description: "No secret is updated, and the other alerts about {{ $labels.tool }} cannot fire. If you removed it, this alert ends after a day."
+      - alert: NoSecretsController
+        expr: |
+          absent(last_over_time(up{job="secrets"}[1d]))
+        for: 10m
+        labels: { severity: warning }
+        annotations:
+          summary: "No External Secrets and no Sealed Secrets found"
+          description: "This stack has nothing to watch. It looks for Pods with the label app.kubernetes.io/name external-secrets or sealed-secrets and a port with the name metrics."

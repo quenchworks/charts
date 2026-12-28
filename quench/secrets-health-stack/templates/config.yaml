@@ -1,0 +1,45 @@
+{{- $labels := include "quench-common.labels" . -}}
+{{- $rules := .Files.Get "files/rules.yml" | replace "__MINUTES__" (toString (int .Values.alerts.failingMinutes)) -}}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: secrets-health-stack-rules
+  labels:
+    {{- $labels | nindent 4 }}
+data:
+  secrets.yml: |
+    {{- $rules | nindent 4 }}
+  scrape.yaml: |
+    {{- .Files.Get "files/scrape.yaml" | nindent 4 }}
+  {{- with .Values.ruleGroups }}
+  yours.yml: |
+    groups:
+      {{- toYaml . | nindent 6 }}
+  {{- end }}
+{{- if .Values.grafana.enabled }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: secrets-health-stack-grafana
+  labels:
+    {{- $labels | nindent 4 }}
+data:
+  datasource.yaml: |
+    apiVersion: 1
+    datasources:
+      - name: Prometheus
+        type: prometheus
+        uid: prometheus
+        access: proxy
+        url: http://secrets-health-prometheus:{{ .Values.prometheus.service.port }}
+        isDefault: true
+  provider.yaml: |
+    apiVersion: 1
+    providers:
+      - name: secrets
+        type: file
+        options: { path: /var/lib/grafana/dashboards }
+  secrets.json: |
+    {{- .Files.Get "files/secrets.json" | nindent 4 }}
+{{- end }}
