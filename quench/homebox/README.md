@@ -54,7 +54,7 @@ cosign verify ghcr.io/quenchworks/images/homebox \
 
 | Key | Default | Description |
 |---|---|---|
-| `settings` | registration on, analytics off | `HBOX_*` environment variables |
+| `settings` | registration on, analytics off | `HBOX_*` environment variables. The values may contain Helm templates |
 | `apiKeyPepper.value` / `existingSecret` | generated | `HBOX_AUTH_API_KEY_PEPPER` |
 | `persistence.size` | `5Gi` | The `/data` volume |
 | `service.port` | `7745` | HTTP Service port |
