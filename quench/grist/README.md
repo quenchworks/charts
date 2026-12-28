@@ -17,15 +17,32 @@ helm install grist oci://ghcr.io/quenchworks/charts/grist --set adminEmail=you@e
 kubectl port-forward svc/grist-grist 8484:8484
 ```
 
-Open http://127.0.0.1:8484.
+Open http://127.0.0.1:8484. A new install shows **Quick setup** first and asks for a boot key,
+which is in the log:
+
+```sh
+kubectl logs grist-grist-0 | grep "BOOT KEY"
+```
+
+Quick setup asks for the admin's address and for the way people sign in. Until you press
+**Apply and go live!**, nobody else can use Grist. To skip Quick setup, set
+`GRIST_IN_SERVICE` to `"true"` in `extraEnvVars`.
+
+The boot key stays valid afterwards: whoever can read the log can sign in at `/boot` as the admin.
 
 ## Login
 
-With no login system configured, Grist uses its "minimal" login: every visitor is
-signed in as `adminEmail` (Grist's default is `you@example.com`). Keep the Service
+**Without a login system, everybody who presses "Sign in" becomes the admin** (`adminEmail`,
+or `you@example.com`), with no password. Keep the Service
 private (the NetworkPolicy allows only same-namespace clients by default), or set up
 OIDC (`GRIST_OIDC_IDP_ISSUER`, `GRIST_OIDC_IDP_CLIENT_ID`, `GRIST_OIDC_IDP_CLIENT_SECRET`),
 SAML or forward auth through `extraEnvVars` / `extraEnvVarsSecret` before exposing it.
+
+**A visitor can use Grist without signing in,** also when a login system is set up: documents that
+are shared with everyone are readable, and anybody can make a temporary document and run
+formulas in it. Set `GRIST_FORCE_LOGIN` to `"true"` and `GRIST_ANON_PLAYGROUND` to `"false"` to
+stop both. The first alone still lets anybody make documents through the API.
+
 Set `homeUrl` to the public URL when you put it behind an Ingress.
 
 The chart generates `GRIST_SESSION_SECRET` once and keeps it across upgrades; without
