@@ -1,0 +1,61 @@
+# Penpot for the designs, Keycloak for the sign-in. Set the two addresses and the address of the first person.
+#
+# The objects that the parts share have fixed names (design-stack-*), so install the stack once per namespace.
+global:
+  design:
+    host: ""                 # Penpot, for example design.example.com
+    signInHost: ""           # Keycloak, for example login.example.com
+    # The first person, made in Keycloak with a generated password. Required.
+    email: ""
+    firstname: First
+    lastname: Person
+
+# Both addresses, with https.
+ingress:
+  enabled: true
+  className: ""
+  annotations: {}            # for example cert-manager.io/cluster-issuer: letsencrypt
+  tlsSecretName: design-tls  # one certificate for both hosts
+
+penpot:
+  publicURL: "https://{{ .Values.global.design.host }}"
+  # Everybody signs in through Keycloak: no accounts with a password of Penpot's own.
+  registration:
+    enabled: false
+  flags: [enable-login-with-oidc, enable-oidc-registration, disable-login-with-password]
+  extraEnvVarsCM: design-stack-penpot
+  extraEnvVarsSecret: design-stack-penpot
+
+keycloak:
+  args: ["--import-realm"]
+  extraEnvVarsCM: design-stack-keycloak
+  production:
+    proxyHeaders: xforwarded
+  extraVolumes:
+    - name: realm
+      secret:
+        secretName: design-stack
+        items: [{ key: design-realm.json, path: design-realm.json }]
+  extraVolumeMounts:
+    - { name: realm, mountPath: /data/import, readOnly: true }
+  postgresql:
+    enabled: false
+  externalDatabase:
+    host: design-stack-keycloak-db
+    database: keycloak
+    user: kcadmin
+  db:
+    existingSecret: design-stack
+    existingSecretPasswordKey: keycloak-db-password
+
+keycloakdb:
+  fullnameOverride: design-stack-keycloak-db
+  auth:
+    username: kcadmin
+    database: keycloak
+    existingSecret: design-stack
+    existingSecretPasswordKey: keycloak-db-password
+  primary:
+    persistence:
+      enabled: true
+      size: 8Gi
