@@ -1,0 +1,84 @@
+# Gitea for the code, Keycloak for the sign-in. Set the two addresses and the address of the first person.
+#
+# The objects that the parts share have fixed names (git-stack-*), so install the stack once per namespace.
+global:
+  git:
+    host: ""                 # Gitea, for example git.example.com
+    signInHost: ""           # Keycloak, for example login.example.com
+    # The first person, made in Keycloak with a generated password, and an admin in Gitea. The address is required. The user
+    # name is also the name in Gitea; when empty, it is the part before the @. Gitea keeps the name "admin" for itself.
+    email: ""
+    username: ""
+    firstname: First
+    lastname: Person
+
+# Both addresses, with https.
+ingress:
+  enabled: true
+  className: ""
+  annotations: {}            # for example cert-manager.io/cluster-issuer: letsencrypt
+  tlsSecretName: git-tls    # one certificate for both hosts
+
+gitea:
+  server:
+    rootUrl: "https://{{ .Values.global.git.host }}/"
+    domain: "{{ .Values.global.git.host }}"
+  oauth:
+    enabled: true
+    name: keycloak
+    autoDiscoverUrl: "https://{{ .Values.global.git.signInHost }}/realms/git/.well-known/openid-configuration"
+    clientId: gitea
+    existingSecret: git-stack
+    groupClaim: groups
+    adminGroup: admin
+    groupTeamMap: {}         # { developers: { my-org: [Developers] } }: a group in Keycloak fills a team in Gitea
+  config:
+    # the first sign-in makes the account, with the user name from Keycloak
+    oauth2_client: { ENABLE_AUTO_REGISTRATION: "true", USERNAME: preferred_username }
+    # no password form and no passwords for git and the API: people make tokens for these
+    service: { ENABLE_PASSWORD_SIGNIN_FORM: "false", ENABLE_BASIC_AUTHENTICATION: "false" }
+  # Gitea asks Keycloak at its public address. For a certificate of your own authority, make this Secret with the key ca.crt
+  # before the install.
+  extraVolumes:
+    - name: trusted-ca
+      secret:
+        secretName: git-stack-ca
+        optional: true
+  extraVolumeMounts:
+    - { name: trusted-ca, mountPath: /trusted-ca, readOnly: true }
+  extraEnvVars:
+    - { name: SSL_CERT_DIR, value: "/etc/ssl/certs:/trusted-ca" }
+
+keycloak:
+  args: ["--import-realm"]
+  extraEnvVarsCM: git-stack-keycloak
+  production:
+    proxyHeaders: xforwarded
+  extraVolumes:
+    - name: realm
+      secret:
+        secretName: git-stack
+        items: [{ key: git-realm.json, path: git-realm.json }]
+  extraVolumeMounts:
+    - { name: realm, mountPath: /data/import, readOnly: true }
+  postgresql:
+    enabled: false
+  externalDatabase:
+    host: git-stack-keycloak-db
+    database: keycloak
+    user: kcadmin
+  db:
+    existingSecret: git-stack
+    existingSecretPasswordKey: keycloak-db-password
+
+keycloakdb:
+  fullnameOverride: git-stack-keycloak-db
+  auth:
+    username: kcadmin
+    database: keycloak
+    existingSecret: git-stack
+    existingSecretPasswordKey: keycloak-db-password
+  primary:
+    persistence:
+      enabled: true
+      size: 8Gi
