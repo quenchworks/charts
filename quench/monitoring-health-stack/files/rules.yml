@@ -1,0 +1,82 @@
+groups:
+  - name: monitoring-health-stack
+    rules:
+      - alert: PrometheusDown
+        expr: |
+          up{watched="prometheus"} == 0
+        for: 2m
+        labels: { severity: critical }
+        annotations:
+          summary: "Prometheus {{ $labels.instance }} is down"
+          description: "It does not answer, so none of its alerts can fire."
+      - alert: AlertmanagerDown
+        expr: |
+          up{watched="alertmanager"} == 0
+        for: 2m
+        labels: { severity: critical }
+        annotations:
+          summary: "Alertmanager {{ $labels.instance }} is down"
+          description: "It does not answer, so nobody gets the alerts that go through it."
+      - alert: AlertsLost
+        expr: |
+          sum by (instance) (increase(prometheus_notifications_dropped_total{}[10m])) > 0
+            or max by (instance) (prometheus_notifications_alertmanagers_discovered) == 0
+        for: 2m
+        labels: { severity: critical }
+        annotations:
+          summary: "Alerts of Prometheus {{ $labels.instance }} do not reach an Alertmanager"
+          description: "It finds problems, but the Alertmanager in its configuration is missing or does not take them. Look under Status > Runtime & build information, and in its log."
+      - alert: NotificationsFail
+        expr: |
+          sum by (instance, integration) (increase(alertmanager_notifications_failed_total{}[10m])) > 0
+        labels: { severity: critical }
+        annotations:
+          summary: "Alertmanager {{ $labels.instance }} cannot send messages by {{ $labels.integration }}"
+          description: "Somebody should have been told and was not. The reason is in its log: an address that changed, a token that expired, or a network that is closed."
+      - alert: RulesFail
+        expr: |
+          sum by (instance, rule_group) (increase(prometheus_rule_evaluation_failures_total{}[10m])) > 0
+        for: 5m
+        labels: { severity: critical }
+        annotations:
+          summary: "A rule fails in Prometheus {{ $labels.instance }}"
+          description: "An alert in the group {{ $labels.rule_group }} cannot fire. The page Rules of that Prometheus shows the error."
+      - alert: ConfigRejected
+        expr: |
+          prometheus_config_last_reload_successful == 0 or alertmanager_config_last_reload_successful == 0
+        for: 5m
+        labels: { severity: warning }
+        annotations:
+          summary: "{{ $labels.instance }} rejected its new configuration"
+          description: "It still runs with the old one. After a restart it does not start at all. The error is in its log."
+      - alert: StoresNothing
+        expr: |
+          sum by (instance) (rate(prometheus_tsdb_head_samples_appended_total{}[10m])) == 0
+        for: 5m
+        labels: { severity: critical }
+        annotations:
+          summary: "Prometheus {{ $labels.instance }} stores nothing"
+          description: "It answers, but no new data arrives, so its alerts work with nothing. A full disk, or no targets."
+      - alert: TargetsLost
+        expr: |
+          sum by (instance) (prometheus_target_scrape_pool_targets) < __KEPT__ * sum by (instance) (prometheus_target_scrape_pool_targets offset 1h)
+        for: 10m
+        labels: { severity: warning }
+        annotations:
+          summary: "Prometheus {{ $labels.instance }} lost many of its targets"
+          description: "It reads {{ $value | printf \"%.0f\" }} targets, far fewer than an hour ago. A changed label, or a missing permission to find them. What is not read raises no alert."
+      - alert: NothingIsWatched
+        expr: |
+          absent(up{watched=~"prometheus|alertmanager"})
+        for: 5m
+        labels: { severity: warning }
+        annotations:
+          summary: "monitoring-health-stack watches nothing"
+          description: "Fill in watch.prometheus and watch.alertmanager in the values."
+      # always active: silence at the other end means that this stack or the whole cluster is down
+      - alert: Watchdog
+        expr: |
+          vector(1)
+        labels: { severity: none }
+        annotations:
+          summary: "The monitoring of the monitoring works"
