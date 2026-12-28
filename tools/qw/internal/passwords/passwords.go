@@ -90,7 +90,8 @@ func Run() int {
 			}
 		}
 		for _, c := range own {
-			looks := randomish.MatchString(c.val) || strings.Contains(c.val, "://")
+			// a URL counts only when it carries a login: Coolify's APP_URL is just an address
+			looks := randomish.MatchString(c.val) || strings.Contains(c.val, "://") && (strings.Contains(c.val, "@") || strings.Contains(c.val, "password="))
 			uses := false
 			for p := range subPw {
 				if p != "" && strings.Contains(c.val, p) {
