@@ -65,7 +65,16 @@ jobs:
           kubectl port-forward svc/rtest-vikunja 3456:80 >/tmp/pf.log 2>&1 &
           pf=$!; trap 'kill $pf' EXIT; sleep 5
           # /api/v1/info returns 200 JSON once the server is up
-          curl -fsS http://127.0.0.1:3456/api/v1/info | >/dev/null grep '"version"'
+          api=http://127.0.0.1:3456/api/v1
+          curl -fsS $api/info | >/dev/null grep '"version"'
+          # somebody who is signed in stays signed in when the pod restarts
+          curl -fsS -o /dev/null -H 'Content-Type: application/json' -d '{"username":"gate","email":"gate@example.com","password":"Gate-Vikunja-2026"}' $api/register
+          token="$(curl -fsS -H 'Content-Type: application/json' -d '{"username":"gate","password":"Gate-Vikunja-2026"}' $api/login | jq -r .token)"
+          curl -fsS -H "Authorization: Bearer $token" $api/user | >/dev/null grep '"gate"'
+          kill $pf; kubectl delete pod rtest-vikunja-0; kubectl rollout status statefulset/rtest-vikunja --timeout=300s
+          kubectl port-forward svc/rtest-vikunja 3456:80 >/tmp/pf.log 2>&1 &
+          pf=$!; sleep 5
+          curl -fsS -H "Authorization: Bearer $token" $api/user | >/dev/null grep '"gate"' || { echo "::error::the restart signed the user out"; exit 1; }
 
       # A failed install gate otherwise reports only "Progress deadline exceeded",
       # which says a pod never became ready and nothing about why: helm --wait

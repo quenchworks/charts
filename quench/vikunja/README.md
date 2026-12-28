@@ -18,16 +18,17 @@ kubectl port-forward svc/my-vikunja-vikunja 3456:80
 # http://127.0.0.1:3456  (register the first account through the UI)
 ```
 
-> Set a fixed JWT secret before first boot, or the server generates a random one
-> on every start and logs all users out on restart:
->
-> ```yaml
-> extraEnvVars:
->   - name: VIKUNJA_SERVICE_JWTSECRET
->     value: change-me # better: reference a Secret via extraEnvVarsSecret
-> ```
->
-> Rotate the secret deliberately in production.
+Vikunja needs a secret to sign the sessions. The chart generates it and keeps it in the Secret `my-vikunja-vikunja`, so people stay
+signed in when the pod restarts. **If you use `extraEnvVarsSecret` or `extraEnvVarsCM`, put `VIKUNJA_SERVICE_SECRET` in there
+yourself:** the chart then makes none, and without it every restart signs everybody out.
+
+When your people have their accounts, close the sign-up:
+
+```yaml
+extraEnvVars:
+  - name: VIKUNJA_SERVICE_ENABLEREGISTRATION
+    value: "false"
+```
 
 ## Verify the image
 
