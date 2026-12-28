@@ -27,6 +27,20 @@ that URL (share links and QR codes use it).
 | `extraEnvVarsSecret` | `""` | A Secret of variables, e.g. `MICROBIN_UPLOADER_PASSWORD` to require a password for uploads |
 | `persistence.size` | `5Gi` | The SQLite database and uploaded files |
 
+## Upgrading to MicroBin 2.2
+
+**New pastes live for one week at most.** That is MicroBin's new default. Pastes that you already have keep their time. A
+script that asks for more than a week gets the error 400. To allow longer pastes, or pastes that never expire:
+
+```yaml
+settings:
+  MICROBIN_MAX_EXPIRY: never
+  MICROBIN_ETERNAL_PASTA: "true"
+```
+
+**Several functions are now on by default,** for example private, editable and encrypted pastes and syntax highlighting. Their
+settings take only `true` or `false`: turn one off with, for example, `MICROBIN_EDITABLE: "false"`.
+
 ## Verify the image
 
 ```bash
