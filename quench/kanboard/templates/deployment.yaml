@@ -33,7 +33,40 @@ spec:
       securityContext:
         {{- include "quench-common.podSecurityContext" . | nindent 8 }}
       {{- include "quench-common.podSpecFields" . | nindent 6 }}
-      {{- include "quench-common.initContainers" . | nindent 6 }}
+      initContainers:
+        # Kanboard's migration makes the user admin with the password "admin". Replace that password before the web server
+        # starts; a password that somebody chose stays.
+        - name: first-admin
+          image: {{ include "quench-common.image" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          securityContext:
+            {{- include "quench-common.containerSecurityContext" . | nindent 12 }}
+          command:
+            - php
+            - -r
+            - |
+              require "/var/www/app/app/common.php";
+              $users = $container["userModel"];
+              $admin = $users->getByUsername("admin");
+              if ($admin && password_verify("admin", $admin["password"])) {
+                  $users->update(["id" => $admin["id"], "password" => getenv("FIRST_ADMIN_PASSWORD")]) || exit(1);
+                  echo "the first admin has the password of the Secret\n";
+              }
+          env:
+            {{- range $k, $v := .Values.settings }}
+            - { name: {{ $k }}, value: {{ $v | quote }} }
+            {{- end }}
+            {{- include "quench-common.extraEnvVars" $ | nindent 12 }}
+            - name: FIRST_ADMIN_PASSWORD
+              valueFrom: { secretKeyRef: { name: {{ include "kanboard.adminSecretName" . }}, key: {{ .Values.admin.existingSecretPasswordKey }} } }
+          {{- include "quench-common.envFrom" . | nindent 10 }}
+          volumeMounts:
+            - { name: data, mountPath: /var/www/app/data }
+            - { name: tmp, mountPath: /tmp }
+            {{- include "quench-common.extraVolumeMounts" . | nindent 12 }}
+        {{- with .Values.initContainers }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
       containers:
         - name: kanboard
           image: {{ include "quench-common.image" . }}

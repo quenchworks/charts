@@ -14,13 +14,20 @@ Then port-forward and open the web UI:
 
 ```bash
 kubectl port-forward svc/my-gotify-gotify 8080:80
-# http://127.0.0.1:8080  (default login admin / admin)
+# http://127.0.0.1:8080
 ```
 
-> The default admin login is `admin` / `admin`. **Change the password after first
-> login**, or set `GOTIFY_DEFAULTUSER_NAME` / `GOTIFY_DEFAULTUSER_PASS` via
-> `extraEnvVars` (better: a Secret referenced by `extraEnvVarsSecret`) before the
-> first boot.
+The first admin is `admin`, with a generated password:
+
+```bash
+kubectl get secret my-gotify-gotify -o jsonpath='{.data.GOTIFY_DEFAULTUSER_PASS}' | base64 -d
+```
+
+To choose your own, set `admin.username` and `admin.password`, or put `GOTIFY_DEFAULTUSER_NAME` and
+`GOTIFY_DEFAULTUSER_PASS` into a Secret and name it in `extraEnvVarsSecret`. Gotify reads them at the first start only.
+
+> **Upgrading from a chart before 1.2:** Gotify keeps the password that your admin has. If you never changed it, it is
+> still `admin`, which everybody knows. Change it now under User settings: the chart cannot do it for you.
 
 ## Verify the image
 
@@ -52,6 +59,8 @@ gh attestation verify oci://ghcr.io/quenchworks/images/gotify \
 | `tls.existingSecret`          | `""`                                | Use this `kubernetes.io/tls` Secret (1st choice).                                         |
 | `tls.certManager.enabled`     | `false`                             | Request a cert-manager `Certificate` from `tls.certManager.issuerRef` (2nd choice).       |
 | `tls.selfSigned.validityDays` | `365`                               | Otherwise Helm generates a CA + certificate, kept across upgrades.                        |
+| `admin.username`              | `admin`                             | The first admin, made at the first start.                                                 |
+| `admin.password`              | generated                           | Its first password, in the Secret of the release.                                         |
 | `persistence.enabled`         | `true`                              | 1Gi PVC mounted at `/app/data` (DB + images + plugins).                                   |
 | `persistence.size`            | `1Gi`                               |                                                                                           |
 | `persistence.existingClaim`   | `""`                                | Bind an existing PVC instead of provisioning one.                                         |

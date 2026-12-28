@@ -66,6 +66,12 @@ jobs:
           pf=$!; trap 'kill $pf' EXIT; sleep 5
           # /health returns 200 {"health":"green",...} once the server is up
           curl -fsS http://127.0.0.1:8080/health | >/dev/null grep '"health":"green"'
+          # the first admin has the generated password, not the well-known one
+          PW="$(kubectl get secret rtest-gotify -o jsonpath='{.data.GOTIFY_DEFAULTUSER_PASS}' | base64 -d)"
+          who() { curl -s -o /dev/null -w '%{http_code}' -u "admin:$1" http://127.0.0.1:8080/current/user; }
+          [ "$(who admin)" = 401 ] || { echo "admin/admin signs in"; exit 1; }
+          [ "$(who "$PW")" = 200 ] || { echo "the generated password does not sign in"; exit 1; }
+          echo "gotify: generated first password: ok"
 
           # native TLS: the same release upgraded IN PLACE to tls.enabled serves HTTPS on the
           # Service's 443 with a self-signed certificate that verifies against its own ca.crt

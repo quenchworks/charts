@@ -9,3 +9,7 @@
 {{- define "kanboard.pvcName" -}}
 {{- .Values.persistence.existingClaim | default (include "quench-common.fullname" .) -}}
 {{- end -}}
+
+{{- define "kanboard.adminSecretName" -}}
+{{- .Values.admin.existingSecret | default (include "quench-common.fullname" .) -}}
+{{- end -}}

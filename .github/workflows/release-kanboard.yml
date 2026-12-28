@@ -55,8 +55,9 @@ jobs:
           B=http://127.0.0.1:18080
           T=(--cacert /tmp/ca.crt --resolve rtest-kanboard:18443:127.0.0.1)
           H=https://rtest-kanboard:18443
-          # JSON-RPC as the seeded admin (admin/admin on a fresh install)
-          rpc() { curl -fsS -m 20 -u admin:admin -H 'Content-Type: application/json' "${@:3}" "$1/jsonrpc.php" -d "$2"; }
+          # JSON-RPC as the first admin, with the generated password
+          PW="$(kubectl get secret rtest-kanboard -o jsonpath='{.data.admin-password}' | base64 -d)"
+          rpc() { curl -fsS -m 20 -u "admin:$PW" -H 'Content-Type: application/json' "${@:3}" "$1/jsonrpc.php" -d "$2"; }
           res() { jq -r 'if has("error") then ("rpc error: \(.error)\n" | halt_error(1)) else .result end'; }
 
           # --- PROVE KANBOARD KEEPS PROJECTS ON ITS VOLUME. ---
@@ -65,9 +66,9 @@ jobs:
           echo "version $v (want $want)"; test "${v#v}" = "$want"
           grep -qi password <<<"$(curl -fsS -m 20 "${T[@]}" "$H/?controller=AuthController&action=login")"
 
-          # 2. A wrong password is refused.
-          code="$(curl -s -m 20 -o /dev/null -w '%{http_code}' -u admin:wrong -H 'Content-Type: application/json' $B/jsonrpc.php -d '{"jsonrpc":"2.0","id":1,"method":"getVersion"}')"
-          echo "wrong password: $code"; test "$code" = 401
+          # 2. Kanboard's well-known first password is refused.
+          code="$(curl -s -m 20 -o /dev/null -w '%{http_code}' -u admin:admin -H 'Content-Type: application/json' $B/jsonrpc.php -d '{"jsonrpc":"2.0","id":1,"method":"getVersion"}')"
+          echo "well-known password: $code"; test "$code" = 401
 
           # 3. A project and a task, read back over HTTPS.
           pid="$(rpc $B '{"jsonrpc":"2.0","id":1,"method":"createProject","params":{"name":"quench-gate"}}' | res)"
@@ -75,7 +76,10 @@ jobs:
           rpc $H "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"getAllTasks\",\"params\":{\"project_id\":$pid}}" "${T[@]}" | grep -q quench-gate-task
           echo "project $pid and task created, read over HTTPS"
 
-          # 4. A settings change through helm upgrade rolls the pod; the task is still there (SQLite on the PVC).
+          # 4. A settings change through helm upgrade rolls the pod; the task (SQLite on the PVC) and a chosen password stay.
+          rpc $B '{"jsonrpc":"2.0","id":1,"method":"getVersion"}' >/dev/null
+          kubectl exec deploy/rtest-kanboard -c kanboard -- php -r 'require "/var/www/app/app/common.php"; $u=$container["userModel"]; $u->update(["id"=>$u->getByUsername("admin")["id"],"password"=>"chosen-by-somebody"]);'
+          PW=chosen-by-somebody
           kill $pf 2>/dev/null || true
           helm upgrade rtest "${CHART_DIR}" -f "${CHART_DIR}/ci/default-values.yaml" --set-string settings.LOG_DRIVER=stdout --wait --timeout 5m
           kubectl rollout status deployment/rtest-kanboard --timeout=300s

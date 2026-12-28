@@ -11,8 +11,14 @@ helm install kanboard oci://ghcr.io/quenchworks/charts/kanboard
 kubectl port-forward svc/kanboard-kanboard 8080
 ```
 
-The first start creates the user `admin` with the password `admin`. Log in and change it at once,
-before the Service is reachable by anyone else. Kanboard has no setting for the initial password.
+The first user is `admin`, with a generated password:
+
+```bash
+kubectl get secret kanboard-kanboard -o jsonpath='{.data.admin-password}' | base64 -d
+```
+
+**Upgrading from a chart before 1.3:** if your `admin` still has Kanboard's own first password, `admin`, the upgrade replaces it
+with the generated one, because everybody knows it. A password that you chose stays.
 
 ## Storage and database
 
@@ -55,6 +61,7 @@ cosign verify ghcr.io/quenchworks/images/kanboard \
 | Key | Default | Description |
 |---|---|---|
 | `settings` | `LOG_DRIVER: stderr` | Kanboard environment variables (`DB_*`, ...) |
+| `admin.password` / `existingSecret` | generated | The first password of `admin` |
 | `extraEnvVarsSecret` | `""` | Secret with `DB_PASSWORD` and other secrets |
 | `persistence.size` | `5Gi` | The data volume |
 | `service.port` | `8080` | HTTP Service port |
