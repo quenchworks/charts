@@ -1,0 +1,75 @@
+# Actual for the budget, Keycloak for the sign-in. Set the two addresses and the address of the first person.
+#
+# The objects that the parts share have fixed names (budget-stack-*), so install the stack once per namespace.
+global:
+  budget:
+    host: ""                 # Actual, for example budget.example.com
+    signInHost: ""           # Keycloak, for example login.example.com
+    # The first person, made in Keycloak with a generated password. Required.
+    email: ""
+    firstname: First
+    lastname: Person
+
+# Both addresses, with https.
+ingress:
+  enabled: true
+  className: ""
+  annotations: {}            # for example cert-manager.io/cluster-issuer: letsencrypt
+  tlsSecretName: budget-tls   # one certificate for both hosts
+
+actual:
+  settings:
+    # no passwords in Actual: everybody signs in with Keycloak, and an account appears at the first sign-in
+    ACTUAL_LOGIN_METHOD: openid
+    ACTUAL_ALLOWED_LOGIN_METHODS: openid
+    ACTUAL_OPENID_ENFORCE: "true"
+    ACTUAL_USER_CREATION_MODE: login
+    ACTUAL_OPENID_DISCOVERY_URL: "https://{{ .Values.global.budget.signInHost }}/realms/budget/.well-known/openid-configuration"
+    ACTUAL_OPENID_CLIENT_ID: actual
+    ACTUAL_OPENID_SERVER_HOSTNAME: "https://{{ .Values.global.budget.host }}"
+    # a sign-in lasts a week; Actual's own default is forever
+    ACTUAL_TOKEN_EXPIRATION: "604800"
+    # your own certificate authority, if you made the Secret budget-stack-ca with the key ca.crt
+    NODE_EXTRA_CA_CERTS: /trusted-ca/ca.crt
+  extraEnvVarsSecret: budget-stack-actual   # the client secret
+  extraVolumes:
+    - name: trusted-ca
+      secret:
+        secretName: budget-stack-ca
+        optional: true
+  extraVolumeMounts:
+    - { name: trusted-ca, mountPath: /trusted-ca, readOnly: true }
+
+keycloak:
+  args: ["--import-realm"]
+  extraEnvVarsCM: budget-stack-keycloak
+  production:
+    proxyHeaders: xforwarded
+  extraVolumes:
+    - name: realm
+      secret:
+        secretName: budget-stack
+        items: [{ key: budget-realm.json, path: budget-realm.json }]
+  extraVolumeMounts:
+    - { name: realm, mountPath: /data/import, readOnly: true }
+  postgresql:
+    enabled: false
+  externalDatabase:
+    host: budget-stack-keycloak-db
+    database: keycloak
+    user: kcadmin
+  db:
+    existingSecret: budget-stack
+    existingSecretPasswordKey: keycloak-db-password
+
+keycloakdb:
+  fullnameOverride: budget-stack-keycloak-db
+  auth:
+    username: kcadmin
+    database: keycloak
+    existingSecret: budget-stack
+    existingSecretPasswordKey: keycloak-db-password
+  primary:
+    persistence:
+      enabled: true
+      size: 8Gi
