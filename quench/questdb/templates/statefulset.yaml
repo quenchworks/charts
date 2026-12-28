@@ -44,12 +44,30 @@ spec:
             # /var/lib/questdb, which the data volume is mounted at.
             - name: QDB_ROOT
               value: /var/lib/questdb
+            # The probes send no login; without this they get a 401 and the Pod restarts.
+            - name: QDB_HTTP_HEALTH_CHECK_AUTHENTICATION_REQUIRED
+              value: "false"
             {{- with .Values.extraJavaOpts }}
             - name: QDB_JAVA_OPTS
               value: {{ . | quote }}
             {{- end }}
             {{- include "quench-common.extraEnvVars" . | nindent 12 }}
-          {{- include "quench-common.envFrom" . | nindent 10 }}
+          {{- if or .Values.auth.enabled .Values.extraEnvVarsCM .Values.extraEnvVarsSecret }}
+          # the login; a later source with the same name wins
+          envFrom:
+            {{- if .Values.auth.enabled }}
+            - secretRef:
+                name: {{ include "quench-common.fullname" . }}
+            {{- end }}
+            {{- with .Values.extraEnvVarsCM }}
+            - configMapRef:
+                name: {{ . }}
+            {{- end }}
+            {{- with .Values.extraEnvVarsSecret }}
+            - secretRef:
+                name: {{ . }}
+            {{- end }}
+          {{- end }}
           ports:
             - name: http
               containerPort: {{ .Values.service.httpPort }}

@@ -30,6 +30,19 @@ StatefulSet reschedules and reattaches the PVC.
 A dedicated health server on `9003` (`/status`) backs the liveness/readiness
 probes; it is not exposed through the Service.
 
+## Login
+
+The web console, the REST API and the PostgreSQL protocol ask for the same login: `admin` (`auth.username`) with a generated
+password. Port 9009 (InfluxDB protocol over TCP) has no login; `networkPolicy` limits who reaches it.
+
+```bash
+kubectl get secret my-questdb-questdb -o jsonpath='{.data.QDB_PG_PASSWORD}' | base64 -d
+```
+
+> **Upgrading from a chart before 2.0:** clients that write or read over HTTP without a login, or that use `admin` / `quest`
+> on the PostgreSQL protocol, stop working until you give them this login. Set `auth.password` to choose it before the
+> upgrade, or `auth.enabled: false` to keep the open server.
+
 ## Connect
 
 ### Web console / REST
@@ -37,16 +50,14 @@ probes; it is not exposed through the Service.
 ```bash
 kubectl port-forward svc/my-questdb-questdb 9000:9000
 # browse http://127.0.0.1:9000, or:
-curl -G http://127.0.0.1:9000/exec --data-urlencode "query=SELECT 1"
+curl -u "admin:$PASSWORD" -G http://127.0.0.1:9000/exec --data-urlencode "query=SELECT 1"
 ```
 
 ### PostgreSQL wire (psql)
 
-Default credentials are `admin` / `quest`.
-
 ```bash
 kubectl port-forward svc/my-questdb-questdb 8812:8812
-PGPASSWORD=quest psql -h 127.0.0.1 -p 8812 -U admin -d qdb -c "SELECT build();"
+PGPASSWORD="$PASSWORD" psql -h 127.0.0.1 -p 8812 -U admin -d qdb -c "SELECT build();"
 ```
 
 ## Persistence
@@ -84,6 +95,8 @@ gh attestation verify oci://ghcr.io/quenchworks/images/questdb --owner quenchwor
 | `image.repository`            | `ghcr.io/quenchworks/images/questdb` |                                                                                           |
 | `image.digest`                | (CI-written)                         | Required. Charts pin by digest, never a tag.                                              |
 | `replicaCount`                | `1`                                  | Standalone. QuestDB OSS is single-node.                                                   |
+| `auth.enabled` | `true` | A login for HTTP and the PostgreSQL protocol. |
+| `auth.username` / `auth.password` | `admin` / generated | That login. |
 | `persistence.enabled`         | `true`                               | 8Gi PVC at `/var/lib/questdb`.                                                            |
 | `persistence.size`            | `8Gi`                                |                                                                                           |
 | `service.httpPort`            | `9000`                               | Web console + REST.                                                                       |
@@ -108,7 +121,5 @@ dropped. Only the `/var/lib/questdb` data volume and `/tmp` are writable.
 
 ## Notes
 
-QuestDB ships with default PostgreSQL-wire credentials (`admin`/`quest`) and no
-REST auth. For anything beyond a trusted namespace, set credentials and enable
-auth via `QDB_*` settings through `extraEnvVars`, and keep `networkPolicy`
-restricting ingress.
+QuestDB sends passwords in plain text over HTTP and the PostgreSQL protocol. Outside the cluster, put it behind an Ingress
+with TLS, and keep `networkPolicy` on.

@@ -11,8 +11,16 @@ helm install umami oci://ghcr.io/quenchworks/charts/umami
 kubectl port-forward svc/umami-umami 3000
 ```
 
-Log in as `admin` / `umami` and change the password right away. Then add a
-website and put its tracker on your pages:
+The first user is `admin`, with a generated password:
+
+```bash
+kubectl get secret umami-umami -o jsonpath='{.data.admin-password}' | base64 -d
+```
+
+**Upgrading from a chart before 1.3:** if your `admin` still has Umami's own first password, `umami`, the upgrade replaces
+it with the generated one, because everybody knows it. A password that you chose stays.
+
+Log in, add a website and put its tracker on your pages:
 
 ```html
 <script defer src="https://umami.example.com/script.js" data-website-id="<id>"></script>
@@ -71,6 +79,7 @@ cosign verify ghcr.io/quenchworks/images/umami \
 |---|---|---|
 | `replicaCount` | `1` | Stateless; scale out freely |
 | `appSecret.value` / `existingSecret` | generated | `APP_SECRET` |
+| `admin.password` / `existingSecret` | generated | The first password of `admin` |
 | `settings` | `DISABLE_TELEMETRY: "1"` | More [environment variables](https://umami.is/docs/environment-variables), e.g. `TRACKER_SCRIPT_NAME`, `BASE_PATH` |
 | `postgresql.enabled` | `true` | Bundled PostgreSQL |
 | `externalDatabase.*` | | External PostgreSQL when the subchart is off |

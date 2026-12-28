@@ -11,9 +11,15 @@ helm install mealie oci://ghcr.io/quenchworks/charts/mealie --set settings.BASE_
 kubectl port-forward svc/mealie-mealie 9000
 ```
 
-The first start creates the admin `changeme@example.com` with the password `MyPassword`. Log in
-and change both at once, before the Service is reachable by anyone else. Mealie has no setting for
-the initial password. Sign-ups are off (`ALLOW_SIGNUP: "false"`); invite users from the app.
+The first admin is `changeme@example.com`, with a generated password:
+
+```bash
+kubectl get secret mealie-mealie -o jsonpath='{.data.admin-password}' | base64 -d
+```
+
+Log in and set your own e-mail address. **Upgrading from a chart before 1.2:** if an admin still has Mealie's own first
+password, `MyPassword`, the upgrade replaces it with the generated one, because everybody knows it. A password that you
+chose stays. Sign-ups are off (`ALLOW_SIGNUP: "false"`); invite users from the app.
 
 ## Storage and database
 
@@ -49,6 +55,7 @@ cosign verify ghcr.io/quenchworks/images/mealie \
 | Key | Default | Description |
 |---|---|---|
 | `settings` | `BASE_URL`, sign-ups off, `TZ` | Mealie environment variables |
+| `admin.password` / `existingSecret` | generated | The first password of the admin |
 | `extraEnvVarsSecret` | `""` | Secret with `POSTGRES_PASSWORD`, SMTP or OIDC secrets |
 | `persistence.size` | `5Gi` | The data volume |
 | `service.port` | `9000` | HTTP Service port |

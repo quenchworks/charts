@@ -34,3 +34,19 @@
 {{- define "umami.db.sslMode" -}}
 {{- if .Values.postgresql.enabled -}}disable{{- else -}}{{ .Values.externalDatabase.sslMode }}{{- end -}}
 {{- end -}}
+
+{{- define "umami.adminSecretName" -}}
+{{- .Values.admin.existingSecret | default (include "quench-common.fullname" .) -}}
+{{- end -}}
+
+{{/* Where the database is: the web server and the first-admin init container. */}}
+{{- define "umami.dbEnv" -}}
+- name: DB_PASSWORD
+  valueFrom:
+    secretKeyRef:
+      name: {{ include "umami.db.secretName" . }}
+      key: {{ include "umami.db.secretKey" . }}
+# The password goes into the URL as is: keep it URL-safe (generated ones are).
+- name: DATABASE_URL
+  value: {{ printf "postgresql://%s:$(DB_PASSWORD)@%s:%s/%s?sslmode=%s" (include "umami.db.user" .) (include "umami.db.host" .) (include "umami.db.port" .) (include "umami.db.name" .) (include "umami.db.sslMode" .) | quote }}
+{{- end -}}

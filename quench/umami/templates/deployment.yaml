@@ -37,7 +37,6 @@ spec:
       securityContext:
         {{- include "quench-common.podSecurityContext" . | nindent 8 }}
       {{- include "quench-common.podSpecFields" . | nindent 6 }}
-      {{- if or .Values.waitForDatabase.enabled .Values.initContainers }}
       initContainers:
         {{- if .Values.waitForDatabase.enabled }}
         - name: wait-for-database
@@ -52,10 +51,43 @@ spec:
             requests: { cpu: 10m, memory: 16Mi }
             limits: { cpu: 100m, memory: 64Mi }
         {{- end }}
+        # Umami's first migration makes the user admin with the password "umami". Migrate here, and replace that password
+        # before the web server starts; a password that somebody chose stays.
+        - name: first-admin
+          image: {{ include "quench-common.image" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          securityContext:
+            {{- include "quench-common.containerSecurityContext" . | nindent 12 }}
+          command:
+            - /bin/sh
+            - -ec
+            - |
+              PATH="$PWD/node_modules/.bin:$PATH" node scripts/check-db.js
+              node --input-type=module -e '
+                import { PrismaPg } from "@prisma/adapter-pg";
+                import { PrismaClient } from "./generated/prisma/client.js";
+                const url = new URL(process.env.DATABASE_URL);
+                const db = new PrismaClient({ adapter: new PrismaPg({ connectionString: url.toString() }, { schema: url.searchParams.get("schema") }) });
+                const known = "$2b$10$BUli0c.muyCW1ErNJc3jL.vFRFtFJWrT8/GcR4A.sUdCznaXiqFXa";
+                const n = await db.$executeRaw`update "user" set password = crypt(${process.env.FIRST_ADMIN_PASSWORD}, gen_salt(${"bf"}, 10)) where password = ${known}`;
+                if (n) console.log("the first admin has the password of the Secret");
+                await db.$disconnect();
+              '
+          env:
+            {{- include "umami.dbEnv" . | nindent 12 }}
+            {{- range $k, $v := .Values.settings }}
+            - { name: {{ $k }}, value: {{ $v | quote }} }
+            {{- end }}
+            {{- include "quench-common.extraEnvVars" $ | nindent 12 }}
+            - name: FIRST_ADMIN_PASSWORD
+              valueFrom: { secretKeyRef: { name: {{ include "umami.adminSecretName" . }}, key: {{ .Values.admin.existingSecretPasswordKey }} } }
+          {{- include "quench-common.envFrom" . | nindent 10 }}
+          volumeMounts:
+            - { name: tmp, mountPath: /tmp }
+            {{- include "quench-common.extraVolumeMounts" . | nindent 12 }}
         {{- with .Values.initContainers }}
         {{- toYaml . | nindent 8 }}
         {{- end }}
-      {{- end }}
       containers:
         - name: umami
           image: {{ include "quench-common.image" . }}
@@ -63,14 +95,7 @@ spec:
           securityContext:
             {{- include "quench-common.containerSecurityContext" . | nindent 12 }}
           env:
-            - name: DB_PASSWORD
-              valueFrom:
-                secretKeyRef:
-                  name: {{ include "umami.db.secretName" . }}
-                  key: {{ include "umami.db.secretKey" . }}
-            # The password goes into the URL as is: keep it URL-safe (generated ones are).
-            - name: DATABASE_URL
-              value: {{ printf "postgresql://%s:$(DB_PASSWORD)@%s:%s/%s?sslmode=%s" (include "umami.db.user" .) (include "umami.db.host" .) (include "umami.db.port" .) (include "umami.db.name" .) (include "umami.db.sslMode" .) | quote }}
+            {{- include "umami.dbEnv" . | nindent 12 }}
             - name: APP_SECRET
               valueFrom:
                 secretKeyRef:

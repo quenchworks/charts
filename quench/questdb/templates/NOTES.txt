@@ -11,14 +11,22 @@ Open the web console (port-forward from your machine):
   kubectl port-forward --namespace {{ .Release.Namespace }} svc/{{ include "quench-common.fullname" . }} {{ .Values.service.httpPort }}:{{ .Values.service.httpPort }}
   # then browse http://127.0.0.1:{{ .Values.service.httpPort }}
 
+{{- if .Values.auth.enabled }}
+The login is {{ .Values.auth.username }}, for HTTP and for the PostgreSQL protocol. The password:
+
+  PASSWORD="$(kubectl get secret -n {{ .Release.Namespace }} {{ include "quench-common.fullname" . }} -o jsonpath='{.data.QDB_PG_PASSWORD}' | base64 -d)"
+{{- else }}
+auth.enabled is false: HTTP asks for no login, and the PostgreSQL protocol takes admin / quest.
+{{- end }}
+
 Run SQL over the REST API:
 
-  curl -G "http://127.0.0.1:{{ .Values.service.httpPort }}/exec" --data-urlencode "query=SELECT 1"
+  curl{{ if .Values.auth.enabled }} -u "{{ .Values.auth.username }}:$PASSWORD"{{ end }} -G "http://127.0.0.1:{{ .Values.service.httpPort }}/exec" --data-urlencode "query=SELECT 1"
 
-Connect with psql over the PostgreSQL wire protocol (default creds admin/quest):
+Connect with psql over the PostgreSQL wire protocol:
 
   kubectl port-forward --namespace {{ .Release.Namespace }} svc/{{ include "quench-common.fullname" . }} {{ .Values.service.pgPort }}:{{ .Values.service.pgPort }}
-  PGPASSWORD=quest psql -h 127.0.0.1 -p {{ .Values.service.pgPort }} -U admin -d qdb
+  PGPASSWORD={{ if .Values.auth.enabled }}"$PASSWORD"{{ else }}quest{{ end }} psql -h 127.0.0.1 -p {{ .Values.service.pgPort }} -U {{ if .Values.auth.enabled }}{{ .Values.auth.username }}{{ else }}admin{{ end }} -d qdb
 
 The image is pinned by digest and signed. Verify it:
 

@@ -62,10 +62,10 @@ jobs:
           got="$(kubectl exec deployment/rtest-umami -c umami -- node -p 'require("/app/package.json").version')"
           echo "version $got (want $want)"; test "$got" = "$want"
 
-          # 2. A wrong password is refused; the seeded admin logs in.
-          code="$(curl -sS -m 20 -o /dev/null -w '%{http_code}' "${J[@]}" $B/api/auth/login -d '{"username":"admin","password":"wrong"}')"
+          # 2. Umami's well-known first password is refused; the generated one logs in.
+          code="$(curl -sS -m 20 -o /dev/null -w '%{http_code}' "${J[@]}" $B/api/auth/login -d '{"username":"admin","password":"umami"}')"
           test "$code" = 401
-          token="$(curl -fsS -m 20 "${J[@]}" $B/api/auth/login -d '{"username":"admin","password":"umami"}' | jq -er '.token')"
+          token="$(curl -fsS -m 20 "${J[@]}" $B/api/auth/login -d "{\"username\":\"admin\",\"password\":\"$(kubectl get secret rtest-umami -o jsonpath='{.data.admin-password}' | base64 -d)\"}" | jq -er '.token')"
           A=(-H "Authorization: Bearer $token" "${J[@]}")
 
           # 3. A website, a page view sent the way the tracker sends it, read back from stats.
@@ -100,6 +100,18 @@ jobs:
           pf=$!
           for i in $(seq 1 30); do grep -q 'Forwarding from 127.0.0.1:3000' /tmp/pf2.log && break; sleep 1; done
           test "$(views $B)" -ge 1
+
+          # 7. A password that somebody chose stays when a pod starts.
+          me="$(curl -fsS -m 20 -X POST "${A[@]}" $B/api/auth/verify | jq -er '.id')"
+          curl -fsS -m 20 "${A[@]}" $B/api/users/$me -d '{"username":"admin","password":"chosen-by-somebody"}' >/dev/null
+          kill $pf 2>/dev/null || true
+          kubectl rollout restart deployment/rtest-umami
+          kubectl rollout status deployment/rtest-umami --timeout=600s
+          kubectl port-forward deployment/rtest-umami 3000:3000 >/tmp/pf3.log 2>&1 &
+          pf=$!
+          for i in $(seq 1 30); do grep -q 'Forwarding from 127.0.0.1:3000' /tmp/pf3.log && break; sleep 1; done
+          curl -fsS -m 20 "${J[@]}" $B/api/auth/login -d '{"username":"admin","password":"chosen-by-somebody"}' | jq -er '.token' >/dev/null
+          echo "a chosen password stays"
 
       # A failed install gate otherwise reports only "Progress deadline exceeded",
       # which says a pod never became ready and nothing about why: helm --wait

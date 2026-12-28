@@ -55,7 +55,8 @@ jobs:
           B=http://127.0.0.1:19000
           T=(--cacert /tmp/ca.crt --resolve rtest-mealie:18443:127.0.0.1)
           H=https://rtest-mealie:18443
-          login() { curl -fsS -m 30 "$B/api/auth/token" -d username=changeme@example.com -d password=MyPassword | jq -er '.access_token'; }
+          PW="$(kubectl get secret rtest-mealie -o jsonpath='{.data.admin-password}' | base64 -d)"
+          login() { curl -fsS -m 30 "$B/api/auth/token" -d username=changeme@example.com -d password="$PW" | jq -er '.access_token'; }
 
           # --- PROVE MEALIE STORES RECIPES ON ITS VOLUME. ---
           # 1. The release's version, and the frontend over HTTPS with the chart CA.
@@ -63,9 +64,9 @@ jobs:
           echo "version $v (want $want)"; test "${v#v}" = "$want"
           grep -qi '<html' <<<"$(curl -fsS -m 20 "${T[@]}" "$H/")"
 
-          # 2. The seeded admin logs in; a wrong password is refused.
-          code="$(curl -s -m 20 -o /dev/null -w '%{http_code}' $B/api/auth/token -d username=changeme@example.com -d password=wrong)"
-          echo "wrong password: $code"; test "$code" = 401
+          # 2. The first admin logs in with the generated password; Mealie's well-known one is refused.
+          code="$(curl -s -m 20 -o /dev/null -w '%{http_code}' $B/api/auth/token -d username=changeme@example.com -d password=MyPassword)"
+          echo "well-known password: $code"; test "$code" = 401
           tok="$(login)"
 
           # 3. A recipe, read back over HTTPS.
@@ -73,7 +74,10 @@ jobs:
           grep -q 'Quench Gate Soup' <<<"$(curl -fsS -m 20 -H "Authorization: Bearer $tok" "${T[@]}" "$H/api/recipes/$slug")"
           echo "recipe $slug created, read over HTTPS"
 
-          # 4. A settings change through helm upgrade rolls the pod; the recipe is still there (SQLite on the PVC).
+          # 4. A settings change through helm upgrade rolls the pod; the recipe (SQLite on the PVC) and a chosen password stay.
+          curl -fsS -m 30 -X PUT -H "Authorization: Bearer $tok" -H 'Content-Type: application/json' $B/api/users/password \
+            -d "{\"currentPassword\":\"$PW\",\"newPassword\":\"chosen-by-somebody\"}" >/dev/null
+          PW=chosen-by-somebody
           kill $pf 2>/dev/null || true
           helm upgrade rtest "${CHART_DIR}" -f "${CHART_DIR}/ci/default-values.yaml" --set-string settings.TZ=Europe/Amsterdam --wait --timeout 10m
           kubectl rollout status deployment/rtest-mealie --timeout=600s

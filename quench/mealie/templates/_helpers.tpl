@@ -9,3 +9,7 @@
 {{- define "mealie.pvcName" -}}
 {{- .Values.persistence.existingClaim | default (include "quench-common.fullname" .) -}}
 {{- end -}}
+
+{{- define "mealie.adminSecretName" -}}
+{{- .Values.admin.existingSecret | default (include "quench-common.fullname" .) -}}
+{{- end -}}

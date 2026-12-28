@@ -47,10 +47,30 @@ jobs:
           helm install rtest "${CHART_DIR}" -f "${CHART_DIR}/ci/default-values.yaml" --wait --timeout 8m
           kubectl rollout status statefulset/rtest-questdb --timeout=300s
           # probe the REST API over a port-forward (the runtime image has no HTTP client)
-          kubectl port-forward statefulset/rtest-questdb 9000:9000 >/tmp/pf.log 2>&1 &
+          kubectl port-forward statefulset/rtest-questdb 9000:9000 8812:8812 >/tmp/pf.log 2>&1 &
           pf=$!; trap 'kill $pf' EXIT; sleep 5
           # /exec runs SQL and returns JSON: proves the DB is up and evaluating queries
-          curl -fsS -G http://127.0.0.1:9000/exec --data-urlencode 'query=SELECT 1' | >/dev/null grep '"dataset":\[\[1\]\]'
+          export PW="$(kubectl get secret rtest-questdb -o jsonpath='{.data.QDB_PG_PASSWORD}' | base64 -d)"
+          curl -fsS -u "admin:$PW" -G http://127.0.0.1:9000/exec --data-urlencode 'query=SELECT 1' | >/dev/null grep '"dataset":\[\[1\]\]'
+
+          # nobody gets in without the generated password: not over HTTP, and not over the PostgreSQL protocol
+          for a in "" "-u admin:quest"; do
+            code="$(curl -s -o /dev/null -w '%{http_code}' $a -G http://127.0.0.1:9000/exec --data-urlencode 'query=SELECT 1')"
+            echo "HTTP with '$a': $code"; [ "$code" = 401 ] || [ "$code" = 403 ] || exit 1
+          done
+          python3 - <<'PY'
+          import os, socket, struct
+          def signs_in(password):
+              s = socket.create_connection(("127.0.0.1", 8812), 20)
+              body = struct.pack("!i", 196608) + b"user\0admin\0database\0qdb\0\0"
+              s.sendall(struct.pack("!i", len(body) + 4) + body)
+              assert s.recv(64)[:1] == b"R"  # asks for the password
+              s.sendall(b"p" + struct.pack("!i", len(password) + 5) + password.encode() + b"\0")
+              return s.recv(64)[:1] == b"R"  # R: signed in, E: refused
+          assert not signs_in("quest"), "admin/quest signs in"
+          assert signs_in(os.environ["PW"]), "the generated password does not sign in"
+          print("PostgreSQL protocol: quest is refused, the generated password signs in")
+          PY
 
       # A failed install gate otherwise reports only "Progress deadline exceeded",
       # which says a pod never became ready and nothing about why: helm --wait
