@@ -54,7 +54,7 @@ jobs:
           pf=$!; trap 'kill $pf' EXIT; sleep 5
           B=http://127.0.0.1:9000
           pw="$(kubectl get secret rtest-sonarqube-admin -o jsonpath='{.data.password}' | base64 -d)"
-          # 1. the post-install Job replaced admin/admin: the stored password works and the default does not
+          # 1. the container first-admin replaced admin/admin: the stored password works and the default does not
           grep -q '"valid":true' <<<"$(curl -fsS -u "admin:$pw" "$B/api/authentication/validate")"
           grep -q '"valid":false' <<<"$(curl -fsS -u admin:admin "$B/api/authentication/validate")"
           # 2. the version the chart pins, and GREEN health (web, Compute Engine and the embedded Elasticsearch)
@@ -67,6 +67,11 @@ jobs:
           # 3. a project round-trips through PostgreSQL
           curl -fsS -o /dev/null -u "admin:$pw" -X POST "$B/api/projects/create" --data-urlencode project=gate --data-urlencode name=gate
           grep -q '"key":"gate"' <<<"$(curl -fsS -u "admin:$pw" "$B/api/projects/search?projects=gate")"
+          # 4. somebody changes the password in the app: a new Pod must come into service and leave it
+          curl -fsS -o /dev/null -u "admin:$pw" -X POST "$B/api/users/change_password" --data-urlencode login=admin --data-urlencode "previousPassword=$pw" --data-urlencode password=Changed-In-The-App-1
+          kill $pf; kubectl rollout restart deployment/rtest-sonarqube; kubectl rollout status deployment/rtest-sonarqube --timeout=900s
+          kubectl port-forward svc/rtest-sonarqube 9000:9000 >/tmp/pf.log 2>&1 & pf=$!; sleep 5
+          grep -q '"valid":true' <<<"$(curl -fsS -u admin:Changed-In-The-App-1 "$B/api/authentication/validate")"
           echo "install gate OK: $want, admin password replaced, health GREEN, project stored"
 
       # From the published 26.11 chart: SonarQube waits for an admin to start the database migration,

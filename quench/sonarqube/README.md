@@ -11,7 +11,7 @@ kubectl port-forward svc/sonarqube-sonarqube 9000
 
 ## First login
 
-User `admin`. SonarQube starts with admin/admin; a post-install Job replaces it with the password in the
+User `admin`. SonarQube starts with admin/admin; the container `first-admin` replaces it with the password in the
 `<release>-sonarqube-admin` Secret (`adminPassword`, or generated once and kept across upgrades):
 
 ```bash
