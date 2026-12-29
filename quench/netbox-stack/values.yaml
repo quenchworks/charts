@@ -1,0 +1,85 @@
+# NetBox for the inventory, Keycloak for the sign-in. Set the two addresses and the address of the first person.
+#
+# The objects that the parts share have fixed names (netbox-stack-*), so install the stack once per namespace.
+global:
+  netbox:
+    host: ""                 # NetBox, for example netbox.example.com
+    signInHost: ""           # Keycloak, for example login.example.com
+    # The first person, made in Keycloak with a generated password, and an admin of NetBox. Required.
+    email: ""
+    firstname: First
+    lastname: Person
+
+# Both addresses, with https.
+ingress:
+  enabled: true
+  className: ""
+  annotations: {}               # for example cert-manager.io/cluster-issuer: letsencrypt
+  tlsSecretName: netbox-tls   # one certificate for both hosts
+
+netbox:
+  allowedHosts: ["{{ .Values.global.netbox.host }}"]
+  # The way in when Keycloak does not answer. People from Keycloak never take over an account with a password.
+  admin:
+    email: admin@netbox.invalid
+  # the first person, made before NetBox takes traffic
+  externalAdmin:
+    uid: '{{ include "netbox-stack.first-id" . }}'
+    username: "{{ .Values.global.netbox.email | lower }}"
+    email: "{{ .Values.global.netbox.email | lower }}"
+  extraEnvVarsCM: netbox-stack-netbox
+  extraEnvVars:
+    - name: OIDC_SECRET
+      valueFrom: { secretKeyRef: { name: netbox-stack, key: client-secret } }
+  # The sign-in. To add settings of your own, copy these lines into your values and write yours below them.
+  extraConfig: |
+    import os
+    if 'OIDC_PUBLIC' in os.environ:   # the web server only
+        REMOTE_AUTH_BACKEND = 'social_core.backends.open_id_connect.OpenIdConnectAuth'
+        SOCIAL_AUTH_BACKEND_ATTRS = {'oidc': ('Keycloak', 'login')}
+        SOCIAL_AUTH_OIDC_KEY = 'netbox'
+        SOCIAL_AUTH_OIDC_SECRET = os.environ['OIDC_SECRET']
+        SOCIAL_AUTH_OIDC_USE_PKCE = True
+        SOCIAL_AUTH_OIDC_TOKEN_ENDPOINT_AUTH_METHOD = 'client_secret_basic'
+        # the browser goes to the public address, NetBox itself asks inside the cluster
+        SOCIAL_AUTH_OIDC_ID_TOKEN_ISSUER = os.environ['OIDC_PUBLIC']
+        SOCIAL_AUTH_OIDC_AUTHORIZATION_URL = os.environ['OIDC_PUBLIC'] + '/protocol/openid-connect/auth'
+        SOCIAL_AUTH_OIDC_ACCESS_TOKEN_URL = os.environ['OIDC_INSIDE'] + '/token'
+        SOCIAL_AUTH_OIDC_USERINFO_URL = os.environ['OIDC_INSIDE'] + '/userinfo'
+        SOCIAL_AUTH_OIDC_JWKS_URI = os.environ['OIDC_INSIDE'] + '/certs'
+        SESSION_COOKIE_SECURE = True
+        CSRF_COOKIE_SECURE = True
+
+keycloak:
+  args: ["--import-realm"]
+  extraEnvVarsCM: netbox-stack-keycloak
+  production:
+    proxyHeaders: xforwarded
+  extraVolumes:
+    - name: realm
+      secret:
+        secretName: netbox-stack
+        items: [{ key: netbox-realm.json, path: netbox-realm.json }]
+  extraVolumeMounts:
+    - { name: realm, mountPath: /data/import, readOnly: true }
+  postgresql:
+    enabled: false
+  externalDatabase:
+    host: netbox-stack-keycloak-db
+    database: keycloak
+    user: kcadmin
+  db:
+    existingSecret: netbox-stack
+    existingSecretPasswordKey: keycloak-db-password
+
+keycloakdb:
+  fullnameOverride: netbox-stack-keycloak-db
+  auth:
+    username: kcadmin
+    database: keycloak
+    existingSecret: netbox-stack
+    existingSecretPasswordKey: keycloak-db-password
+  primary:
+    persistence:
+      enabled: true
+      size: 8Gi
