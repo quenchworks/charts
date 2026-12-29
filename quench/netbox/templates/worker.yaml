@@ -30,7 +30,12 @@ spec:
         - name: worker
           image: {{ include "quench-common.image" . }}
           imagePullPolicy: {{ .Values.image.pullPolicy }}
-          command: ["python", "manage.py", "rqworker", "high", "default", "low"]
+          # The web Pod makes the tables. A worker that starts before them stops, and each restart waits longer.
+          command: ["/bin/sh", "-ec"]
+          args:
+            - |
+              until python manage.py migrate --check >/dev/null 2>&1; do echo "waiting for the database"; sleep 5; done
+              exec python manage.py rqworker high default low
           securityContext:
             {{- include "quench-common.containerSecurityContext" . | nindent 12 }}
           env:

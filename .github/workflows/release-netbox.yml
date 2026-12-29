@@ -47,6 +47,10 @@ jobs:
           helm install rtest "${CHART_DIR}" -f "${CHART_DIR}/ci/default-values.yaml" --wait --timeout 20m
           kubectl rollout status deployment/rtest-netbox --timeout=900s
           kubectl rollout status deployment/rtest-netbox-worker --timeout=600s
+          # the worker waits for the tables instead of restarting, and then takes jobs
+          [ "$(kubectl get pod -l app.kubernetes.io/instance=rtest -o json | jq '[.items[]|select(.metadata.name|test("netbox-worker"))|.status.containerStatuses[0].restartCount]|add')" = 0 ] || { echo "::error::the worker restarted"; exit 1; }
+          for _ in $(seq 1 30); do kubectl logs deployment/rtest-netbox-worker | grep "Listening on" >/dev/null && break; sleep 3; done
+          kubectl logs deployment/rtest-netbox-worker | grep "Listening on"
           fwd() { kubectl port-forward svc/rtest-netbox 8080:8080 >/tmp/pf.log 2>&1 & local pf=$!; sleep 3; local rc=0; "$@" || rc=$?; kill $pf 2>/dev/null || true; return $rc; }
           C=""; B=http://127.0.0.1:8080; PW='Quench-CI-NetBox-2026!'
           J=(-H 'Content-Type: application/json' -H 'Accept: application/json')
