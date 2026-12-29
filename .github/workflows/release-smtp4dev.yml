@@ -49,7 +49,7 @@ jobs:
           [ "$(kubectl get pod -l app.kubernetes.io/instance=rtest -o jsonpath='{.items[0].spec.securityContext.runAsUser}')" = 1001 ]
           VER="$(awk '/^appVersion:/{gsub(/"/,"",$2); print $2; exit}' "${CHART_DIR}/Chart.yaml")"
           W=http://127.0.0.1:8080
-          fwd() { kubectl port-forward svc/rtest-smtp4dev 8080:8080 2525:25 >/tmp/pf.log 2>&1 & local pf=$!; sleep 3; local rc=0; "$@" || rc=$?; kill $pf 2>/dev/null || true; return $rc; }
+          fwd() { kubectl port-forward svc/rtest-smtp4dev 8080:8080 2525:25 1143:143 >/tmp/pf.log 2>&1 & local pf=$!; sleep 3; local rc=0; "$@" || rc=$?; kill $pf 2>/dev/null || true; return $rc; }
           ready() { for _ in $(seq 1 30); do curl -fsS -o /dev/null $W/api/version && return 0; sleep 1; done; return 1; }
           send() {
             ready
@@ -70,7 +70,20 @@ jobs:
           kubectl delete pod -l app.kubernetes.io/instance=rtest --wait=true
           kubectl rollout status deployment/rtest-smtp4dev --timeout=300s
           fwd check
-          echo "smtp4dev: version, client page, mail captured over SMTP and kept across upgrade and restart: ok"
+          # the sign-in, set up as in the README: strangers read nothing, and the health checks go on working
+          kubectl create secret generic smtp4dev-users --from-literal=ServerOptions__Users__0__Username=me --from-literal=ServerOptions__Users__0__Password=My-Pass-2026
+          helm upgrade rtest "${CHART_DIR}" -f "${CHART_DIR}/ci/default-values.yaml" --set-string settings.ServerOptions__WebAuthenticationRequired=true \
+            --set-string settings.ServerOptions__AuthenticationRequired=true --set extraEnvVarsSecret=smtp4dev-users --wait --timeout 8m
+          sleep 60
+          [ "$(kubectl get pod -l app.kubernetes.io/instance=rtest -o jsonpath='{.items[0].status.containerStatuses[0].ready} {.items[0].status.containerStatuses[0].restartCount}')" = "true 0" ] || { echo "the pod does not stay ready with the sign-in on"; exit 1; }
+          closed() {
+            local c; c=$(curl -s -o /dev/null -w '%{http_code}' $W/api/messages); [ "$c" = 401 ] || { echo "a stranger gets $c"; return 1; }
+            grep -q 'quench gate' <<<"$(curl -fsS -u me:My-Pass-2026 $W/api/messages)" || { echo "no message with the password"; return 1; }
+            ! curl -fsS -u x:y imap://127.0.0.1:1143/ >/dev/null 2>&1 || { echo "a stranger reads over IMAP"; return 1; }
+            curl -fsS -u me:My-Pass-2026 imap://127.0.0.1:1143/ >/dev/null || { echo "no IMAP with the password"; return 1; }
+          }
+          fwd closed
+          echo "smtp4dev: version, client page, mail captured over SMTP and kept across upgrade and restart, sign-in: ok"
 
       - name: Why the install gate failed
         if: failure()

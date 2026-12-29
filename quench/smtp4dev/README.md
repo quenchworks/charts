@@ -16,7 +16,15 @@ helm install smtp4dev oci://ghcr.io/quenchworks/charts/smtp4dev -n smtp4dev --cr
 Point your applications at `smtp4dev.smtp4dev:25` (no TLS, no auth), then open the web UI on port 8080.
 
 There is no sign-in by default: anyone who reaches the web UI, IMAP or POP3 can read every captured message. Keep
-the Service internal, or require auth through `settings` (`ServerOptions__AuthenticationRequired` and users).
+the Service internal, or ask for a password. **You need both settings:** the first protects the web UI and the API, the
+second SMTP, IMAP and POP3, so your applications then have to sign in too.
+
+```yaml
+settings:
+  ServerOptions__WebAuthenticationRequired: "true"
+  ServerOptions__AuthenticationRequired: "true"
+extraEnvVarsSecret: smtp4dev-users   # keys ServerOptions__Users__0__Username and ServerOptions__Users__0__Password
+```
 
 ## Configuration
 
