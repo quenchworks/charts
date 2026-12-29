@@ -1,0 +1,170 @@
+{{- $liveness := dict "httpGet" (dict "path" "/healthz" "port" "http") "periodSeconds" 20 "timeoutSeconds" 5 "failureThreshold" 6 -}}
+{{- $readiness := dict "httpGet" (dict "path" "/healthz" "port" "http") "periodSeconds" 10 "timeoutSeconds" 5 -}}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "quench-common.fullname" . }}
+  labels:
+    {{- include "quench-common.labels" . | nindent 4 }}
+spec:
+  replicas: {{ .Values.replicaCount }}
+  {{- with .Values.updateStrategy }}
+  strategy:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+  selector:
+    matchLabels:
+      {{- include "quench-common.selectorLabels" . | nindent 6 }}
+  template:
+    metadata:
+      annotations:
+        # restart when the generated admin password changes
+        checksum/secret: {{ include (print $.Template.BasePath "/secret.yaml") . | sha256sum }}
+        {{- with .Values.podAnnotations }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      labels:
+        {{- include "quench-common.selectorLabels" . | nindent 8 }}
+        {{- include "quench-common.podLabels" . | nindent 8 }}
+    spec:
+      serviceAccountName: {{ include "answer.serviceAccountName" . }}
+      securityContext:
+        {{- include "quench-common.podSecurityContext" . | nindent 8 }}
+      {{- include "quench-common.podSpecFields" . | nindent 6 }}
+      initContainers:
+        # The config file holds the database password, so it is written again at every start: a changed password arrives, and a
+        # lost volume does not open the installer.
+        - name: prepare
+          image: "{{ .Values.prepare.image.repository }}@{{ .Values.prepare.image.digest }}"
+          securityContext:
+            {{- include "quench-common.containerSecurityContext" . | nindent 12 }}
+          command:
+            - /bin/sh
+            - -ec
+            - |
+              q() { printf %s "$1" | od -An -v -tx1 | tr -d ' \n' | sed 's/../%&/g'; } # percent-encodes every byte
+              conn="postgres://$(q "$DB_USER"):$(q "$DB_PASSWORD")@$DB_HOST:$DB_PORT/$(q "$DB_NAME")?sslmode=$DB_SSLMODE"
+              mkdir -p /data/conf
+              umask 077
+              cat > /data/conf/config.yaml <<EOF
+              server: { http: { addr: "0.0.0.0:8080" } }
+              data:
+                database: { driver: postgres, connection: '$conn' }
+                cache: { file_path: /data/cache/cache.db }
+              i18n: { bundle_dir: /data/i18n }
+              swaggerui: { show: {{ .Values.swagger.enabled }}, protocol: http, host: 127.0.0.1, address: ":8080" }
+              service_config:
+                upload_path: /data/uploads
+                clean_up_uploads: true
+                clean_orphan_uploads_period_hours: 48
+                purge_deleted_files_period_days: 30
+              ui: { public_url: "/", api_url: "/", base_url: "", api_base_url: "" }
+              EOF
+              until pg_isready -h "$DB_HOST" -p "$DB_PORT" -t 3; do echo "waiting for $DB_HOST:$DB_PORT"; sleep 3; done
+          env:
+            - { name: DB_HOST, value: {{ include "answer.db.host" . | quote }} }
+            - { name: DB_PORT, value: {{ include "answer.db.port" . | quote }} }
+            - { name: DB_USER, value: {{ include "answer.db.user" . | quote }} }
+            - { name: DB_NAME, value: {{ include "answer.db.name" . | quote }} }
+            - { name: DB_SSLMODE, value: {{ .Values.externalDatabase.sslMode | quote }} }
+            - name: DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "answer.db.secretName" . }}
+                  key: {{ include "answer.db.secretKey" . }}
+          resources:
+            requests: { cpu: 10m, memory: 16Mi }
+            limits: { cpu: 100m, memory: 64Mi }
+          volumeMounts:
+            - { name: data, mountPath: /data }
+            - { name: tmp, mountPath: /tmp }
+        # creates the tables, the site and the first admin in an empty database; a no-op afterwards
+        - name: install
+          image: {{ include "quench-common.image" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          securityContext:
+            {{- include "quench-common.containerSecurityContext" . | nindent 12 }}
+          args: ["init"]
+          env:
+            - { name: AUTO_INSTALL, value: "1" }
+            # Only checked, never used: the config file above names the database. DB_* would break on a password with a space.
+            - { name: DB_TYPE, value: sqlite3 }
+            - { name: DB_FILE, value: /tmp/unused.db }
+            - { name: LANGUAGE, value: {{ .Values.site.language | quote }} }
+            - { name: SITE_NAME, value: {{ .Values.site.name | quote }} }
+            - { name: SITE_URL, value: {{ .Values.site.url | quote }} }
+            - { name: CONTACT_EMAIL, value: {{ .Values.site.contactEmail | quote }} }
+            - { name: EXTERNAL_CONTENT_DISPLAY, value: {{ .Values.site.externalContent | quote }} }
+            - { name: ADMIN_NAME, value: {{ .Values.admin.name | quote }} }
+            - { name: ADMIN_EMAIL, value: {{ .Values.admin.email | quote }} }
+            - name: ADMIN_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "answer.adminSecretName" . }}
+                  key: {{ .Values.admin.existingSecretKey }}
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+          volumeMounts:
+            - { name: data, mountPath: /data }
+            - { name: tmp, mountPath: /tmp }
+        # applies the migrations of a newer release to an existing database
+        - name: upgrade
+          image: {{ include "quench-common.image" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          securityContext:
+            {{- include "quench-common.containerSecurityContext" . | nindent 12 }}
+          args: ["upgrade"]
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+          volumeMounts:
+            - { name: data, mountPath: /data }
+            - { name: tmp, mountPath: /tmp }
+        {{- with .Values.initContainers }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      containers:
+        - name: answer
+          image: {{ include "quench-common.image" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          securityContext:
+            {{- include "quench-common.containerSecurityContext" . | nindent 12 }}
+          {{- with .Values.extraEnvVars }}
+          env:
+            {{- include "quench-common.extraEnvVars" $ | nindent 12 }}
+          {{- end }}
+          {{- include "quench-common.envFrom" . | nindent 10 }}
+          ports:
+            - name: http
+              containerPort: 8080
+              protocol: TCP
+          {{- include "quench-common.probe" (dict "ctx" . "name" "liveness" "default" $liveness) | nindent 10 }}
+          {{- include "quench-common.probe" (dict "ctx" . "name" "readiness" "default" $readiness) | nindent 10 }}
+          startupProbe:
+            {{- if .Values.customStartupProbe }}
+            {{- toYaml .Values.customStartupProbe | nindent 12 }}
+            {{- else }}
+            httpGet: { path: /healthz, port: http }
+            periodSeconds: 5
+            failureThreshold: 24
+            {{- end }}
+          {{- include "quench-common.lifecycleHooks" . | nindent 10 }}
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+          volumeMounts:
+            - name: data
+              mountPath: /data
+            - name: tmp
+              mountPath: /tmp
+            {{- include "quench-common.extraVolumeMounts" . | nindent 12 }}
+        {{- include "quench-common.sidecars" . | nindent 8 }}
+      volumes:
+        - name: tmp
+          emptyDir: {}
+        - name: data
+          {{- if .Values.persistence.enabled }}
+          persistentVolumeClaim:
+            claimName: {{ include "answer.pvcName" . }}
+          {{- else }}
+          emptyDir: {}
+          {{- end }}
+        {{- include "quench-common.extraVolumes" . | nindent 8 }}
