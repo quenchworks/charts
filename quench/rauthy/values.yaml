@@ -1,0 +1,97 @@
+# The digest below is the contract with the image factory. CI rewrites it from
+# the image-published dispatch after every green image build. It is never a tag.
+image:
+  repository: ghcr.io/quenchworks/images/rauthy
+  digest: "sha256:e4119936029cc2ad20b14d0351adc74fe295d0f3d101fe2fe78b70899453b49b"
+  pullPolicy: IfNotPresent
+
+nameOverride: ""
+
+# Rauthy keeps its own database (Hiqlite, SQLite with Raft) on the data volume: one replica, Recreate.
+replicaCount: 1
+updateStrategy:
+  type: Recreate
+
+# The address people open, e.g. https://auth.example.com. It is the issuer in every token and its host is the
+# passkey domain, so set it before the first sign-in. https here means a reverse proxy or ingress ends TLS in
+# front of Rauthy (PROXY_MODE). Empty: http://localhost:<service.port>, for a first look over a port-forward.
+publicUrl: ""
+
+# With an https publicUrl Rauthy answers these source ranges only and takes the client address from their
+# X-Forwarded-For header. Narrow it to your ingress controller's range.
+trustedProxies: [10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16]
+
+# The first admin, created on the first start. The password goes to the Secret <fullname> (admin-password).
+admin:
+  email: admin@example.com
+  password: ""   # empty: generated
+
+# Encryption key, cluster secrets and admin password. Empty: generated once into the Secret <fullname> and kept
+# across upgrades. Your own Secret needs the keys enc-keys (<id>/<base64 of 32 bytes>, one per line),
+# enc-key-active (the id), secret-raft and secret-api (16+ characters) and admin-password.
+# Losing enc-keys makes the stored client secrets and signing keys unreadable: back the Secret up.
+secrets:
+  existingSecret: ""
+
+# More Rauthy settings as environment variables (https://sebadob.github.io/rauthy/config/config.html),
+# e.g. SMTP_URL: smtp.example.com. Put SMTP_PASSWORD in a Secret and name it in extraEnvVarsSecret.
+settings: {}
+
+# The data volume: the database and its daily local backups.
+persistence:
+  enabled: true
+  existingClaim: ""
+  accessModes: [ReadWriteOnce]
+  size: 2Gi
+  storageClass: ""
+  annotations: {}
+
+# Each password check takes 128 MiB (Argon2id) and two run at once: keep the limit above 400Mi.
+resources:
+  requests: { cpu: 50m, memory: 128Mi }
+  limits: { cpu: "1", memory: 640Mi }
+
+service:
+  type: ClusterIP
+  port: 8080
+  annotations: {}
+  externalTrafficPolicy: ""
+
+# --- Common production knobs, wired through quench-common (all optional) ---
+podLabels: {}
+podAnnotations: {}
+nodeSelector: {}
+affinity: {}
+tolerations: []
+topologySpreadConstraints: []
+priorityClassName: ""
+schedulerName: ""
+terminationGracePeriodSeconds: 30
+extraEnvVars: []
+extraEnvVarsCM: ""
+extraEnvVarsSecret: ""
+extraVolumes: []
+extraVolumeMounts: []
+initContainers: []
+sidecars: []
+lifecycleHooks: {}
+podSecurityContext: {}
+containerSecurityContext: {}
+livenessProbe: {}
+readinessProbe: {}
+customLivenessProbe: {}
+customReadinessProbe: {}
+customStartupProbe: {}
+
+serviceAccount:
+  create: true
+  name: ""
+  annotations: {}
+
+networkPolicy:
+  enabled: true
+  allowExternal: true
+
+podDisruptionBudget:
+  enabled: false
+  minAvailable: 1

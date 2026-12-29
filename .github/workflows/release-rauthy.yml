@@ -1,0 +1,170 @@
+name: release-rauthy
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "quench/rauthy/**"
+      - ".github/workflows/release-rauthy.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write        # push the OCI chart to GHCR
+  id-token: write
+
+env:
+  CHART_DIR: quench/rauthy
+  OCI_REPO: oci://ghcr.io/quenchworks/charts
+
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: azure/setup-helm@9bc31f4ebc9c6b171d7bfbaa5d006ae7abdb4310 # v5.0.1
+      - uses: helm/kind-action@1544676c07bb3570fcb70166beaa07c4528fd4aa # v1.15.1
+        with:
+          ignore_failed_clean: true
+      - uses: sigstore/cosign-installer@7e8b541eb2e61bf99390e1afd4be13a184e9ebc5 # v3.10.1
+
+      - name: Log in to GHCR (for cosign)
+        uses: docker/login-action@81c6f93d4bc991e510b342a00b419b3bb4efc5c6 # v4.7.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Lint and template
+        run: |
+          helm dependency build "${CHART_DIR}"
+          helm lint "${CHART_DIR}" -f "${CHART_DIR}/ci/default-values.yaml"
+          helm template "${CHART_DIR}" -f "${CHART_DIR}/ci/default-values.yaml" >/dev/null
+
+      - name: Install gate (kind)
+        run: |
+          set -o pipefail
+          helm install rtest "${CHART_DIR}" -f "${CHART_DIR}/ci/default-values.yaml" --wait --timeout 8m
+          kubectl rollout status deployment/rtest-rauthy --timeout=300s
+          sec() { kubectl get secret rtest-rauthy -o jsonpath="{.data.$1}" | base64 -d; }
+          s1="$(kubectl get secret rtest-rauthy -o jsonpath='{.data}')"
+          A='Authorization: API-Key gate$quenchCiApiKeySecret0123456789quenchCiApiKeySecret0123456789abcd'
+          B=http://127.0.0.1:8080/auth/v1
+          J='Content-Type: application/json'
+          fwd() { kubectl port-forward svc/rtest-rauthy 8080:8080 >/tmp/pf.log 2>&1 & local pf=$!; for _ in $(seq 1 30); do [ "$(curl -s -o /dev/null -w '%{http_code}' $B/health)" = 200 ] && break; sleep 1; done; "$@"; local rc=$?; kill $pf 2>/dev/null || true; return $rc; }
+          code() { curl -s -o /dev/null -w '%{http_code}' "$@"; }
+          signin() { # $1 = password of the first admin
+            curl -s $B/oidc/token --data-urlencode grant_type=password --data-urlencode client_id=gate --data-urlencode "client_secret=$CS" \
+              --data-urlencode username=gate@example.com --data-urlencode "password=$1"; }
+          first() {
+            [ "$(curl -fsS $B/.well-known/openid-configuration | jq -r .issuer | sed 's|/$||')" = http://localhost:8080/auth/v1 ] || { echo "issuer is not the default publicUrl"; return 1; }
+            curl -fsS -H "$A" $B/users | jq -e 'any(.[]; .email=="gate@example.com")' >/dev/null || { echo "the chart made no admin"; return 1; }
+            [ "$(code -H 'Authorization: API-Key gate$wrong' $B/users)" -ge 400 ] || { echo "a wrong API key worked"; return 1; }
+            curl -fsS -H "$A" -H "$J" -d '{"id":"gate","name":"gate","confidential":true,"redirect_uris":["http://localhost:9/cb"]}' $B/clients >/dev/null
+            curl -fsS -X PUT -H "$A" -H "$J" -d '{"name":"gate","confidential":true,"redirect_uris":["http://localhost:9/cb"],"enabled":true,"flows_enabled":["password"],"access_token_alg":"EdDSA","id_token_alg":"EdDSA","auth_code_lifetime":60,"access_token_lifetime":600,"scopes":["openid","email"],"default_scopes":["openid"],"force_mfa":false}' $B/clients/gate >/dev/null
+          }
+          login() {
+            CS="$(curl -fsS -X POST -H "$A" -H "$J" -d '{}' $B/clients/gate/secret | jq -r .secret)"
+            signin "$(sec admin-password)" | jq -e '.access_token | split(".") | length == 3' >/dev/null || { echo "the admin password from the Secret does not sign in"; signin "$(sec admin-password)" | cut -c1-300; return 1; }
+            signin wrong-password | jq -e '.access_token == null' >/dev/null || { echo "a wrong password signed in"; return 1; }
+          }
+          refused() { local c; c="$(code -H 'X-Forwarded-For: 198.51.100.7' $B/.well-known/openid-configuration)"; echo "from an unlisted source: $c"; [ "$c" != 200 ]; }
+          proxied() { [ "$(curl -fsS -H 'X-Forwarded-For: 198.51.100.7' -H 'X-Forwarded-Proto: https' $B/.well-known/openid-configuration | jq -r .issuer | sed 's|/$||')" = https://auth.quench.test/auth/v1 ] || { echo "the issuer did not move to https"; return 1; }; login; }
+          fwd first
+          fwd login
+          # the embedded database is on the PVC: client and admin must survive a pod restart
+          kubectl delete pod -l app.kubernetes.io/instance=rtest --wait=true
+          kubectl rollout status deployment/rtest-rauthy --timeout=300s
+          fwd login
+          # behind an https address: same data and secrets, the issuer follows, unlisted sources are refused
+          helm upgrade rtest "${CHART_DIR}" -f "${CHART_DIR}/ci/default-values.yaml" --set publicUrl=https://auth.quench.test --set 'trustedProxies={203.0.113.0/24}' --wait --timeout 8m
+          kubectl rollout status deployment/rtest-rauthy --timeout=300s
+          [ "$(kubectl get secret rtest-rauthy -o jsonpath='{.data}')" = "$s1" ] || { echo "the upgrade changed the secrets"; exit 1; }
+          kubectl exec deploy/rtest-rauthy -- /usr/bin/rauthy --version
+          fwd refused
+          helm upgrade rtest "${CHART_DIR}" -f "${CHART_DIR}/ci/default-values.yaml" --set publicUrl=https://auth.quench.test --set 'trustedProxies={0.0.0.0/0}' --wait --timeout 8m
+          kubectl rollout status deployment/rtest-rauthy --timeout=300s
+          fwd proxied
+          echo "rauthy: generated admin signs in, wrong password and key refused, data and secrets kept across a restart and a move to https: ok"
+
+      # A failed install gate otherwise reports only "Progress deadline exceeded",
+      # which says a pod never became ready and nothing about why: helm --wait
+      # aborts before the smoke checks, so no logs are kept. Per container, not
+      # --all-containers, because a chatty sidecar spends the whole tail; and a
+      # large tail, because a crash floods the log with every open request failing
+      # at once and buries the error that triggered it.
+      - name: Why the install gate failed
+        if: failure()
+        run: |
+          kubectl get pods -o wide || true
+          kubectl describe pods || true
+          kubectl get events --sort-by=.lastTimestamp | tail -40 || true
+          for p in $(kubectl get pods -o name); do
+            for c in $(kubectl get "$p" -o jsonpath='{.spec.containers[*].name}'); do
+              echo "=== $p [$c] current"
+              kubectl logs "$p" -c "$c" --tail=400 || true
+              echo "=== $p [$c] previous"
+              kubectl logs "$p" -c "$c" --previous --tail=400 || true
+            done
+          done
+
+      # A push that edits this workflow re-runs the whole release, including for a
+      # chart whose version is already published (one bulk edit once fired 161
+      # releases). The gate above still runs, which is what a workflow edit needs;
+      # an existing version is never re-pushed, re-signed or overwritten. Manual
+      # dispatch always publishes: that is an explicit operator decision.
+      - name: Skip a version that is already published
+        id: published
+        run: |
+          name="$(awk '/^name:/{print $2; exit}' "${CHART_DIR}/Chart.yaml")"
+          ver="$(awk '/^version:/{print $2; exit}' "${CHART_DIR}/Chart.yaml")"
+          if [ "${{ github.event_name }}" = push ] && helm show chart "${OCI_REPO}/${name}" --version "${ver}" >/dev/null 2>&1; then
+            echo "::notice::${name} ${ver} is already on GHCR; gate ran, nothing re-published. Bump the chart version to release."
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Package and push (OCI)
+        if: steps.published.outputs.skip != 'true'
+        id: push
+        run: |
+          set -o pipefail
+          echo "${{ secrets.GITHUB_TOKEN }}" | helm registry login ghcr.io -u "${GITHUB_ACTOR}" --password-stdin
+          helm package "${CHART_DIR}" -d ./dist
+          # GHCR sometimes answers "failed to perform Tag on destination: not found" right after the upload; retry
+          set -o pipefail  # without it the pipe reports tee, and a failed push never retries
+          for try in 1 2 3; do
+            helm push ./dist/rauthy-*.tgz "${OCI_REPO}" 2>&1 | tee push.txt && break
+            test "$try" -lt 3 || exit 1
+            sleep 20
+          done
+          digest="$(awk '/Digest:/ {print $2}' push.txt)"
+          test -n "$digest"
+          echo "digest=${digest}" >> "$GITHUB_OUTPUT"
+
+      - name: Sign chart (cosign keyless)
+        if: steps.published.outputs.skip != 'true'
+        env:
+          COSIGN_YES: "true"
+        run: |
+          cosign sign "ghcr.io/quenchworks/charts/rauthy@${{ steps.push.outputs.digest }}"
+
+      - name: Set up oras
+        if: steps.published.outputs.skip != 'true'
+        uses: oras-project/setup-oras@5e2f2482b30b0cb3e14e67f89a80c88c659a7c63 # v2.0.3
+
+      - name: Publish ArtifactHub metadata (verified publisher)
+        if: steps.published.outputs.skip != 'true'
+        run: |
+          if grep -qE '^repositoryID:[[:space:]]*REPLACE_WITH' "${CHART_DIR}/artifacthub-repo.yml"; then
+            echo "::warning::artifacthub-repo.yml has a placeholder repositoryID; skipping metadata push."
+            exit 0
+          fi
+          echo "${{ secrets.GITHUB_TOKEN }}" | oras login ghcr.io -u "${GITHUB_ACTOR}" --password-stdin
+          cd "${CHART_DIR}"
+          oras push ghcr.io/quenchworks/charts/rauthy:artifacthub.io \
+            --config /dev/null:application/vnd.cncf.artifacthub.config.v1+yaml \
+            "artifacthub-repo.yml:application/vnd.cncf.artifacthub.repository-metadata.layer.v1.yaml"
