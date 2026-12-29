@@ -1,0 +1,71 @@
+# Guacamole for the desktops, Keycloak for the sign-in. Set the two addresses and the address of the first person.
+#
+# The objects that the parts share have fixed names (remote-desktop-stack-*, guacamole-*), so install the stack once per namespace.
+global:
+  desktop:
+    host: ""                 # Guacamole, for example desk.example.com
+    signInHost: ""           # Keycloak, for example login.example.com
+    # The first person, made in Keycloak with a generated password, and the admin of Guacamole. Required.
+    email: ""
+    firstname: First
+    lastname: Person
+
+# Both addresses, with https.
+ingress:
+  enabled: true
+  className: ""
+  annotations: {}               # for example cert-manager.io/cluster-issuer: letsencrypt
+  tlsSecretName: guacamole-tls   # one certificate for both hosts
+
+guacamole:
+  # Guacamole knows people by name, so its admin has the name of the first person. The password of this account, in the Secret
+  # guacamole-db, is the way in when Keycloak does not answer.
+  admin:
+    username: "{{ .Values.global.desktop.email | lower }}"
+  # The sign-in. A list of your own replaces this one: copy these lines too.
+  extraEnvVars:
+    - { name: OPENID_CLIENT_ID, value: guacamole }
+    - { name: OPENID_ISSUER, value: "https://{{ .Values.global.desktop.signInHost }}/realms/desktop" }
+    - { name: OPENID_AUTHORIZATION_ENDPOINT, value: "https://{{ .Values.global.desktop.signInHost }}/realms/desktop/protocol/openid-connect/auth" }
+    # the browser goes to the public address, Guacamole itself asks inside the cluster
+    - { name: OPENID_JWKS_ENDPOINT, value: "http://{{ .Release.Name }}-keycloak:8080/realms/desktop/protocol/openid-connect/certs" }
+    - { name: OPENID_REDIRECT_URI, value: "https://{{ .Values.global.desktop.host }}/guacamole/" }
+    - { name: OPENID_USERNAME_CLAIM_TYPE, value: preferred_username }
+    - { name: OPENID_GROUPS_CLAIM_TYPE, value: groups }
+    - { name: POSTGRESQL_AUTO_CREATE_ACCOUNTS, value: "true" }
+    # the password form with a link to Keycloak. "openid" alone goes to Keycloak at once.
+    - { name: EXTENSION_PRIORITY, value: "*, openid" }
+
+keycloak:
+  args: ["--import-realm"]
+  extraEnvVarsCM: remote-desktop-stack-keycloak
+  production:
+    proxyHeaders: xforwarded
+  extraVolumes:
+    - name: realm
+      secret:
+        secretName: remote-desktop-stack
+        items: [{ key: desktop-realm.json, path: desktop-realm.json }]
+  extraVolumeMounts:
+    - { name: realm, mountPath: /data/import, readOnly: true }
+  postgresql:
+    enabled: false
+  externalDatabase:
+    host: remote-desktop-stack-keycloak-db
+    database: keycloak
+    user: kcadmin
+  db:
+    existingSecret: remote-desktop-stack
+    existingSecretPasswordKey: keycloak-db-password
+
+keycloakdb:
+  fullnameOverride: remote-desktop-stack-keycloak-db
+  auth:
+    username: kcadmin
+    database: keycloak
+    existingSecret: remote-desktop-stack
+    existingSecretPasswordKey: keycloak-db-password
+  primary:
+    persistence:
+      enabled: true
+      size: 8Gi
