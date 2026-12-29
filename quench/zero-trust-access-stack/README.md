@@ -11,6 +11,7 @@ CVE-gated at build, pinned by digest, cosign-signed).
 ```bash
 helm install access oci://ghcr.io/quenchworks/charts/zero-trust-access-stack -n access --create-namespace \
   --set headscale.serverUrl=https://hs.example.com \
+  --set authentik.config.baseUrl=https://auth.example.com \
   --set headscale.oidcIssuer=https://auth.example.com/application/o/headscale/
 ```
 
@@ -36,6 +37,7 @@ Secret `zt-secrets` (key `bootstrap-password`).
 |---|---|---|
 | `headscale.serverUrl` | in-cluster `zt-headscale` URL | the `--login-server` devices use; also sets the redirect URI |
 | `headscale.oidcIssuer` | in-cluster `zt-authentik` URL | must be reachable by browsers |
+| `authentik.config.baseUrl` | in-cluster `zt-authentik` URL | the same host as `oidcIssuer`; Authentik saves it at the first start |
 | `headscale.config` | chart default + `oidc` | full Headscale `config.yaml`, rendered with `tpl` |
 | `authentik.*` | | passes to the [authentik chart](../authentik) |
 
