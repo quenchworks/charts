@@ -57,8 +57,8 @@ spec:
               mountPath: /schema
         # 2. Wait for PostgreSQL, then create the tables once (skipped when
         #    guacamole_user already exists) and replace upstream's default
-        #    guacadmin password with the one from the guacamole-db Secret. The hash
-        #    is Guacamole's own: SHA-256 of password || upper-hex(salt).
+        #    guacadmin account with admin.username and the password from the
+        #    guacamole-db Secret, in one transaction. The hash is Guacamole's own: SHA-256 of password || upper-hex(salt).
         - name: db-init
           image: "{{ .Values.dbInit.image.repository }}@{{ .Values.dbInit.image.digest }}"
           imagePullPolicy: {{ .Values.image.pullPolicy }}
@@ -70,6 +70,7 @@ spec:
             - { name: PGDATABASE, value: {{ .Values.postgresql.auth.database | quote }} }
             - name: PGPASSWORD
               valueFrom: { secretKeyRef: { name: guacamole-db, key: postgres-password } }
+            - { name: ADMIN_USERNAME, value: {{ tpl .Values.admin.username . | quote }} }
             - name: ADMIN_PASSWORD
               valueFrom: { secretKeyRef: { name: guacamole-db, key: admin-password } }
           command:
@@ -81,8 +82,7 @@ spec:
               if [ "$(psql -tAc "SELECT to_regclass('public.guacamole_user') IS NOT NULL")" = t ]; then
                 echo "guacamole schema present"; exit 0
               fi
-              psql -v ON_ERROR_STOP=1 -1 -f /schema/001-create-schema.sql -f /schema/002-create-admin-user.sql
-              psql -v ON_ERROR_STOP=1 -v pw="$ADMIN_PASSWORD" <<'SQL'
+              cat > /schema/admin.sql <<'SQL'
               UPDATE guacamole_user u
                  SET password_salt = s.salt,
                      password_hash = sha256(convert_to(:'pw' || upper(encode(s.salt, 'hex')), 'UTF8')),
@@ -90,7 +90,10 @@ spec:
                 FROM guacamole_entity e,
                      (SELECT sha256(convert_to(gen_random_uuid()::text, 'UTF8')) AS salt) s
                WHERE u.entity_id = e.entity_id AND e.name = 'guacadmin' AND e.type = 'USER';
+              UPDATE guacamole_entity SET name = :'admin' WHERE name = 'guacadmin' AND type = 'USER';
               SQL
+              psql -v ON_ERROR_STOP=1 -1 -v pw="$ADMIN_PASSWORD" -v admin="$ADMIN_USERNAME" \
+                -f /schema/001-create-schema.sql -f /schema/002-create-admin-user.sql -f /schema/admin.sql
               echo "guacamole schema created"
           volumeMounts:
             - name: schema
@@ -112,7 +115,7 @@ spec:
             - name: POSTGRESQL_PASSWORD
               valueFrom: { secretKeyRef: { name: guacamole-db, key: postgres-password } }
             {{- with .Values.extraEnvVars }}
-            {{- toYaml . | nindent 12 }}
+            {{- tpl (toYaml .) $ | nindent 12 }}
             {{- end }}
           ports:
             - name: http
