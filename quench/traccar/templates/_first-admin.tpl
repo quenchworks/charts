@@ -9,7 +9,7 @@
   env:
     - { name: HOST, value: 127.0.0.1 }
     - { name: PORT, value: "8082" }
-    - { name: ADMIN_EMAIL, value: {{ .Values.admin.email | quote }} }
+    - { name: ADMIN_EMAIL, value: {{ tpl .Values.admin.email . | quote }} }
     - { name: ALLOW_REGISTRATION, value: {{ .Values.allowRegistration | quote }} }
     - name: ADMIN_PASSWORD
       valueFrom:
@@ -39,8 +39,8 @@
         srv=$(wget -q -O - --header "$AUTH" "$U/api/server")
         if echo "$srv" | grep -q '"registration":true'; then
           body=$(echo "$srv" | sed 's/"registration":true/"registration":false/')
-          printf 'PUT /api/server HTTP/1.1\r\nHost: %s\r\n%s\r\nContent-Type: application/json\r\nContent-Length: %s\r\nConnection: close\r\n\r\n%s' \
-            "$HOST" "$AUTH" "$(printf '%s' "$body" | wc -c)" "$body" | nc "$HOST" "$PORT" | head -1 | grep ' 200 ' \
+          { printf 'PUT /api/server HTTP/1.1\r\nHost: %s\r\n%s\r\nContent-Type: application/json\r\nContent-Length: %s\r\nConnection: close\r\n\r\n%s' \
+            "$HOST" "$AUTH" "$(printf '%s' "$body" | wc -c)" "$body"; sleep 2; } | nc "$HOST" "$PORT" | head -1 | grep ' 200 ' \
             || { echo "PUT /api/server did not answer 200"; exit 1; }
         fi
         wget -q -O - "$U/api/server" | grep -q '"registration":false' || { echo "registration is still open"; exit 1; }

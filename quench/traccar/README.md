@@ -2,7 +2,7 @@
 
 [Traccar](https://github.com/traccar/traccar) is a GPS tracking server: it speaks 200+ device protocols and gives
 you live maps, geofences, reports and notifications through a React web UI and a REST API. The image is the
-official 6.17.0 release on a Wolfi OpenJDK 21 JRE with 23 bundled jars swapped to fixed versions, CVE-gated,
+official release on a Wolfi OpenJDK 21 JRE with 23 bundled jars swapped to fixed versions, CVE-gated,
 signed with cosign and pinned by digest.
 
 ## Install
@@ -25,7 +25,11 @@ kubectl get secret traccar-traccar -o jsonpath='{.data.admin-password}' | base64
 - Positions, devices and users live in the bundled PostgreSQL. `/opt/traccar/data` (media) is on a PVC. One
   replica; updates stop the old pod first.
 - Settings come from the environment (`CONFIG_USE_ENVIRONMENT_VARIABLES`): add any config key under `env`,
-  upper-cased with dots as underscores (`geocoder.enable` is `GEOCODER_ENABLE`).
+  upper-cased, with an underscore for every dot and before every capital letter (`geocoder.enable` is
+  `GEOCODER_ENABLE`, `openid.clientId` is `OPENID_CLIENT_ID`). Values may contain templates.
+- For sign-in with Keycloak that is connected already, see the
+  [tracking-stack](https://quench-works.com/charts/tracking-stack/). With your own OpenID provider, leave `openid.force`
+  off: it switches off the password sign-in that `first-admin` needs.
 - Trackers connect from outside the cluster: list the protocols they use in `devicePorts` and expose the Service
   (`service.type: LoadBalancer` or `NodePort`). OsmAnd (5055) is the default; phones running the Traccar Client
   app use it.
