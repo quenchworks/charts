@@ -1,0 +1,114 @@
+# The digest below is the contract with the image factory. CI rewrites it from
+# the image-published dispatch after every green image build. It is never a tag.
+image:
+  repository: ghcr.io/quenchworks/images/dagu
+  digest: "sha256:f7a6ae77717d66d59f5024031aebac7b8fed2e471c890b409cd7ec7caba42042"
+  pullPolicy: IfNotPresent
+
+nameOverride: ""
+
+# The web UI, the API, the scheduler and the steps of the workflows run in one pod, and everything is a file on one
+# volume: one replica (Recreate). Give it the resources that your workflows need.
+replicaCount: 1
+updateStrategy:
+  type: Recreate
+
+# The first admin, made before the server listens and only when there are no users, so nobody else can take the setup
+# page. Empty password: generated into the Secret <fullname> (admin-password). Dagu reads it once: change the password
+# later in the UI.
+admin:
+  username: admin
+  password: ""
+
+# The address people open, e.g. https://dagu.example.com. For links in messages and for sign-in providers.
+publicURL: ""
+
+# The time zone of the schedules, e.g. Europe/Madrid.
+timezone: Etc/UTC
+
+# Workflows of this chart, as name: "the YAML text". They are copied to the volume at each start and replace a workflow of
+# the same name there; change them here, not in the UI. Workflows made in the UI are not touched.
+workflows: {}
+#  hello: |
+#    schedule: "0 7 * * *"
+#    steps:
+#      - name: hello
+#        command: echo good morning
+
+# Seconds a stopping pod waits for running workflows to finish. 0 stops them at once.
+drainSeconds: 0
+
+# More settings as environment variables (DAGU_*), e.g. DAGU_TERMINAL_ENABLED; secrets through extraEnvVarsSecret, which
+# the steps can use as well.
+settings: {}
+
+# The volume with the workflows, the history, the logs and the accounts (/var/lib/dagu).
+persistence:
+  enabled: true
+  existingClaim: ""
+  accessModes: [ReadWriteOnce]
+  size: 5Gi
+  storageClass: ""
+  annotations: {}
+
+resources:
+  requests: { cpu: 10m, memory: 64Mi }
+  limits: { cpu: 2, memory: 1Gi }
+
+service:
+  type: ClusterIP
+  port: 8080
+  annotations: {}
+  externalTrafficPolicy: ""
+
+# Native TLS: Dagu serves HTTPS instead of HTTP on its one port. The certificate comes from the first source set:
+# existingSecret, then a cert-manager Certificate, else a Helm-generated CA + certificate.
+tls:
+  enabled: false
+  existingSecret: ""
+  certManager:
+    enabled: false
+    issuerRef: { name: "", kind: ClusterIssuer }
+    dnsNames: []
+    duration: ""
+  selfSigned:
+    validityDays: 365
+
+# --- Common production knobs, wired through quench-common (all optional) ---
+podLabels: {}
+podAnnotations: {}
+nodeSelector: {}
+affinity: {}
+tolerations: []
+topologySpreadConstraints: []
+priorityClassName: ""
+schedulerName: ""
+terminationGracePeriodSeconds: 30
+extraEnvVars: []
+extraEnvVarsCM: ""
+extraEnvVarsSecret: ""
+extraVolumes: []
+extraVolumeMounts: []
+initContainers: []
+sidecars: []
+lifecycleHooks: {}
+podSecurityContext: {}
+containerSecurityContext: {}
+livenessProbe: {}
+readinessProbe: {}
+customLivenessProbe: {}
+customReadinessProbe: {}
+customStartupProbe: {}
+
+serviceAccount:
+  create: true
+  name: ""
+  annotations: {}
+
+networkPolicy:
+  enabled: true
+  allowExternal: true
+
+podDisruptionBudget:
+  enabled: false
+  minAvailable: 1
