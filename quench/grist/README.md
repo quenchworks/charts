@@ -69,6 +69,19 @@ that flag ported to current gVisor, since upstream's binary is a 2022 build.
 Each sandbox is a few processes (sentry, file proxy, Python); size `resources` for the
 number of documents open at once.
 
+## Webhooks to services in your cluster
+
+Since 1.7.24, webhooks, `REQUEST()` formulas and "Import from URL" refuse internal addresses, and every Service in your cluster has
+one. If you need some of them, list their addresses or ranges:
+
+```yaml
+extraEnvVars:
+  - { name: GRIST_EGRESS_ALLOWED_INTERNAL_IPS, value: "10.96.12.34,10.244.0.0/16" }
+```
+
+A Service keeps its address until you delete it. `*` turns the check off; then everybody who may write such a formula or webhook can
+reach your internal network.
+
 ## Storage
 
 `/persist` on the PVC holds `home.sqlite3` (users, orgs, workspaces) and `docs/` (one
