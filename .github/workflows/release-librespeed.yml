@@ -54,11 +54,12 @@ jobs:
             head -c 262144 /dev/zero > /tmp/up.bin
             [ "$(curl -s -o /dev/null -w '%{http_code}' -X POST --data-binary @/tmp/up.bin "$B/empty")" = 200 ] || { echo "upload refused"; return 1; }
             grep -q processedString <<<"$(curl -fsS "$B/getIP")" || { echo "getIP failed"; return 1; }
+            ! grep -q 203.0.113.7 <<<"$(curl -fsS -H 'X-Forwarded-For: 203.0.113.7' "$B/getIP")" || { echo "a stranger chooses their own address"; return 1; }
             grep -q 'Telemetry is disabled' <<<"$(curl -s "$B/results/json?id=x")" || { echo "telemetry is not off by default"; return 1; }
           }
           fwd stateless
           # telemetry on: a result is stored in sqlite on the volume and survives a pod restart
-          helm upgrade rtest "${CHART_DIR}" -f "${CHART_DIR}/ci/default-values.yaml" --set telemetry.enabled=true --wait --timeout 10m
+          helm upgrade rtest "${CHART_DIR}" -f "${CHART_DIR}/ci/default-values.yaml" --set telemetry.enabled=true --set 'trustedProxies={127.0.0.1/32}' --wait --timeout 10m
           kubectl rollout status deployment/rtest-librespeed --timeout=300s
           record() {
             curl -fsS -X POST -d 'dl=123.45&ul=67.8&ping=9&jitter=1&ispinfo=&log=&extra=quench-gate' "$B/results/telemetry" > /tmp/rec.txt
@@ -69,12 +70,14 @@ jobs:
             curl -fsS "$B/results/json?id=$(cat /tmp/id.txt)" > /tmp/res.json
             grep -q '"upload":"67.8"' /tmp/res.json || { echo "the stored result did not read back: $(head -c 300 /tmp/res.json)"; return 1; }
           }
+          proxied() { grep -q 203.0.113.7 <<<"$(curl -fsS -H 'X-Forwarded-For: 203.0.113.7' "$B/getIP")" || { echo "the address from a trusted proxy is missing"; return 1; }; }
+          fwd proxied
           fwd record
           fwd readback
           kubectl delete pod -l app.kubernetes.io/instance=rtest,app.kubernetes.io/name=librespeed --wait=true
           kubectl rollout status deployment/rtest-librespeed --timeout=300s
           fwd readback
-          echo "librespeed: web UI, 2 MiB download, upload, getIP, telemetry off by default; with telemetry a result stored and read back across a pod restart: ok"
+          echo "librespeed: web UI, 2 MiB download, upload, getIP, X-Forwarded-For only from trustedProxies, telemetry off by default; with telemetry a result stored and read back across a pod restart: ok"
 
       - name: Why the install gate failed
         if: failure()

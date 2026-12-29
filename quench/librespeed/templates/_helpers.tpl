@@ -8,6 +8,7 @@
 bind_address=""
 listen_port=8989
 proxyprotocol_port=0
+trusted_proxies={{ $v.trustedProxies | toJson }}
 server_lat={{ $v.server.latitude }}
 server_lng={{ $v.server.longitude }}
 ipinfo_api_key={{ $v.ipinfoApiKey | quote }}
