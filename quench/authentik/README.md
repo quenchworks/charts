@@ -117,6 +117,7 @@ secrets:
 | `redis.enabled`                               | `false`          | Bundle redis (AGPL) instead of valkey.                                                                     |
 | `media.persistence.enabled`                   | `true`           | PVC mounted at `/media` (uploaded assets), shared by both workloads. Use RWX for multi-node/multi-replica. |
 | `secrets.secretKey`                           | `""` (generated) | AUTHENTIK_SECRET_KEY.                                                                                      |
+| `config.baseUrl`                              | `""`             | Public URL people open, e.g. `https://auth.example.com`. Empty uses the first ingress host. authentik 2026.11 does not start after its first setup without one. |
 | `config.errorReporting`                       | `false`          | Sentry error reporting (off = no phone-home).                                                              |
 | `networkPolicy.enabled`                       | `true`           | Restrict ingress to the server workload.                                                                   |
 | `ingress.enabled`                             | `false`          | Create an Ingress for this chart. HTTP only.                                                               |

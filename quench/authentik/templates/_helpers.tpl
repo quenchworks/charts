@@ -31,6 +31,17 @@ app.kubernetes.io/component: {{ .component }}
 {{- printf "%s-config" (include "quench-common.fullname" .) -}}
 {{- end -}}
 
+{{/* Base URL authentik is reached on: config.baseUrl, else the first ingress host. Empty when neither is set, or
+     when the user already passes AUTHENTIK_WEB__BASE_URL in config.extra. */}}
+{{- define "authentik.baseUrl" -}}
+{{- if hasKey .Values.config.extra "AUTHENTIK_WEB__BASE_URL" -}}
+{{- else if .Values.config.baseUrl -}}
+{{- tpl .Values.config.baseUrl . -}}
+{{- else if and .Values.ingress.enabled .Values.ingress.hosts -}}
+{{- printf "%s://%s" (ternary "https" "http" (not (empty .Values.ingress.tls))) (first .Values.ingress.hosts).host -}}
+{{- end -}}
+{{- end -}}
+
 {{/* Name of the chart-managed Secret. An externally-managed Secret
      (secrets.existingSecret) wins over the chart-rendered one for the secret key. */}}
 {{- define "authentik.secretName" -}}
