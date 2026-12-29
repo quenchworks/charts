@@ -44,7 +44,7 @@ jobs:
       - name: Install gate (kind)
         run: |
           set -o pipefail
-          helm install rtest "${CHART_DIR}" -f "${CHART_DIR}/ci/default-values.yaml" --wait --wait-for-jobs --timeout 8m
+          helm install rtest "${CHART_DIR}" -f "${CHART_DIR}/ci/default-values.yaml" --wait --timeout 8m
           kubectl rollout status deployment/rtest-audiobookshelf --timeout=300s
           W=http://127.0.0.1:13378
           fwd() { kubectl port-forward svc/rtest-audiobookshelf 13378:13378 >/tmp/pf.log 2>&1 & local pf=$!; for _ in $(seq 1 30); do curl -fsS -o /dev/null "$W/healthcheck" 2>/dev/null && break; sleep 1; done; local rc=0; "$@" || rc=$?; kill $pf 2>/dev/null || true; return $rc; }
@@ -77,11 +77,15 @@ jobs:
           kubectl delete pod -l app.kubernetes.io/name=audiobookshelf,app.kubernetes.io/instance=rtest --wait=true
           kubectl rollout status deployment/rtest-audiobookshelf --timeout=300s
           fwd kept
-          # the bootstrap hook is idempotent: an upgrade finds root already there
-          helm upgrade rtest "${CHART_DIR}" -f "${CHART_DIR}/ci/default-values.yaml" --wait --wait-for-jobs --timeout 8m
+          # the first-admin container is idempotent: an upgrade finds root already there
+          helm upgrade rtest "${CHART_DIR}" -f "${CHART_DIR}/ci/default-values.yaml" --wait --timeout 8m
           fwd signin
           # somebody changed the password in the app, so the Secret holds another one: the upgrade works and changes nothing
-          helm upgrade rtest "${CHART_DIR}" -f "${CHART_DIR}/ci/default-values.yaml" --set root.password=Not-the-one-in-the-app-1 --wait --wait-for-jobs --timeout 8m
+          helm upgrade rtest "${CHART_DIR}" -f "${CHART_DIR}/ci/default-values.yaml" --set root.password=Not-the-one-in-the-app-1 --wait --timeout 8m
+          fwd signin
+          # the app has another password than the Secret, as after a change in the app: a new Pod must come into service
+          kubectl rollout restart deployment/rtest-audiobookshelf
+          kubectl rollout status deployment/rtest-audiobookshelf --timeout=300s
           fwd signin
           echo "audiobookshelf: root claimed at install, wrong password refused, ffmpeg-made book scanned, kept across a pod restart and an upgrade: ok"
 

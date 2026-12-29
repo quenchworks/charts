@@ -12,8 +12,8 @@ helm install music oci://ghcr.io/quenchworks/charts/gonic --set music.existingCl
 kubectl get secret music-gonic -o jsonpath='{.data.admin-password}' | base64 -d
 ```
 
-gonic seeds its admin account with the password `admin` and has no setting to change it, so a
-post-install Job sets the generated password through the admin form (and re-checks it on every upgrade).
+gonic seeds its admin account with the password `admin` and has no setting to change it, so the
+container `first-admin` sets the generated password through the admin form before the server gets traffic.
 The library is mounted read-only; the database, podcasts and playlists live on the chart's volume.
 
 ## Configuration

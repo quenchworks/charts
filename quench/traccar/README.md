@@ -20,7 +20,7 @@ kubectl get secret traccar-traccar -o jsonpath='{.data.admin-password}' | base64
 
 ## How it runs
 
-- Traccar makes the first account that registers the admin and leaves self-registration open. A post-install Job
+- Traccar makes the first account that registers the admin and leaves self-registration open. The container `first-admin`
   creates the admin from the Secret and turns self-registration off (`allowRegistration: true` keeps it open).
 - Positions, devices and users live in the bundled PostgreSQL. `/opt/traccar/data` (media) is on a PVC. One
   replica; updates stop the old pod first.
@@ -34,7 +34,7 @@ kubectl get secret traccar-traccar -o jsonpath='{.data.admin-password}' | base64
 
 | Key | Default | Meaning |
 |---|---|---|
-| `admin.email`, `admin.password` | `admin@example.com`, generated | The admin the bootstrap Job creates. |
+| `admin.email`, `admin.password` | `admin@example.com`, generated | The admin the container `first-admin` creates. |
 | `allowRegistration` | `false` | Keep Traccar's open self-registration. |
 | `devicePorts` | `[{name: osmand, port: 5055}]` | Device protocol ports on the Service (`protocol: UDP` where needed). |
 | `env` | `{}` | Extra config keys as environment variables. |

@@ -45,7 +45,7 @@ jobs:
         run: |
           set -o pipefail
           sa="--set media.readOnly=false"
-          helm install rtest "${CHART_DIR}" -f "${CHART_DIR}/ci/default-values.yaml" $sa --wait --wait-for-jobs --timeout 8m
+          helm install rtest "${CHART_DIR}" -f "${CHART_DIR}/ci/default-values.yaml" $sa --wait --timeout 8m
           b=http://127.0.0.1:5000
           J='Content-Type: application/json'
           pw=$(kubectl get secret rtest-kavita -o jsonpath='{.data.admin-password}' | base64 -d); test ${#pw} -ge 20
@@ -84,13 +84,17 @@ jobs:
           want "a page of it" "$(code -H "Authorization: Bearer $TOK" "$b/api/reader/image?chapterId=1&page=0&apiKey=$KEY")" 200
           want "a page for a stranger" "$(code "$b/api/reader/image?chapterId=1&page=0")" 401
           kept() { want "the library" "$(curl -fsS -H "Authorization: Bearer $TOK" $b/api/library/libraries | jq -r '.[0].name')" Gate; }
-          # the volume keeps the account and the library: a new pod, then an upgrade (its setup Job must change nothing)
+          # the volume keeps the account and the library: a new pod, then an upgrade (it must change nothing)
           kill $pf; kubectl delete pod -l app.kubernetes.io/name=kavita,app.kubernetes.io/instance=rtest --wait=true
           kubectl rollout status deployment/rtest-kavita --timeout=300s
           forward; signin; kept
-          kill $pf; helm upgrade rtest "${CHART_DIR}" -f "${CHART_DIR}/ci/default-values.yaml" $sa --wait --wait-for-jobs --timeout 8m
+          kill $pf; helm upgrade rtest "${CHART_DIR}" -f "${CHART_DIR}/ci/default-values.yaml" $sa --wait --timeout 8m
           want "password after the upgrade" "$(kubectl get secret rtest-kavita -o jsonpath='{.data.admin-password}' | base64 -d)" "$pw"
           forward; signin; kept
+          # the app has another password than the Secret, as after a change in the app: a new Pod must come into service
+          helm upgrade rtest "${CHART_DIR}" -f "${CHART_DIR}/ci/default-values.yaml" $sa --set admin.password=Not-the-one-in-the-app-1 --wait --timeout 12m
+          kubectl rollout restart deployment/rtest-kavita
+          kubectl rollout status deployment/rtest-kavita --timeout=300s
           echo "kavita: administrator created at install, comic scanned and read, stranger refused, kept across a pod restart and an upgrade"
 
       # A failed install gate otherwise reports only "Progress deadline exceeded",

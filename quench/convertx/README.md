@@ -6,7 +6,7 @@ GraphicsMagick, FFmpeg, LibreOffice, libheif, libjxl, Poppler and Potrace from W
 does not package (pandoc, Inkscape, Calibre and others) are left out of the UI. It runs as uid 1001 on a read-only
 root filesystem and is CVE-gated at build, cosign-signed and pinned by digest.
 
-Upstream lets the first visitor register the first account. This chart claims it with a post-install Job instead.
+Upstream lets the first visitor register the first account. This chart claims it with the container `first-admin` instead.
 
 ## Install
 
@@ -21,7 +21,7 @@ kubectl get secret convert-convertx -o jsonpath='{.data.password}' | base64 -d
 
 | Key | Default | What it does |
 |---|---|---|
-| `auth.email`, `auth.password` | `admin@example.com`, generated | The first account, claimed by the Job |
+| `auth.email`, `auth.password` | `admin@example.com`, generated | The first account, claimed by the container `first-admin` |
 | `auth.existingSecret` | `""` | A Secret with `password` and `jwt-secret` instead |
 | `accountRegistration` | `false` | Let more people register |
 | `httpAllowed` | `false` | Allow sign-in over plain HTTP (cookies lose the Secure flag) |

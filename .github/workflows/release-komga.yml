@@ -52,7 +52,7 @@ jobs:
           docker cp /tmp/gate.cbz "$node:/srv/komga-gate/Gate/Gate 01.cbz"
           docker exec "$node" chmod -R a+rX /srv/komga-gate
           SET="--set media.hostPath=/srv/komga-gate"
-          helm install rtest "${CHART_DIR}" -f "${CHART_DIR}/ci/default-values.yaml" $SET --wait --wait-for-jobs --timeout 12m
+          helm install rtest "${CHART_DIR}" -f "${CHART_DIR}/ci/default-values.yaml" $SET --wait --timeout 12m
           kubectl rollout status deployment/rtest-komga --timeout=600s
           U=admin@quench-works.com PW=Quench-CI-komga-2026
           fwd() { kubectl port-forward svc/rtest-komga 25600:25600 >/tmp/pf.log 2>&1 & local pf=$!; sleep 3; local rc=0; "$@" || rc=$?; kill $pf 2>/dev/null || true; return $rc; }
@@ -85,11 +85,11 @@ jobs:
           again() { gate "$1" && book "$1"; }
           CURL="" fwd addlib http://127.0.0.1:25600
           # the account, library and book (SQLite on the PVC) survive a pod restart
-          kubectl delete pod -l app.kubernetes.io/name=komga,app.kubernetes.io/component!=claim --wait=true
+          kubectl delete pod -l app.kubernetes.io/name=komga --wait=true
           kubectl rollout status deployment/rtest-komga --timeout=600s
           CURL="" fwd again http://127.0.0.1:25600
-          # native TLS on the same port from the Helm-made PEM pair; the claim Job reruns and verifies it against the CA
-          helm upgrade rtest "${CHART_DIR}" -f "${CHART_DIR}/ci/default-values.yaml" $SET --set tls.enabled=true --wait --wait-for-jobs --timeout 12m
+          # native TLS on the same port from the Helm-made PEM pair; the claim verifies it against the CA
+          helm upgrade rtest "${CHART_DIR}" -f "${CHART_DIR}/ci/default-values.yaml" $SET --set tls.enabled=true --wait --timeout 12m
           kubectl rollout status deployment/rtest-komga --timeout=600s
           kubectl get secret rtest-komga-tls -o jsonpath='{.data.ca\.crt}' | base64 -d > /tmp/k-ca.crt
           tlsgate() {
@@ -97,7 +97,7 @@ jobs:
             ! curl -fsS -o /dev/null http://127.0.0.1:25600/api/v1/claim 2>/dev/null || { echo "plain HTTP still answers with tls.enabled"; return 1; }
           }
           CURL="--cacert /tmp/k-ca.crt --resolve rtest-komga:25600:127.0.0.1" fwd tlsgate
-          echo "komga: claimed by the hook Job (over verified TLS on upgrade), wrong password refused, media library scanned into a book with a JPEG thumbnail, kept across a pod restart, native TLS: ok"
+          echo "komga: claimed before the Pod is ready, wrong password refused, media library scanned into a book with a JPEG thumbnail, kept across a pod restart, native TLS: ok"
 
       - name: Why the install gate failed
         if: failure()

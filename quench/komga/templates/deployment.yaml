@@ -42,6 +42,14 @@ spec:
             {{- include "quench-common.containerSecurityContext" . | nindent 12 }}
           env:
             {{- include "komga.env" . | nindent 12 }}
+            - { name: KOMGA_CLAIM_URL, value: "{{ ternary "https" "http" (eq (include "quench-common.tls.enabled" .) "true") }}://127.0.0.1:25600" }
+            - { name: KOMGA_CLAIM_EMAIL, value: {{ .Values.admin.email | quote }} }
+            - name: KOMGA_CLAIM_PASSWORD
+              valueFrom:
+                secretKeyRef: { name: {{ include "quench-common.fullname" . }}, key: admin-password }
+            {{- if eq (include "quench-common.tls.enabled" .) "true" }}
+            - { name: KOMGA_CLAIM_CA, value: /tls/ca.crt }
+            {{- end }}
             {{- include "quench-common.extraEnvVars" . | nindent 12 }}
           {{- include "quench-common.envFrom" . | nindent 10 }}
           ports:
@@ -55,7 +63,19 @@ spec:
           # the JVM starts and migrates its SQLite databases before it listens: give the first start minutes
           startupProbe:
             {{- toYaml (.Values.customStartupProbe | default (dict "tcpSocket" (dict "port" 25600) "periodSeconds" 5 "failureThreshold" 60)) | nindent 12 }}
-          {{- include "quench-common.lifecycleHooks" . | nindent 10 }}
+          # The first account is claimed before the Pod can be ready: the Service sends no visitor to a server that nobody
+          # owns. KomgaClaim is in the image, and ends at once when the server is claimed.
+          lifecycle:
+            {{- if (.Values.lifecycleHooks | default dict).postStart }}
+            {{- fail "lifecycleHooks.postStart is taken: the chart claims the server there" }}
+            {{- end }}
+            {{- with .Values.lifecycleHooks }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+            postStart:
+              exec:
+                # the certificate names the Service, not 127.0.0.1
+                command: ["/usr/lib/jvm/java-21-openjdk/bin/java", "-Xmx64m", "-Djdk.internal.httpclient.disableHostnameVerification=true", "-cp", "/usr/lib/komga-claim", "KomgaClaim"]
           resources:
             {{- toYaml .Values.resources | nindent 12 }}
           volumeMounts:

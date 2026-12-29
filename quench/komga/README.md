@@ -20,7 +20,7 @@ kubectl get secret komga-komga -o jsonpath='{.data.admin-password}' | base64 -d
 
 | Key | Default | What it does |
 |---|---|---|
-| `admin.email`, `admin.password` | `admin@example.com`, generated | The first account, claimed by a post-install Job |
+| `admin.email`, `admin.password` | `admin@example.com`, generated | The first account, claimed before the server gets traffic |
 | `media.existingClaim` or `media.hostPath` | `""` | Your comics and books, mounted read-only at `media.mountPath` (`/media`) |
 | `persistence.size` | `5Gi` | Databases, search index and thumbnails (`/var/lib/komga`) |
 | `tls.enabled` | `false` | Native HTTPS on the same port (existingSecret, cert-manager or a Helm-generated CA) |

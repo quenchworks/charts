@@ -9,7 +9,7 @@
 {{- end -}}
 
 {{/* The database as DB_HOST, DB_PORT, DB_NAME, DB_USER and DB_PASS: the bundled PostgreSQL (its superuser, password
-     under postgres-password) or externalDatabase. Shared by the server and the bootstrap Job. */}}
+     under postgres-password) or externalDatabase. Shared by the server and the container first-admin. */}}
 {{- define "pentagi.dbEnv" -}}
 {{- if .Values.postgresql.enabled }}
 - { name: DB_HOST, value: {{ printf "%s-postgresql" .Release.Name | quote }} }

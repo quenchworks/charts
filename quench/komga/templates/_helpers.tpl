@@ -7,7 +7,7 @@
 {{- .Values.persistence.existingClaim | default (include "quench-common.fullname" .) -}}
 {{- end -}}
 
-{{/* Komga settings. The first account is claimed by the claim Job (templates/claim-job.yaml), not the server. */}}
+{{/* Komga settings. The first account is claimed at the start of the Pod (templates/deployment.yaml), not the server. */}}
 {{- define "komga.env" -}}
 {{- if include "quench-common.tls.enabled" . }}
 - { name: SERVER_SSL_ENABLED, value: "true" }

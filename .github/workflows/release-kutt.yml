@@ -44,7 +44,7 @@ jobs:
       - name: Install gate (kind)
         run: |
           set -o pipefail
-          helm install rtest "${CHART_DIR}" -f "${CHART_DIR}/ci/default-values.yaml" --wait --wait-for-jobs --timeout 8m
+          helm install rtest "${CHART_DIR}" -f "${CHART_DIR}/ci/default-values.yaml" --wait --timeout 8m
           kubectl rollout status deployment/rtest-kutt --timeout=300s
           W=http://127.0.0.1:3000
           H='Host: kutt.example.com'
@@ -76,11 +76,15 @@ jobs:
           kubectl delete pod -l app.kubernetes.io/name=kutt,app.kubernetes.io/instance=rtest --wait=true
           kubectl rollout status deployment/rtest-kutt --timeout=300s
           fwd kept
-          # the bootstrap hook is idempotent and the JWT secret is kept: an upgrade changes nothing
-          helm upgrade rtest "${CHART_DIR}" -f "${CHART_DIR}/ci/default-values.yaml" --wait --wait-for-jobs --timeout 8m
+          # the first-admin container is idempotent and the JWT secret is kept: an upgrade changes nothing
+          helm upgrade rtest "${CHART_DIR}" -f "${CHART_DIR}/ci/default-values.yaml" --wait --timeout 8m
           fwd kept
           # somebody changed the password in the app, so the Secret holds another one: the upgrade works and changes nothing
-          helm upgrade rtest "${CHART_DIR}" -f "${CHART_DIR}/ci/default-values.yaml" --set admin.password=Not-the-one-in-the-app-1 --wait --wait-for-jobs --timeout 8m
+          helm upgrade rtest "${CHART_DIR}" -f "${CHART_DIR}/ci/default-values.yaml" --set admin.password=Not-the-one-in-the-app-1 --wait --timeout 8m
+          fwd kept
+          # the app has another password than the Secret, as after a change in the app: a new Pod must come into service
+          kubectl rollout restart deployment/rtest-kutt
+          kubectl rollout status deployment/rtest-kutt --timeout=300s
           fwd kept
           echo "kutt: admin claimed at install, second admin and wrong password refused, short link redirects, kept across a pod restart and an upgrade: ok"
 

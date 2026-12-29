@@ -16,7 +16,7 @@ library.
 ## The administrator
 
 By default Kavita makes the first person who opens it the administrator. This
-chart closes that gap: a Job creates `admin` right after the install, with a
+chart closes that gap: the container `first-admin` creates `admin` before the server gets traffic, with a
 generated password, and signs in once to prove it works. It leaves an
 installation that already has its administrator alone, so upgrades never reset
 the password.

@@ -58,11 +58,15 @@ jobs:
           kubectl delete pod -l app.kubernetes.io/name=gonic,app.kubernetes.io/instance=rtest --wait=true
           kubectl rollout status deployment/rtest-gonic --timeout=300s
           fwd gate
-          # the bootstrap hook is idempotent: an upgrade finds the password already set
+          # the first-admin container is idempotent: an upgrade finds the password already set
           helm upgrade rtest "${CHART_DIR}" -f "${CHART_DIR}/ci/default-values.yaml" --wait --timeout 8m
           fwd gate
           # somebody changed the password in the app, so the Secret holds another one: the upgrade works and changes nothing
           helm upgrade rtest "${CHART_DIR}" -f "${CHART_DIR}/ci/default-values.yaml" --set admin.password=Not-the-one-in-the-app-1 --wait --timeout 8m
+          fwd gate
+          # the app has another password than the Secret, as after a change in the app: a new Pod must come into service
+          kubectl rollout restart deployment/rtest-gonic
+          kubectl rollout status deployment/rtest-gonic --timeout=300s
           fwd gate
           echo "gonic: seeded admin/admin replaced, kept across a pod restart and an upgrade: ok"
 

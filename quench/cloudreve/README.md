@@ -13,15 +13,15 @@ kubectl get secret drive-cloudreve -o jsonpath='{.data.admin-password}' | base64
 ```
 
 Cloudreve makes the first account that registers the administrator. So the chart does not leave that to
-chance: a post-install Job registers `admin.email` with a generated password, then turns open
-registration off. Set `registration.enabled=true` to let others sign up; the Job re-applies the setting
-on every upgrade.
+chance: the container `first-admin` registers `admin.email` with a generated password, then turns open
+registration off. Set `registration.enabled=true` to let others sign up; the chart applies the setting
+at every start.
 
 ## Configuration
 
 | Key | Default | What it does |
 |---|---|---|
-| `admin.email` | `admin@example.com` | The administrator, created by the bootstrap Job |
+| `admin.email` | `admin@example.com` | The administrator, created by the container `first-admin` |
 | `admin.existingSecret` | `""` | A Secret with `admin-password` instead of a generated one |
 | `registration.enabled` | `false` | Open self-registration for other users |
 | `persistence.size` | `10Gi` | conf.ini, the SQLite database and files on the local storage policy |

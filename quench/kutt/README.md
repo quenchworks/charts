@@ -12,8 +12,8 @@ helm install links oci://ghcr.io/quenchworks/charts/kutt --set domain=s.example.
 kubectl get secret links-kutt -o jsonpath='{.data.admin-password}' | base64 -d
 ```
 
-Until its create-admin form is posted, Kutt lets anyone who reaches it create the admin account. A post-install
-Job claims it right away with `admin.email` and the generated password; Kutt refuses the form once any user exists,
+Until its create-admin form is posted, Kutt lets anyone who reaches it create the admin account. The container
+`first-admin` claims it right away with `admin.email` and the generated password; Kutt refuses the form once any user exists,
 so upgrades leave accounts alone. The image runs the database migrations at start and refuses to start without
 `JWT_SECRET`, which the chart generates and keeps across upgrades.
 
@@ -25,7 +25,7 @@ resolves them by it.
 | Key | Default | What it does |
 |---|---|---|
 | `domain` | `""` (required) | The host short links are served on (`DEFAULT_DOMAIN`) |
-| `admin.email` | `""` (required) | The admin account the bootstrap Job creates |
+| `admin.email` | `""` (required) | The admin account the container `first-admin` creates |
 | `allowRegistration` | `false` | Let visitors sign up (needs mail settings) |
 | `allowAnonymousLinks` | `false` | Let visitors shorten links without signing in |
 | `existingSecret` | `""` | A Secret with `jwt-secret` and `admin-password` |
