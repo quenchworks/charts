@@ -23,6 +23,8 @@ jobs:
     steps:
       # pin actions to SHAs before going public (renovate)
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: azure/setup-helm@9bc31f4ebc9c6b171d7bfbaa5d006ae7abdb4310 # v5.0.1
       - uses: helm/kind-action@1544676c07bb3570fcb70166beaa07c4528fd4aa # v1.15.1
         with:
@@ -55,7 +57,7 @@ jobs:
           NODE="$(docker ps --filter name=control-plane --format '{{.Names}}' | head -1)"
           echo "kind node: $NODE"
           # the image package may be internal: pull with the workflow token
-          time docker exec "$NODE" crictl pull --creds "${{ github.actor }}:${{ secrets.GITHUB_TOKEN }}" "$IMG"
+          time docker exec "$NODE" crictl pull --creds "${GITHUB_ACTOR}:${{ secrets.GITHUB_TOKEN }}" "$IMG"
           docker exec "$NODE" crictl images | grep -i mongo-express || true
 
       - name: Install gate (kind, against FerretDB on postgres-documentdb)
@@ -64,7 +66,7 @@ jobs:
           kubectl create namespace site
           kubectl -n site create secret docker-registry ghcr-pull \
             --docker-server=ghcr.io \
-            --docker-username="${{ github.actor }}" \
+            --docker-username="${GITHUB_ACTOR}" \
             --docker-password="${{ secrets.GITHUB_TOKEN }}"
           # The server to manage: FerretDB on a DocumentDB PostgreSQL, the catalog's own
           # MongoDB-compatible stack. FerretDB authenticates with the PostgreSQL user.
@@ -169,7 +171,7 @@ jobs:
         id: push
         run: |
           set -o pipefail
-          echo "${{ secrets.GITHUB_TOKEN }}" | helm registry login ghcr.io -u "${{ github.actor }}" --password-stdin
+          echo "${{ secrets.GITHUB_TOKEN }}" | helm registry login ghcr.io -u "${GITHUB_ACTOR}" --password-stdin
           helm package "${CHART_DIR}" -d ./dist
           # GHCR sometimes answers "failed to perform Tag on destination: not found" right after the upload; retry
           set -o pipefail  # without it the pipe reports tee, and a failed push never retries
@@ -200,7 +202,7 @@ jobs:
             echo "::warning::artifacthub-repo.yml has a placeholder repositoryID; skipping metadata push. Register the ArtifactHub repo and set the ID."
             exit 0
           fi
-          echo "${{ secrets.GITHUB_TOKEN }}" | oras login ghcr.io -u "${{ github.actor }}" --password-stdin
+          echo "${{ secrets.GITHUB_TOKEN }}" | oras login ghcr.io -u "${GITHUB_ACTOR}" --password-stdin
           cd "${CHART_DIR}"
           oras push ghcr.io/quenchworks/charts/mongo-express:artifacthub.io \
             --config /dev/null:application/vnd.cncf.artifacthub.config.v1+yaml \
