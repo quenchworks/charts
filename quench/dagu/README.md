@@ -8,8 +8,8 @@ schedule, retries and conditions; Dagu runs it and keeps the history and the log
 
 ```bash
 helm install dagu oci://ghcr.io/quenchworks/charts/dagu -n dagu --create-namespace
-kubectl get secret -n dagu dagu -o jsonpath='{.data.admin-password}' | base64 -d
-kubectl port-forward -n dagu svc/dagu 8080:8080
+kubectl get secret -n dagu dagu-dagu -o jsonpath='{.data.admin-password}' | base64 -d
+kubectl port-forward -n dagu svc/dagu-dagu 8080:8080
 ```
 
 Open `http://localhost:8080` and sign in as `admin` with that password. In Dagu itself the first visitor becomes the admin; this chart
