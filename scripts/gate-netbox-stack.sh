@@ -102,7 +102,7 @@ does 201 first -d '{"name":"Amman","slug":"amman","status":"active"}' $w/api/dci
 does 201 first -d "{\"name\":\"Rack 1\",\"site\":$site,\"status\":\"active\",\"u_height\":42}" $w/api/dcim/racks/
 does 201 first -d '{"prefix":"10.42.0.0/24","status":"active"}' $w/api/ipam/prefixes/; prefix="$(jq .id "$tmp/r")"
 does 201 first -d '{}' $w/api/ipam/prefixes/$prefix/available-ips/; [ "$(jq -r .address "$tmp/r")" = 10.42.0.1/24 ] || fail "the next free address: $(cut -c1-300 "$tmp/r")"
-does 200 first $w/api/core/background-workers/; [ "$(jq .count "$tmp/r")" -ge 1 ] || fail "no worker for background jobs: $(cut -c1-300 "$tmp/r")"
+for _ in $(seq 1 30); do does 200 first $w/api/core/background-workers/; [ "$(jq .count "$tmp/r")" = 0 ] || break; sleep 3; done; [ "$(jq .count "$tmp/r")" -ge 1 ] || fail "no worker for background jobs: $(cut -c1-300 "$tmp/r")"
 echo "a site, a rack, a prefix and its next free address: ok"
 
 does 403 sam $w/api/dcim/sites/
