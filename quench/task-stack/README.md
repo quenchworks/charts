@@ -92,6 +92,7 @@ Install the stack once per namespace: the objects that its parts share have fixe
 
 **To change an address later,** change it in the values and also in Keycloak, in the client `vikunja`: Keycloak reads the realm of
 this chart at the first start only, so that it never overwrites your people.
+After a new sign-in address, restart Keycloak, which does not do that by itself: `kubectl rollout restart -n tasks deployment/team-keycloak`.
 
 ## Back up
 
