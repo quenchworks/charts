@@ -76,12 +76,15 @@ agent:
 Usage statistics to Dkron's makers are off. An access list, TLS between the nodes and other features are part of Dkron Pro, which this
 image is not.
 
-## A fix that upstream does not have yet
+## Two fixes that upstream does not have yet
 
-When all servers restart, one can get the address that the leader had before. Dkron 4.2.1 then removes the leader from its own cluster,
-and it does not come back until the next restart, while its health check still says that all is well. Our image has a small patch for
-this ([source](https://github.com/quenchworks/images/tree/main/apps/dkron)). Its boot test restarts a cluster with swapped addresses,
-and the release test of this chart restarts all servers at once, twice.
+Pods get new addresses when they restart, and Dkron 4.2.1 can lose a server over that while its health check still says that all is well:
+
+- **All servers restart** and one gets the address that the leader had before. The leader then removes itself from its own cluster.
+- **A server crashes and is back within seconds.** The others still know its name at the old address, and vote the new one out for good.
+
+Our image has a small patch for each ([source](https://github.com/quenchworks/images/tree/main/apps/dkron)), and its boot test covers both.
+The release test of this chart crashes the leader and restarts all servers at once, twice.
 
 ## Verify the image
 
