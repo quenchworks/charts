@@ -1,0 +1,30 @@
+{{- if .Values.networkPolicy.enabled }}
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "quench-common.fullname" . }}
+  labels:
+    {{- include "quench-common.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "quench-common.selectorLabels" . | nindent 6 }}
+  policyTypes: [Ingress]
+  ingress:
+    # gossip and RPC: only the pods of this release
+    - ports:
+        - { port: serf, protocol: TCP }
+        - { port: serf-udp, protocol: UDP }
+        - { port: rpc, protocol: TCP }
+      from:
+        - podSelector:
+            matchLabels:
+              {{- include "quench-common.selectorLabels" . | nindent 14 }}
+    # Dkron has no sign-in, and its API runs commands: nobody reaches it unless networkPolicy.from names them
+    {{- with .Values.networkPolicy.from }}
+    - ports:
+        - { port: http, protocol: TCP }
+      from:
+        {{- toYaml . | nindent 8 }}
+    {{- end }}
+{{- end }}

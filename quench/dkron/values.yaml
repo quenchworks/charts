@@ -1,0 +1,100 @@
+# The digest below is the contract with the image factory. CI rewrites it from
+# the image-published dispatch after every green image build. It is never a tag.
+image:
+  repository: ghcr.io/quenchworks/images/dkron
+  digest: "sha256:f004d546f90394744502db44f49ff028574fd2295800e271e32ee3a3e1b91e4a"
+  pullPolicy: IfNotPresent
+
+nameOverride: ""
+
+# The servers. They keep the jobs and the history, and choose the leader that starts the jobs. With three, one can be
+# lost. An odd number; it is also the number that a new cluster waits for.
+replicaCount: 3
+
+# Agents only run jobs. Without them the servers run the jobs. Every agent has the tag pool=agent, every server
+# pool=server: "tags": {"pool": "agent:1"} in a job means one run on one agent.
+agent:
+  replicaCount: 0
+  extraArgs: []
+  resources:
+    requests: { cpu: 20m, memory: 192Mi }
+    limits: { cpu: 1, memory: 512Mi }
+
+# The key that the nodes encrypt their gossip with. Generated into the Secret <fullname>, or your own Secret with the key
+# "encrypt" (32 random bytes in base64; `dkron keygen` makes one).
+gossip:
+  existingSecret: ""
+
+# The time zone of a job that names none, e.g. Europe/Madrid.
+timezone: Etc/UTC
+
+logLevel: info
+
+# Prometheus metrics at /metrics on the HTTP port. Let Prometheus in with networkPolicy.from.
+metrics:
+  enabled: false
+
+# More settings as environment variables (DKRON_*), e.g. DKRON_MAIL_HOST. Passwords through extraEnvVarsSecret, but jobs
+# can read those too.
+settings: {}
+# More flags of `dkron agent --server`.
+extraArgs: []
+
+# One volume per server (/var/lib/dkron): the jobs and the history.
+persistence:
+  enabled: true
+  accessModes: [ReadWriteOnce]
+  size: 2Gi
+  storageClass: ""
+  annotations: {}
+
+# For Dkron with its eleven plugin processes, and the jobs that run in the same container.
+resources:
+  requests: { cpu: 50m, memory: 192Mi }
+  limits: { cpu: 1, memory: 512Mi }
+
+service:
+  port: 8080
+  annotations: {}
+
+# --- Common production knobs, wired through quench-common (all optional) ---
+podLabels: {}
+podAnnotations: {}
+nodeSelector: {}
+affinity: {}
+tolerations: []
+topologySpreadConstraints: []
+priorityClassName: ""
+schedulerName: ""
+# A stopping pod waits this long for its running jobs.
+terminationGracePeriodSeconds: 60
+extraEnvVars: []
+extraEnvVarsCM: ""
+extraEnvVarsSecret: ""
+extraVolumes: []
+extraVolumeMounts: []
+initContainers: []
+sidecars: []
+lifecycleHooks: {}
+podSecurityContext: {}
+containerSecurityContext: {}
+livenessProbe: {}
+readinessProbe: {}
+customLivenessProbe: {}
+customReadinessProbe: {}
+
+serviceAccount:
+  create: true
+  name: ""
+  annotations: {}
+
+# Dkron has no sign-in: whoever reaches the HTTP port can run commands in the pods. Nobody can, until `from` names them,
+# as NetworkPolicy peers. Name a proxy that asks for a sign-in, not a whole namespace.
+networkPolicy:
+  enabled: true
+  from: []
+#    - podSelector: { matchLabels: { app.kubernetes.io/name: oauth2-proxy } }
+
+podDisruptionBudget:
+  enabled: true
+  # One server may leave its node at a time. Set minAvailable or maxUnavailable to change that.
