@@ -1,0 +1,69 @@
+# GlitchTip for the errors, Keycloak for the sign-in. Set the two addresses and the address of the first person.
+#
+# The objects that the parts share have fixed names (error-tracking-stack-*), so install the stack once per namespace.
+global:
+  errors:
+    host: ""                 # GlitchTip, for example errors.example.com. Your apps send their errors here
+    signInHost: ""           # Keycloak, for example login.example.com
+    # The first person, made in Keycloak with a generated password, and the owner in GlitchTip. Required.
+    email: ""
+    firstname: First
+    lastname: Person
+
+# Both addresses, with https.
+ingress:
+  enabled: true
+  className: ""
+  annotations: {}               # for example cert-manager.io/cluster-issuer: letsencrypt
+  tlsSecretName: glitchtip-tls   # one certificate for both hosts
+
+glitchtip:
+  url: "https://{{ .Values.global.errors.host }}"
+  settings:
+    ENABLE_USER_REGISTRATION: "false"   # people come from Keycloak only
+  openid:
+    enabled: true
+    id: keycloak
+    name: Keycloak
+    # GlitchTip asks inside the cluster. Keycloak answers with the public address for the browser.
+    serverUrl: "http://{{ .Release.Name }}-keycloak:8080/realms/errors"
+    clientId: glitchtip
+    existingSecret: error-tracking-stack
+    organization: Team          # everybody from Keycloak joins it. Rename it in GlitchTip
+    owner:
+      uid: '{{ include "error-tracking-stack.first-id" . }}'
+      email: "{{ .Values.global.errors.email }}"
+
+keycloak:
+  args: ["--import-realm"]
+  extraEnvVarsCM: error-tracking-stack-keycloak
+  production:
+    proxyHeaders: xforwarded
+  extraVolumes:
+    - name: realm
+      secret:
+        secretName: error-tracking-stack
+        items: [{ key: errors-realm.json, path: errors-realm.json }]
+  extraVolumeMounts:
+    - { name: realm, mountPath: /data/import, readOnly: true }
+  postgresql:
+    enabled: false
+  externalDatabase:
+    host: error-tracking-stack-keycloak-db
+    database: keycloak
+    user: kcadmin
+  db:
+    existingSecret: error-tracking-stack
+    existingSecretPasswordKey: keycloak-db-password
+
+keycloakdb:
+  fullnameOverride: error-tracking-stack-keycloak-db
+  auth:
+    username: kcadmin
+    database: keycloak
+    existingSecret: error-tracking-stack
+    existingSecretPasswordKey: keycloak-db-password
+  primary:
+    persistence:
+      enabled: true
+      size: 8Gi
