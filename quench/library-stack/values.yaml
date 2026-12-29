@@ -1,0 +1,77 @@
+# Kavita for the books, Keycloak for the sign-in. Set the two addresses and the address of the first person.
+#
+# The objects that the parts share have fixed names (library-stack-*), so install the stack once per namespace.
+global:
+  library:
+    host: ""                 # Kavita, for example books.example.com
+    signInHost: ""           # Keycloak, for example login.example.com
+    # The first person, made in Keycloak with a generated password, and the admin of Kavita. Required.
+    email: ""
+    firstname: First
+    lastname: Person
+
+# Both addresses, with https.
+ingress:
+  enabled: true
+  className: ""
+  annotations: {}               # for example cert-manager.io/cluster-issuer: letsencrypt
+  tlsSecretName: kavita-tls   # one certificate for both hosts
+
+kavita:
+  media:
+    existingClaim: ""        # a volume with your books, mounted read-only at /media
+  admin:
+    # The first person takes over the admin account of Kavita at the first sign-in, by this address
+    email: "{{ .Values.global.library.email | lower }}"
+  settings:
+    ASPNETCORE_FORWARDEDHEADERS_ENABLED: "true"   # https, as the Ingress says
+  openid:
+    enabled: true
+    name: Keycloak
+    serverUrl: "https://{{ .Values.global.library.signInHost }}/realms/library"
+    clientId: kavita
+    existingSecret: library-stack
+  extraEnvVars:
+    # your own certificate authority, if you made the Secret library-stack-ca with the key ca.crt
+    - { name: SSL_CERT_DIR, value: "/etc/ssl/certs:/trusted-ca" }
+  extraVolumes:
+    - name: trusted-ca
+      secret:
+        secretName: library-stack-ca
+        optional: true
+  extraVolumeMounts:
+    - { name: trusted-ca, mountPath: /trusted-ca, readOnly: true }
+
+keycloak:
+  args: ["--import-realm"]
+  extraEnvVarsCM: library-stack-keycloak
+  production:
+    proxyHeaders: xforwarded
+  extraVolumes:
+    - name: realm
+      secret:
+        secretName: library-stack
+        items: [{ key: library-realm.json, path: library-realm.json }]
+  extraVolumeMounts:
+    - { name: realm, mountPath: /data/import, readOnly: true }
+  postgresql:
+    enabled: false
+  externalDatabase:
+    host: library-stack-keycloak-db
+    database: keycloak
+    user: kcadmin
+  db:
+    existingSecret: library-stack
+    existingSecretPasswordKey: keycloak-db-password
+
+keycloakdb:
+  fullnameOverride: library-stack-keycloak-db
+  auth:
+    username: kcadmin
+    database: keycloak
+    existingSecret: library-stack
+    existingSecretPasswordKey: keycloak-db-password
+  primary:
+    persistence:
+      enabled: true
+      size: 8Gi
