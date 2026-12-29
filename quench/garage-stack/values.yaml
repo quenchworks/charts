@@ -1,0 +1,75 @@
+# LubeLogger for the vehicles, Keycloak for the sign-in. Set the two addresses and the address of the first person.
+#
+# The objects that the parts share have fixed names (garage-stack-*), so install the stack once per namespace.
+global:
+  garage:
+    host: ""                 # LubeLogger, for example garage.example.com
+    signInHost: ""           # Keycloak, for example login.example.com
+    # The first person, made in Keycloak with a generated password, and the admin of LubeLogger. Required.
+    email: ""
+    firstname: First
+    lastname: Person
+
+# Both addresses, with https.
+ingress:
+  enabled: true
+  className: ""
+  annotations: {}               # for example cert-manager.io/cluster-issuer: letsencrypt
+  tlsSecretName: lubelogger-tls   # one certificate for both hosts
+
+lubelogger:
+  # admin and the password in the Secret <release>-lubelogger work beside Keycloak, also when it is away
+  settings:
+    LUBELOGGER_DOMAIN: "https://{{ .Values.global.garage.host }}"
+    # Whoever signs in with this address is the admin. Only the admin of Keycloak can change addresses there.
+    DefaultReminderEmail: "{{ .Values.global.garage.email | lower }}"
+    EnableRootUserOIDC: "true"
+    OpenIDConfig__Name: Keycloak
+    OpenIDConfig__ClientId: lubelogger
+    OpenIDConfig__Scope: openid email
+    OpenIDConfig__AuthURL: "https://{{ .Values.global.garage.signInHost }}/realms/garage/protocol/openid-connect/auth"
+    OpenIDConfig__RedirectURL: "https://{{ .Values.global.garage.host }}/Login/RemoteAuth"
+    OpenIDConfig__LogOutURL: "https://{{ .Values.global.garage.signInHost }}/realms/garage/protocol/openid-connect/logout"
+    # LubeLogger asks Keycloak inside the cluster
+    OpenIDConfig__TokenURL: "http://{{ .Release.Name }}-keycloak:8080/realms/garage/protocol/openid-connect/token"
+    OpenIDConfig__JwksURL: "http://{{ .Release.Name }}-keycloak:8080/realms/garage/protocol/openid-connect/certs"
+    OpenIDConfig__ValidateState: "true"
+    OpenIDConfig__UsePKCE: "true"
+    OpenIDConfig__AutoGenerateTokens: "true"   # people make their account at the first sign-in, without an invitation
+  extraEnvVars:
+    - name: OpenIDConfig__ClientSecret
+      valueFrom: { secretKeyRef: { name: garage-stack, key: client-secret } }
+
+keycloak:
+  args: ["--import-realm"]
+  extraEnvVarsCM: garage-stack-keycloak
+  production:
+    proxyHeaders: xforwarded
+  extraVolumes:
+    - name: realm
+      secret:
+        secretName: garage-stack
+        items: [{ key: garage-realm.json, path: garage-realm.json }]
+  extraVolumeMounts:
+    - { name: realm, mountPath: /data/import, readOnly: true }
+  postgresql:
+    enabled: false
+  externalDatabase:
+    host: garage-stack-keycloak-db
+    database: keycloak
+    user: kcadmin
+  db:
+    existingSecret: garage-stack
+    existingSecretPasswordKey: keycloak-db-password
+
+keycloakdb:
+  fullnameOverride: garage-stack-keycloak-db
+  auth:
+    username: kcadmin
+    database: keycloak
+    existingSecret: garage-stack
+    existingSecretPasswordKey: keycloak-db-password
+  primary:
+    persistence:
+      enabled: true
+      size: 8Gi
