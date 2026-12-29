@@ -5,7 +5,7 @@ replacement for Flowise (archived upstream on 2026-08-13). The images build the 
 the migrations from source on Wolfi and run them on Bun; they run as uid 1001 on a read-only root filesystem and are
 CVE-gated at build, cosign-signed and pinned by digest. They keep upstream's better-auth 1.6.27 (the fixed 1.7 line
 breaks the build); its advisories need plugins and settings Sim does not use, and the image's
-[VEX](https://quench-works.com/vex/sim/2026-11-18) records the evidence for each.
+[VEX](https://quench-works.com/vex/sim/) records the evidence for each.
 
 The chart runs:
 
