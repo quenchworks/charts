@@ -2,7 +2,7 @@
 # dispatch after every green build; realtime and migrations move with it. Never a tag.
 image:
   repository: ghcr.io/quenchworks/images/sim
-  digest: "sha256:4aa472db254d6fdf5304f9990c986b4be4af930037079e6f63350cf1e642060d"
+  digest: "sha256:64683ceb30d11b596e175e4acc0cb5a456edee1b83b79888c4846e56f2c8718b"
   pullPolicy: IfNotPresent
 
 nameOverride: ""
@@ -13,11 +13,22 @@ nameOverride: ""
 baseUrl: ""
 socketUrl: ""
 
-# Sessions and workflows live in PostgreSQL: more app replicas are fine. Set REDIS_URL (settings) before running more
-# than one realtime replica, so rooms are shared.
+# Sessions and workflows live in PostgreSQL. More than one app replica needs shared uploads: accessModes ReadWriteMany
+# below, or S3 (settings).
 replicaCount: 1
+# The uploads volume is ReadWriteOnce by default, so the old pod stops before the new one starts.
 updateStrategy:
   type: RollingUpdate
+  rollingUpdate: { maxSurge: 0, maxUnavailable: 1 }
+
+# Files users upload (knowledge bases, attachments), unless S3, Azure Blob or Google Cloud Storage is set in settings.
+persistence:
+  enabled: true           # false: uploads are lost when the pod restarts
+  existingClaim: ""
+  storageClass: ""
+  accessModes: ["ReadWriteOnce"]
+  size: 10Gi
+  annotations: {}
 
 # BETTER_AUTH_SECRET, ENCRYPTION_KEY, INTERNAL_API_SECRET and CRON_SECRET, generated into the Secret <fullname> and kept
 # on upgrade. ENCRYPTION_KEY encrypts stored credentials: losing it loses them, so back the Secret up.
@@ -29,7 +40,7 @@ secret:
 migrations:
   image:
     repository: ghcr.io/quenchworks/images/sim-migrations
-    digest: "sha256:f453c3ebaaf03387a09b064b8d7fc1f89880f38cdd8471d5f8fad740f7ded46f"
+    digest: "sha256:c46a6bc38e99273d1e812b83a0f37c5b1c9462822cf98dd2d15d3e4e437f6a67"
   resources:
     requests: { cpu: 50m, memory: 128Mi }
     limits: { cpu: "1", memory: 512Mi }
@@ -39,7 +50,7 @@ realtime:
   enabled: true
   image:
     repository: ghcr.io/quenchworks/images/sim-realtime
-    digest: "sha256:f9e84921ba439323aa1a9b3b21141273204af92188db4e9a9e0487954a0275b3"
+    digest: "sha256:2c986458fb4dc03cf3769ff482b9480094968282d8841a38b6b52e66cb5a98d2"
   replicaCount: 1
   port: 3002
   resources:
@@ -53,23 +64,26 @@ cronjobs:
   jobs:
     every-minute:
       schedule: "*/1 * * * *"
-      paths: [/api/schedules/execute, /api/resume/poll, /api/webhooks/outbox/process, /api/cron/fold-table-row-changes,
-        /api/cron/knowledge-projection, /api/cron/workspace-file-search-dispatch, /api/webhooks/poll/gmail,
-        /api/webhooks/poll/outlook, /api/webhooks/poll/imap, /api/webhooks/poll/rss, /api/webhooks/poll/google-sheets,
-        /api/webhooks/poll/google-drive, /api/webhooks/poll/google-calendar, /api/webhooks/poll/hubspot]
+      paths: [/api/schedules/execute, /api/webhooks/poll/gmail, /api/webhooks/poll/outlook, /api/webhooks/poll/rss,
+        /api/webhooks/poll/imap, /api/webhooks/poll/google-sheets, /api/webhooks/poll/google-drive,
+        /api/webhooks/poll/google-calendar, /api/webhooks/poll/hubspot, /api/webhooks/poll/microsoft-ad,
+        /api/resume/poll, /api/cron/meetings-watchdog, /api/webhooks/outbox/process,
+        /api/cron/workspace-file-search-dispatch, /api/cron/knowledge-projection, /api/cron/fold-table-row-changes,
+        /api/cron/usage-rollup]
     every-5-minutes:
       schedule: "*/5 * * * *"
       paths: [/api/knowledge/connectors/sync, /api/knowledge/connectors/member-sync,
-        /api/knowledge/connectors/directory-sync, /api/cron/people-directory-sync, /api/cron/cleanup-session-sandboxes]
+        /api/knowledge/connectors/directory-sync, /api/cron/people-directory-sync,
+        /api/cron/cleanup-session-sandboxes]
     every-15-minutes:
       schedule: "*/15 * * * *"
-      paths: [/api/workspace-events/poll, /api/cron/cleanup-table-row-ttl]
+      paths: [/api/workspace-events/poll, /api/cron/run-data-drains, /api/cron/cleanup-table-row-ttl]
     every-30-minutes:
       schedule: "*/30 * * * *"
       paths: [/api/cron/cleanup-stale-executions]
     hourly:
       schedule: "0 * * * *"
-      paths: [/api/cron/cleanup-oauth-tokens, /api/cron/run-data-drains, /api/cron/reconcile-billing-seats]
+      paths: [/api/cron/reconcile-billing-seats, /api/cron/cleanup-oauth-tokens]
     hourly-17:
       schedule: "17 * * * *"
       paths: [/api/cron/scim-reconcile]
@@ -88,13 +102,43 @@ cronjobs:
     daily-5:
       schedule: "0 5 * * *"
       paths: [/api/webhooks/cleanup/idempotency]
+    every-2-minutes:
+      schedule: "*/2 * * * *"
+      paths: [/api/cron/activity-rollup]
+    daily-15:
+      schedule: "0 15 * * *"
+      paths: [/api/cron/inactive-workspace-report]
+    daily-4-15:
+      schedule: "15 4 * * *"
+      paths: [/api/cron/cleanup-meetings]
+    hourly-20:
+      schedule: "20 * * * *"
+      paths: [/api/cron/cleanup-credential-group-links]
+    daily-15-25:
+      schedule: "25 15 * * *"
+      paths: [/api/cron/unused-document-review]
+    hourly-30:
+      schedule: "30 * * * *"
+      paths: [/api/cron/cleanup-source-staging]
+    hourly-40:
+      schedule: "40 * * * *"
+      paths: [/api/cron/cleanup-detached-connectors]
+    daily-4-45:
+      schedule: "45 4 * * *"
+      paths: [/api/cron/cleanup-activity-history]
+    daily-4-50:
+      schedule: "50 4 * * *"
+      paths: [/api/cron/archive-retired-workspaces]
+    hourly-55:
+      schedule: "55 * * * *"
+      paths: [/api/cron/expire-access-requests]
   resources:
     requests: { cpu: 10m, memory: 64Mi }
     limits: { cpu: 500m, memory: 256Mi }
 
 # The bundled QuenchWorks PostgreSQL (it ships pgvector). auth.username is the server's initdb superuser, which the
 # migrations need for CREATE EXTENSION vector; username and database must differ from each other.
-# Realtime needs Redis (REDIS_URL) since Sim 0.9.66. The bundled QuenchWorks valkey subchart supplies it:
+# The app and realtime need Redis (REDIS_URL) since Sim 0.9.66. The bundled QuenchWorks valkey subchart supplies it:
 # REDIS_URL is built from its Service and its generated password. Turn it off and set REDIS_URL in
 # settings to use your own Redis.
 valkey:

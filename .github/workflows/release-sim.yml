@@ -80,10 +80,13 @@ jobs:
           kubectl create job cron-gate --from=cronjob/rtest-sim-every-minute
           kubectl wait --for=condition=complete job/cron-gate --timeout=300s || { kubectl logs job/cron-gate; echo "the cron job failed"; exit 1; }
           kubectl logs job/cron-gate
+          # uploads live on the volume: a file written before the restart is there after it
+          kubectl exec deploy/rtest-sim -c sim -- /usr/bin/bun -e 'await Bun.write("/app/apps/sim/uploads/gate.txt", "kept")'
           # the account and session (PostgreSQL) survive a pod restart; the secrets survive an upgrade
           kubectl delete pod -l app.kubernetes.io/instance=rtest,app.kubernetes.io/name=sim --wait=true
           kubectl rollout status deployment/rtest-sim --timeout=300s
           fwd kept
+          kubectl exec deploy/rtest-sim -c sim -- /usr/bin/bun -e 'process.exit((await Bun.file("/app/apps/sim/uploads/gate.txt").text()) === "kept" ? 0 : 1)' || { echo "the uploaded file did not survive"; exit 1; }
           helm upgrade rtest "${CHART_DIR}" -f "${CHART_DIR}/ci/default-values.yaml" --wait --timeout 15m
           [ "$(sec encryption-key)" = "$EK" ] || { echo "ENCRYPTION_KEY changed on upgrade"; exit 1; }
           kubectl rollout status deployment/rtest-sim --timeout=300s
