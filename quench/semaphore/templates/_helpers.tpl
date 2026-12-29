@@ -32,7 +32,7 @@
 - { name: SEMAPHORE_TLS_KEY_FILE, value: /tls/tls.key }
 {{- end }}
 {{- range $k, $v := .Values.settings }}
-- { name: {{ $k }}, value: {{ $v | quote }} }
+- { name: {{ $k }}, value: {{ tpl (toString $v) $ | quote }} }
 {{- end }}
 {{ include "quench-common.extraEnvVars" . }}
 {{- end -}}

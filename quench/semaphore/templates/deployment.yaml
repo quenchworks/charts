@@ -18,7 +18,7 @@ spec:
     metadata:
       annotations:
         # Semaphore reads its settings from the environment at start: a change rolls the pods
-        checksum/config: {{ toJson (list .Values.admin .Values.settings .Values.tls) | sha256sum }}
+        checksum/config: {{ list (toJson (list .Values.admin .Values.externalAdmin .Values.tls)) (include "semaphore.env" .) | toJson | sha256sum }}
         {{- with .Values.podAnnotations }}
         {{- toYaml . | nindent 8 }}
         {{- end }}
@@ -39,13 +39,27 @@ spec:
             {{- include "quench-common.containerSecurityContext" . | nindent 12 }}
           command: ["/bin/sh", "-c"]
           args:
-            - semaphore user get --no-config --login "$ADMIN_LOGIN" >/dev/null 2>&1 ||
-              semaphore user add --no-config --admin --login "$ADMIN_LOGIN" --name "$ADMIN_NAME" --email "$ADMIN_EMAIL" --password "$ADMIN_PASSWORD"
+            - |
+              set -e
+              semaphore user get --no-config --login "$ADMIN_LOGIN" >/dev/null 2>&1 ||
+                semaphore user add --no-config --admin --login "$ADMIN_LOGIN" --name "$ADMIN_NAME" --email "$ADMIN_EMAIL" --password "$ADMIN_PASSWORD"
+            {{- if .Values.externalAdmin.email }}
+              semaphore user get --no-config --login "$EXTERNAL_LOGIN" --email "$EXTERNAL_EMAIL" >/dev/null 2>&1 ||
+                semaphore user add --no-config --external --admin --login "$EXTERNAL_LOGIN" --name "$EXTERNAL_NAME" --email "$EXTERNAL_EMAIL"
+            {{- end }}
           env:
             {{- include "semaphore.secretEnv" . | nindent 12 }}
             - { name: ADMIN_LOGIN, value: {{ .Values.admin.username | quote }} }
             - { name: ADMIN_NAME, value: {{ .Values.admin.name | quote }} }
             - { name: ADMIN_EMAIL, value: {{ .Values.admin.email | quote }} }
+            {{- with .Values.externalAdmin }}
+            {{- if .email }}
+            {{- $email := tpl .email $ }}
+            - { name: EXTERNAL_EMAIL, value: {{ $email | quote }} }
+            - { name: EXTERNAL_LOGIN, value: {{ tpl .username $ | default $email | quote }} }
+            - { name: EXTERNAL_NAME, value: {{ tpl .name $ | default $email | quote }} }
+            {{- end }}
+            {{- end }}
           resources:
             {{- toYaml .Values.resources | nindent 12 }}
           volumeMounts:
@@ -83,6 +97,9 @@ spec:
           volumeMounts:
             - name: tmp
               mountPath: /tmp
+            # Ansible (plays on localhost), OpenTofu and Git write into the home folder
+            - name: home
+              mountPath: /home/semaphore
             - name: data
               mountPath: /var/lib/semaphore
             {{- include "quench-common.tls.volumeMount" . | nindent 12 }}
@@ -90,6 +107,8 @@ spec:
         {{- include "quench-common.sidecars" . | nindent 8 }}
       volumes:
         - name: tmp
+          emptyDir: {}
+        - name: home
           emptyDir: {}
         - name: data
           {{- if .Values.persistence.enabled }}

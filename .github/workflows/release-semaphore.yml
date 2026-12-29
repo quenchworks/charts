@@ -6,6 +6,7 @@ on:
     paths:
       - "quench/semaphore/**"
       - ".github/workflows/release-semaphore.yml"
+      - "scripts/semaphore-tasks.sh"
   workflow_dispatch:
 
 permissions:
@@ -54,8 +55,15 @@ jobs:
             [ "$(login wrong-password-1)" = 401 ] || { echo "a wrong password was not refused"; return 1; }
             c=$(login quench-ci-admin-pass); [ "$c" = 204 ] || [ "$c" = 200 ] || { echo "admin login answered $c"; return 1; }
             curl -ksf -b /tmp/jar ${B:-$W}/api/user | grep -q '"username":"admin"' || { echo "/api/user did not return the admin"; return 1; }
+            curl -ksf -b /tmp/jar ${B:-$W}/api/users | jq -e '[.[]|select(.email=="first@rtest.example" and .admin and .external)]|length==1' >/dev/null || { echo "no external admin, or more than one"; return 1; }
           }
           fwd gate
+          # it runs real tasks, not only its own pages
+          r=rtest w=$W tmp="$(mktemp -d)"
+          fail() { echo "::error::$1"; exit 1; }
+          does() { local want="$1" code; shift 2; code="$(curl -s -o "$tmp/r" -w '%{http_code}' -b /tmp/jar -H 'Content-Type: application/json' "$@")"; [ "$code" = "$want" ] || fail "$code instead of $want for ${*: -1}: $(cut -c1-300 "$tmp/r")"; }
+          tasks() { . scripts/semaphore-tasks.sh; }
+          fwd tasks
           # SQLite on the PVC: the admin must survive a pod restart (and the init container must not re-add it)
           kubectl delete pod -l app.kubernetes.io/instance=rtest --wait=true
           kubectl rollout status deployment/rtest-semaphore --timeout=300s
@@ -66,7 +74,7 @@ jobs:
           B=https://127.0.0.1:3000
           tlsgate() { ! curl -fsS -o /dev/null $W/api/ping 2>/dev/null || { echo "plain HTTP still answers with tls.enabled"; return 1; }; gate; }
           fwd tlsgate
-          echo "semaphore: generated admin enforced, kept across a pod restart and a native-TLS upgrade: ok"
+          echo "semaphore: generated admin enforced, a playbook, a script and OpenTofu run, kept across a pod restart and a native-TLS upgrade: ok"
 
       # A failed install gate otherwise reports only "Progress deadline exceeded",
       # which says a pod never became ready and nothing about why: helm --wait
