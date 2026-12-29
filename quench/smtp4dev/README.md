@@ -26,6 +26,16 @@ settings:
 extraEnvVarsSecret: smtp4dev-users   # keys ServerOptions__Users__0__Username and ServerOptions__Users__0__Password
 ```
 
+## Behind a proxy
+
+smtp4dev 3.22 refuses changes that come from other websites, so it has to know its own address. If your proxy changes the `Host`
+header, name the address you open in the browser. Without it, live updates may be slower, and over plain HTTP deleting mail is refused:
+
+```yaml
+settings:
+  ServerOptions__PublicOrigin: https://mail-test.example.com
+```
+
 ## Configuration
 
 | Value | Default | Notes |
