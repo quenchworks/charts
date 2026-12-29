@@ -70,7 +70,17 @@ jobs:
           kubectl delete pod -l app.kubernetes.io/instance=rtest --wait=true
           kubectl rollout status deployment/rtest-lubelogger --timeout=300s
           fwd check
-          echo "lubelogger: version, garage page, vehicle added through the API and kept across upgrade and restart: ok"
+          # the sign-in, switched on as in Settings: strangers stay out, and the health checks go on working
+          on() { ready; curl -fsS -o /dev/null -d 'credentials[UserName]=me&credentials[Password]=My-Pass-2026' $W/Login/CreateLoginCreds; }
+          closed() {
+            local c; c=$(curl -s -o /dev/null -w '%{http_code}' $W/api/vehicles); [ "$c" = 401 ] || { echo "a stranger gets $c"; return 1; }
+            grep -q Quenchmobile <<<"$(curl -fsS -u me:My-Pass-2026 $W/api/vehicles)" || { echo "no vehicle with the password"; return 1; }
+          }
+          fwd on
+          sleep 60
+          [ "$(kubectl get pod -l app.kubernetes.io/instance=rtest -o jsonpath='{.items[0].status.containerStatuses[0].ready} {.items[0].status.containerStatuses[0].restartCount}')" = "true 0" ] || { echo "the pod does not stay ready with the sign-in on"; exit 1; }
+          fwd closed
+          echo "lubelogger: version, garage page, vehicle added through the API and kept across upgrade and restart, sign-in: ok"
 
       - name: Why the install gate failed
         if: failure()
