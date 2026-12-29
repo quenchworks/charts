@@ -19,7 +19,7 @@ spec:
     metadata:
       annotations:
         # LubeLogger reads its settings at start: a change rolls the pods
-        checksum/config: {{ toJson (list (include "lubelogger.env" .) .Values.externalDatabase) | sha256sum }}
+        checksum/config: {{ toJson (list (include "lubelogger.env" .) .Values.externalDatabase .Values.auth) | sha256sum }}
         {{- with .Values.podAnnotations }}
         {{- toYaml . | nindent 8 }}
         {{- end }}
@@ -65,11 +65,25 @@ spec:
               mountPath: /tmp
             - name: data
               mountPath: /App/data
+            {{- if include "lubelogger.loginSecret" . }}
+            - name: login
+              mountPath: /run/lubelogger
+              readOnly: true
+            {{- end }}
             {{- include "quench-common.extraVolumeMounts" . | nindent 12 }}
         {{- include "quench-common.sidecars" . | nindent 8 }}
       volumes:
         - name: tmp
           emptyDir: {}
+        {{- with include "lubelogger.loginSecret" . }}
+        - name: login
+          secret:
+            secretName: {{ . }}
+            items:
+              - { key: EnableAuth, path: EnableAuth }
+              - { key: UserNameHash, path: UserNameHash }
+              - { key: UserPasswordHash, path: UserPasswordHash }
+        {{- end }}
         - name: data
           {{- if .Values.persistence.enabled }}
           persistentVolumeClaim:

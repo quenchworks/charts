@@ -6,6 +6,7 @@ on:
     paths:
       - "quench/lubelogger/**"
       - ".github/workflows/release-lubelogger.yml"
+      - "scripts/gate-lubelogger.sh"
   workflow_dispatch:
 
 permissions:
@@ -42,45 +43,7 @@ jobs:
           helm template "${CHART_DIR}" -f "${CHART_DIR}/ci/default-values.yaml" >/dev/null
 
       - name: Install gate (kind)
-        run: |
-          set -o pipefail
-          helm install rtest "${CHART_DIR}" -f "${CHART_DIR}/ci/default-values.yaml" --wait --timeout 8m
-          kubectl rollout status deployment/rtest-lubelogger --timeout=300s
-          [ "$(kubectl get pod -l app.kubernetes.io/instance=rtest -o jsonpath='{.items[0].spec.securityContext.runAsUser}')" = 1001 ]
-          VER="$(awk '/^appVersion:/{gsub(/"/,"",$2); print $2; exit}' "${CHART_DIR}/Chart.yaml")"
-          W=http://127.0.0.1:8080
-          fwd() { kubectl port-forward svc/rtest-lubelogger 8080:8080 >/tmp/pf.log 2>&1 & local pf=$!; sleep 3; local rc=0; "$@" || rc=$?; kill $pf 2>/dev/null || true; return $rc; }
-          ready() { for _ in $(seq 1 30); do curl -fsS -o /dev/null $W/api/version && return 0; sleep 1; done; return 1; }
-          add() {
-            ready
-            grep -qF "\"$VER\"" <<<"$(curl -fsS $W/api/version)" || { echo "version is not $VER"; return 1; }
-            grep -q '<html' <<<"$(curl -fsS $W/)" || { echo "the garage page is not served"; return 1; }
-            local c; c=$(curl -s -o /tmp/add.json -w '%{http_code}' -H 'content-type: application/json' \
-              -d '{"Year":"2019","Make":"Quenchmobile","Model":"Gate","Identifier":"LicensePlate","LicensePlate":"QW-GATE","FuelType":"Gasoline"}' $W/api/vehicles/add)
-            [ "$c" = 200 ] || { echo "add vehicle: $c $(cat /tmp/add.json)"; return 1; }
-          }
-          check() {
-            ready
-            grep -q Quenchmobile <<<"$(curl -fsS $W/api/vehicles)" || { echo "the vehicle is not listed"; return 1; }
-          }
-          fwd add
-          fwd check
-          # the vehicle survives an upgrade and a pod restart (LiteDB on the PVC)
-          helm upgrade rtest "${CHART_DIR}" -f "${CHART_DIR}/ci/default-values.yaml" --wait --timeout 8m
-          kubectl delete pod -l app.kubernetes.io/instance=rtest --wait=true
-          kubectl rollout status deployment/rtest-lubelogger --timeout=300s
-          fwd check
-          # the sign-in, switched on as in Settings: strangers stay out, and the health checks go on working
-          on() { ready; curl -fsS -o /dev/null -d 'credentials[UserName]=me&credentials[Password]=My-Pass-2026' $W/Login/CreateLoginCreds; }
-          closed() {
-            local c; c=$(curl -s -o /dev/null -w '%{http_code}' $W/api/vehicles); [ "$c" = 401 ] || { echo "a stranger gets $c"; return 1; }
-            grep -q Quenchmobile <<<"$(curl -fsS -u me:My-Pass-2026 $W/api/vehicles)" || { echo "no vehicle with the password"; return 1; }
-          }
-          fwd on
-          sleep 60
-          [ "$(kubectl get pod -l app.kubernetes.io/instance=rtest -o jsonpath='{.items[0].status.containerStatuses[0].ready} {.items[0].status.containerStatuses[0].restartCount}')" = "true 0" ] || { echo "the pod does not stay ready with the sign-in on"; exit 1; }
-          fwd closed
-          echo "lubelogger: version, garage page, vehicle added through the API and kept across upgrade and restart, sign-in: ok"
+        run: bash scripts/gate-lubelogger.sh "${CHART_DIR}"
 
       - name: Why the install gate failed
         if: failure()
