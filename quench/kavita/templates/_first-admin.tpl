@@ -9,7 +9,7 @@
   env:
     - { name: HOST, value: 127.0.0.1 }
     - { name: PORT, value: "5000" }
-    - { name: ADMIN_EMAIL, value: {{ .Values.admin.email | quote }} }
+    - { name: ADMIN_EMAIL, value: {{ tpl .Values.admin.email . | quote }} }
     - name: ADMIN_PASSWORD
       valueFrom:
         secretKeyRef:
@@ -33,8 +33,20 @@
         echo "Kavita did not answer: $st"; exit 1
       fi
       wget -q -O - --header 'Content-Type: application/json' --post-data "{\"username\":\"admin\",\"password\":\"$pw\"}" "$U/api/account/login" \
-        | grep '"token"' > /dev/null || { echo "admin cannot sign in with the password in the Secret"; exit 1; }
+        > /tmp/admin.json || true
+      grep '"token"' /tmp/admin.json > /dev/null || { echo "admin cannot sign in with the password in the Secret"; exit 1; }
       echo "admin signs in"
+      {{- if .Values.openid.enabled }}
+      # people from the provider get an account at their first sign-in, and their roles come from the provider
+      T="Authorization: Bearer $(sed 's/.*"token":"\([^"]*\)".*/\1/' /tmp/admin.json)"
+      wget -q -O /tmp/settings.json --header "$T" "$U/api/settings"
+      sed -i 's/"provisionAccounts":false/"provisionAccounts":true/; s/"syncUserSettings":false/"syncUserSettings":true/
+        {{ with .Values.openid.rolesClaim }}s|"rolesClaim":"[^"]*"|"rolesClaim":"{{ . }}"|; {{ end }}s|"providerName":"[^"]*"|"providerName":"{{ .Values.openid.name }}"|' /tmp/settings.json
+      wget -q -O - --header 'Content-Type: application/json' --header "$T" --post-file /tmp/settings.json "$U/api/settings" \
+        | grep '"provisionAccounts":true' > /dev/null || { echo "Kavita did not take the sign-in settings"; exit 1; }
+      echo "accounts and roles come from {{ .Values.openid.name }}"
+      {{- end }}
+      rm -f /tmp/admin.json /tmp/settings.json
       )
       [ $? = 0 ] || exit 1
       touch /tmp/.first-admin

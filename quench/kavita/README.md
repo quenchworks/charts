@@ -21,6 +21,37 @@ generated password, and signs in once to prove it works. It leaves an
 installation that already has its administrator alone, so upgrades never reset
 the password.
 
+## Sign-in with OpenID Connect
+
+```yaml
+openid:
+  enabled: true
+  name: Company login
+  serverUrl: https://login.example.com/realms/main   # the issuer, https only
+  clientId: kavita
+  existingSecret: kavita-openid                      # key client-secret
+settings:
+  ASPNETCORE_FORWARDEDHEADERS_ENABLED: "true"        # behind an Ingress with TLS
+```
+
+Register `https://<address of Kavita>/signin-oidc` as the redirect address at the provider. Without the setting for forwarded headers,
+Kavita takes its own address for `http`, and the provider refuses the sign-in.
+
+A new installation then makes an account at the first sign-in and takes the rights from the claim `roles` of the token, each time
+somebody signs in and when a token is renewed:
+
+| Role | What it gives |
+| --- | --- |
+| `Login` | The sign-in. Without it nobody gets an account |
+| `Admin` | Everything |
+| `library-<name>` | The library with that name |
+| `Download`, `Bookmark`, `Read Only`, ... | The rights with these names in Kavita |
+
+`admin` keeps its rights whatever the provider says. Somebody with the verified address `admin.email` takes that account over at the first
+sign-in. An existing installation keeps its own rules, under Settings, OpenID Connect.
+
+The [library-stack](https://quench-works.com/charts/library-stack/) is this with a Keycloak, ready after one install.
+
 ## Your files
 
 `media.existingClaim` is mounted at `/media`, read-only by default, so nothing
@@ -53,6 +84,7 @@ gh attestation verify oci://ghcr.io/quenchworks/images/kavita \
 | `admin.password` | `""` | At least 8 characters. Empty: generated. |
 | `admin.existingSecret` | `""` | A Secret with the key `admin-password`. |
 | `admin.email` | `admin@example.com` | The email of that account. |
+| `openid.*` | off | Sign-in with OpenID Connect, see above. |
 | `persistence.enabled` / `.size` | `true` / `10Gi` | Settings, SQLite database, covers, backups and logs, at `/kavita/config`. |
 | `persistence.existingClaim` | `""` | Use your own claim. |
 | `settings` | `{}` | More environment variables. |
