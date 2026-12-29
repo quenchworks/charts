@@ -23,11 +23,42 @@ helm install errors oci://ghcr.io/quenchworks/charts/glitchtip \
 Open it and sign up; the first account owns its organization. Then set `settings.ENABLE_USER_REGISTRATION: "false"`
 to close sign-up (invitations still work). Point your Sentry SDKs at the DSN a project shows.
 
+## Sign-in with OpenID Connect
+
+GlitchTip keeps its sign-in providers in the database, and upstream has you add them by hand. The chart writes one from your values:
+
+```yaml
+url: https://errors.example.com
+settings:
+  ENABLE_USER_REGISTRATION: "false"
+openid:
+  enabled: true
+  id: sso
+  name: Company login
+  serverUrl: https://login.example.com/realms/main   # the issuer
+  clientId: glitchtip
+  existingSecret: glitchtip-openid                   # key client-secret
+  organization: Team
+  owner:
+    uid: 0f3c1f0e-0000-4000-8000-000000000001        # the "sub" of this person at the provider
+    email: you@example.com
+```
+
+Register `https://errors.example.com/accounts/oidc/sso/login/callback/` as the redirect address at the provider.
+
+**Everybody whom the provider lets in joins the organization** as a member, also when sign-up is closed. Limit who may use the client at
+the provider if that is too many. The owner is set before GlitchTip answers, and is its superuser too; without `openid.owner`, the first
+person who signs in owns the organization. When the provider does not answer, the owner can use the password in the Secret of the release
+(key `owner-password`).
+
+The [error-tracking-stack](https://quench-works.com/charts/error-tracking-stack/) is this with a Keycloak, ready after one install.
+
 ## Configuration
 
 | Key | Default | What it does |
 |---|---|---|
 | `url` | `http://localhost:8000` | `GLITCHTIP_DOMAIN`: the address people and SDKs use (DSNs, email links, CORS) |
+| `openid.*` | off | Sign-in with OpenID Connect, see above |
 | `secret.existingSecret` | `""` | A Secret with `secret-key` instead of a generated one |
 | `persistence.*` | 5Gi RWO | Uploads (debug files, source maps); a RWO volume switches the Deployment to Recreate |
 | `postgresql.enabled` | `true` | The bundled PostgreSQL; or `externalDatabase.existingSecret` with a `DATABASE_URL` |

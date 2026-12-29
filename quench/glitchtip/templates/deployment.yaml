@@ -33,9 +33,46 @@ spec:
       securityContext:
         {{- include "quench-common.podSecurityContext" . | nindent 8 }}
       {{- include "quench-common.podSpecFields" . | nindent 6 }}
-      {{- with .Values.initContainers }}
+      {{- if or .Values.initContainers .Values.openid.enabled }}
       initContainers:
+        {{- with .Values.initContainers }}
         {{- toYaml . | nindent 8 }}
+        {{- end }}
+        {{- with .Values.openid }}
+        {{- if .enabled }}
+        # The provider and the first owner are rows in the database. They are there before anybody can open GlitchTip.
+        - name: openid
+          image: {{ include "quench-common.image" $ }}
+          imagePullPolicy: {{ $.Values.image.pullPolicy }}
+          securityContext:
+            {{- include "quench-common.containerSecurityContext" $ | nindent 12 }}
+          command: ["/bin/sh", "-c", 'until python manage.py init_database; do sleep 3; done; exec python manage.py shell -c "$OPENID_SETUP"']
+          env:
+            {{- include "glitchtip.env" $ | nindent 12 }}
+            {{- include "quench-common.extraEnvVars" $ | nindent 12 }}
+            - { name: OPENID_ID, value: {{ .id | quote }} }
+            - { name: OPENID_NAME, value: {{ .name | quote }} }
+            - { name: OPENID_SERVER_URL, value: {{ tpl (required "set openid.serverUrl" .serverUrl) $ | quote }} }
+            - { name: OPENID_CLIENT_ID, value: {{ required "set openid.clientId" .clientId | quote }} }
+            - name: OPENID_CLIENT_SECRET
+              valueFrom: { secretKeyRef: { name: {{ required "set openid.existingSecret" .existingSecret }}, key: {{ .existingSecretKey }} } }
+            - { name: OPENID_ORGANIZATION, value: {{ required "set openid.organization" .organization | quote }} }
+            - { name: OPENID_OWNER_UID, value: {{ tpl .owner.uid $ | quote }} }
+            - { name: OPENID_OWNER_EMAIL, value: {{ if .owner.uid }}{{ tpl (required "openid.owner.uid needs openid.owner.email" .owner.email) $ | lower | quote }}{{ else }}""{{ end }} }
+            - name: OPENID_OWNER_PASSWORD
+              valueFrom: { secretKeyRef: { name: {{ include "glitchtip.secretName" $ }}, key: owner-password, optional: true } }
+            - name: OPENID_SETUP
+              value: |
+                {{- $.Files.Get "files/openid.py" | nindent 16 }}
+          {{- include "quench-common.envFrom" $ | nindent 10 }}
+          resources:
+            {{- toYaml $.Values.resources | nindent 12 }}
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+            {{- include "quench-common.extraVolumeMounts" $ | nindent 12 }}
+        {{- end }}
+        {{- end }}
       {{- end }}
       containers:
         - name: glitchtip

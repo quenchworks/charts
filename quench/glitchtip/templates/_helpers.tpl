@@ -17,7 +17,7 @@
 - name: SECRET_KEY
   valueFrom:
     secretKeyRef: { name: {{ include "glitchtip.secretName" . }}, key: secret-key }
-- { name: GLITCHTIP_DOMAIN, value: {{ .Values.url | quote }} }
+- { name: GLITCHTIP_DOMAIN, value: {{ tpl .Values.url . | quote }} }
 {{- if .Values.postgresql.enabled }}
 - name: DB_PASSWORD
   valueFrom:
@@ -43,6 +43,6 @@
 - { name: VALKEY_URL, value: "" }
 {{- end }}
 {{- range $k, $v := .Values.settings }}
-- { name: {{ $k }}, value: {{ $v | quote }} }
+- { name: {{ $k }}, value: {{ tpl (toString $v) $ | quote }} }
 {{- end }}
 {{- end -}}
