@@ -15,8 +15,15 @@ helm install zoraxy oci://ghcr.io/quenchworks/charts/zoraxy
 kubectl port-forward svc/zoraxy-zoraxy 8000:8000
 ```
 
-Open http://127.0.0.1:8000 and create the admin account straight away: on an empty install the
-first visitor becomes the admin. Keep the admin port off the internet; only the proxy port needs
+Open http://127.0.0.1:8000 and sign in as `admin`, the account that the chart creates before the
+server takes a visitor. Its password:
+
+```bash
+kubectl get secret zoraxy-zoraxy -o jsonpath='{.data.password}' | base64 -d
+```
+
+An account that is already there stays as it is. Set your own with `auth.username` and
+`auth.password`, or `auth.existingSecret` (key `password`). Keep the admin port off the internet; only the proxy port needs
 to be exposed (a LoadBalancer Service or an Ingress pointing at it).
 
 ## Ports

@@ -45,6 +45,10 @@ spec:
             {{- include "quench-common.containerSecurityContext" . | nindent 12 }}
           env:
             {{- include "dockge.env" . | nindent 12 }}
+            - { name: FIRST_ADMIN_USER, value: {{ .Values.auth.username | quote }} }
+            - name: FIRST_ADMIN_PASSWORD
+              valueFrom:
+                secretKeyRef: { name: {{ include "dockge.secretName" . }}, key: password }
             {{- include "quench-common.extraEnvVars" . | nindent 12 }}
           {{- include "quench-common.envFrom" . | nindent 10 }}
           ports:
@@ -59,7 +63,27 @@ spec:
           startupProbe:
             {{- toYaml . | nindent 12 }}
           {{- end }}
-          {{- include "quench-common.lifecycleHooks" . | nindent 10 }}
+          # The admin is made through Dockge's own setup call before the Pod can be ready: the Service sends no visitor to a
+          # server that still waits for its first user. A server that has one says so, and keeps it.
+          lifecycle:
+            {{- if (.Values.lifecycleHooks | default dict).postStart }}
+            {{- fail "lifecycleHooks.postStart is taken: the chart creates the first admin there" }}
+            {{- end }}
+            {{- with .Values.lifecycleHooks }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+            postStart:
+              exec:
+                command:
+                  - /usr/bin/node
+                  - -e
+                  - |
+                    const s = require("/app/node_modules/socket.io-client").io("ws://127.0.0.1:5001", { transports: ["websocket"] });
+                    s.on("connect", () => s.emit("setup", process.env.FIRST_ADMIN_USER, process.env.FIRST_ADMIN_PASSWORD, (r) => {
+                      if (r.ok || String(r.msg).includes("has been initialized")) process.exit(0);
+                      console.error("the first admin was refused: " + r.msg); process.exit(1);
+                    }));
+                    setTimeout(() => { console.error("Dockge did not answer in five minutes"); process.exit(1); }, 300000);
           resources:
             {{- toYaml .Values.resources | nindent 12 }}
           volumeMounts:

@@ -8,3 +8,7 @@
 {{- define "zoraxy.claimName" -}}
 {{- default (printf "%s-data" (include "quench-common.fullname" .)) .Values.persistence.existingClaim -}}
 {{- end -}}
+
+{{- define "zoraxy.secretName" -}}
+{{- .Values.auth.existingSecret | default (include "quench-common.fullname" .) -}}
+{{- end -}}

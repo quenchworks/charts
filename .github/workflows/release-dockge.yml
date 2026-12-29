@@ -53,6 +53,20 @@ jobs:
           [ "$(kubectl exec "$(pod)" -- node -p "require('/app/package.json').version")" = "$VER" ] || { echo "version is not $VER"; exit 1; }
           kubectl exec "$(pod)" -- node -e "require('fs').statSync('/app/data/dockge.db'); require('fs').statSync('/app/data/stacks')"
           kubectl exec "$(pod)" -- docker compose version
+          # the chart made the admin: a stranger cannot set one up, the password in the Secret signs in, another does not
+          account() { kubectl exec -i "$(pod)" -- node - <<'JS'
+          const s = require("/app/node_modules/socket.io-client").io("ws://127.0.0.1:5001", { transports: ["websocket"] });
+          const call = (n, ...a) => new Promise((r) => s.emit(n, ...a, r));
+          s.on("connect", async () => {
+            const login = (password) => call("login", { username: "admin", password, token: "" });
+            const setup = await call("setup", "stranger", "stranger123"), bad = await login("wrong123"), good = await login(process.env.FIRST_ADMIN_PASSWORD);
+            console.log("setup", setup.ok, "wrong", bad.ok, "right", good.ok);
+            process.exit(setup.ok || bad.ok || !good.ok ? 1 : 0);
+          });
+          setTimeout(() => process.exit(1), 30000);
+          JS
+          }
+          account
           W=http://127.0.0.1:5001
           fwd() { kubectl port-forward svc/rtest-dockge 5001:5001 >/tmp/pf.log 2>&1 & local pf=$!; sleep 3; local rc=0; "$@" || rc=$?; kill $pf 2>/dev/null || true; return $rc; }
           check() {
@@ -66,6 +80,7 @@ jobs:
           kubectl delete pod -l app.kubernetes.io/instance=rtest --wait=true
           kubectl rollout status deployment/rtest-dockge --timeout=300s
           kubectl exec "$(pod)" -- node -e "require('fs').statSync('/app/data/dockge.db')"
+          account
           if grep -q 'Database migration failed' <<<"$(kubectl logs "$(pod)")"; then echo "migrations failed after the restart"; exit 1; fi
           fwd check
           echo "dockge: uid 1001, version, compose plugin, frontend, socket.io, database kept across upgrade and restart: ok"

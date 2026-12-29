@@ -52,12 +52,19 @@ jobs:
             for i in $(seq 30); do curl -sf -o /dev/null http://127.0.0.1:19898/ && return 0; sleep 1; done
             cat /tmp/br-fwd.log; return 1
           }
-          rpc() { curl -sf -X POST -H 'Content-Type: application/json' --data "$2" "http://127.0.0.1:19898/v1.Backrest/$1"; }
+          PW="$(kubectl -n backup get secret br-backrest -o jsonpath='{.data.password}' | base64 -d)"
+          login() { curl -s -X POST -H 'Content-Type: application/json' --data "{\"username\":\"admin\",\"password\":\"$1\"}" http://127.0.0.1:19898/v1.Authentication/Login | sed -n 's/.*"token":"\([^"]*\)".*/\1/p'; }
+          stranger() { curl -s -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' --data '{}' http://127.0.0.1:19898/v1.Backrest/GetConfig; }
+          rpc() { curl -sf -X POST -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' --data "$2" "http://127.0.0.1:19898/v1.Backrest/$1"; }
           # SetConfig takes the whole config back, as the web UI sends it: one saved without its version fails the next start
           setconfig() { rpc SetConfig "$(rpc GetConfig '{}' | python3 -c "import json,sys; c=json.load(sys.stdin); $1; print(json.dumps(c))")" >/dev/null; }
           fwd
           curl -sf --compressed http://127.0.0.1:19898/ | grep -qi '<!doctype html'
-          setconfig 'c["instance"]="gate"; c["auth"]={"disabled":True}'
+          # the first start is closed already: no account, no config
+          [ "$(stranger)" = 401 ] || { echo "a stranger reads the config: $(stranger)"; exit 1; }
+          [ -z "$(login wrong)" ] || { echo "a wrong password signs in"; exit 1; }
+          TOKEN="$(login "$PW")"; [ -n "$TOKEN" ] || { echo "the password in the Secret does not sign in"; exit 1; }
+          setconfig 'c["instance"]="gate"'
           rpc AddRepo '{"repo":{"id":"local","uri":"/data/repo","password":"gate-pass"}}' >/dev/null
           setconfig 'c["plans"]=[{"id":"gate","repo":"local","paths":["/data"],"excludes":["/data/repo"],"schedule":{"disabled":True}}]'
           rpc Backup '{"value":"gate"}' >/dev/null
@@ -69,6 +76,7 @@ jobs:
           kubectl -n backup rollout status deploy/br-backrest --timeout=180s
           test "$(kubectl -n backup get pod -l app.kubernetes.io/instance=br -o jsonpath='{.items[0].metadata.uid}')" != "$uid"
           fwd
+          [ "$(stranger)" = 401 ]; TOKEN="$(login "$PW")"; [ -n "$TOKEN" ] || { echo "no sign-in after the restart"; exit 1; }
           rpc GetConfig '{}' | grep -q '"gate"'
           rpc ListSnapshots '{"repoId":"local","planId":"gate"}' | grep -q '"/data"'
           kill $FWD

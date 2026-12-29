@@ -31,10 +31,36 @@ spec:
       securityContext:
         {{- include "quench-common.podSecurityContext" . | nindent 8 }}
       {{- include "quench-common.podSpecFields" . | nindent 6 }}
-      {{- with .Values.initContainers }}
       initContainers:
+        # Backrest has no sign-in until its config names a user: write that user before the first start, and never touch
+        # a config that is there
+        - name: first-admin
+          image: {{ printf "%s@%s" .Values.busybox.repository .Values.busybox.digest }}
+          imagePullPolicy: {{ .Values.busybox.pullPolicy }}
+          securityContext:
+            {{- include "quench-common.containerSecurityContext" . | nindent 12 }}
+          env:
+            - { name: ADMIN, value: {{ .Values.auth.username | quote }} }
+            - name: HASH
+              valueFrom:
+                secretKeyRef: { name: {{ include "backrest.secretName" . }}, key: password-bcrypt }
+          command: ["/bin/sh", "-c"]
+          args:
+            - |
+              set -eu
+              if [ -e /data/config.json ]; then echo "config.json is there: nothing to do"; exit 0; fi
+              umask 077
+              printf '{"version":7,"auth":{"users":[{"name":"%s","passwordBcrypt":"%s"}]}}' "$ADMIN" "$HASH" > /data/config.json.new
+              mv /data/config.json.new /data/config.json
+              echo "account $ADMIN written"
+          volumeMounts:
+            - { name: data, mountPath: /data }
+          resources:
+            requests: { cpu: 5m, memory: 8Mi }
+            limits: { cpu: 100m, memory: 32Mi }
+        {{- with .Values.initContainers }}
         {{- toYaml . | nindent 8 }}
-      {{- end }}
+        {{- end }}
       containers:
         # the web UI and API on 9898; config.json and the operation log in /data, restic's cache in /cache
         - name: backrest

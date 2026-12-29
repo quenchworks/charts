@@ -6,3 +6,7 @@
 {{- define "backrest.pvcName" -}}
 {{- .Values.persistence.existingClaim | default (include "quench-common.fullname" .) -}}
 {{- end -}}
+
+{{- define "backrest.secretName" -}}
+{{- .Values.auth.existingSecret | default (include "quench-common.fullname" .) -}}
+{{- end -}}

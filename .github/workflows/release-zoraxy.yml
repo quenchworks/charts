@@ -54,15 +54,19 @@ jobs:
           kubectl port-forward svc/rtest-zoraxy 8000:8000 8443:8443 >/tmp/pf.log 2>&1 &
           pf=$!; sleep 5
           B=http://127.0.0.1:8000; J=/tmp/jar
-          # 1. the panel's CSRF flow over plain HTTP: token from the login page, first admin, login
+          # 1. the panel's CSRF flow over plain HTTP: token from the login page, no second admin for a stranger, login
+          kubectl logs deployment/rtest-zoraxy -c first-admin
+          PW="$(kubectl get secret rtest-zoraxy -o jsonpath='{.data.password}' | base64 -d)"
           curl -fsS -c $J -b $J $B/login.html -o /tmp/login.html
           t="$(sed -n 's/.*name="zoraxy.csrf.Token" content="\([^"]*\)".*/\1/p' /tmp/login.html | head -1)"
           [ -n "$t" ] || { echo "no CSRF token"; kill $pf; exit 1; }
           p() { curl -sS -c $J -b $J -H "Origin: $B" -H "Referer: $B/" "$@"; }
           code="$(p -o /dev/null -w '%{http_code}' -d 'username=admin&password=quench-ci-pass' $B/api/auth/register)"
           [ "$code" = 403 ] || { echo "POST without CSRF token got $code"; kill $pf; exit 1; }
-          [ "$(p -H "X-CSRF-Token: $t" -d 'username=admin&password=quench-ci-pass' $B/api/auth/register)" = '"OK"' ]
-          [ "$(p -H "X-CSRF-Token: $t" -d 'username=admin&password=quench-ci-pass' $B/api/auth/login)" = '"OK"' ]
+          out="$(p -H "X-CSRF-Token: $t" -d 'username=stranger&password=quench-ci-pass' $B/api/auth/register)"
+          [ "$out" != '"OK"' ] || { echo "a stranger made an account"; kill $pf; exit 1; }
+          [ "$(curl -sS $B/api/auth/userCount)" = 1 ] || { echo "not one account"; kill $pf; exit 1; }
+          [ "$(p -H "X-CSRF-Token: $t" -d "username=admin&password=$PW" $B/api/auth/login)" = '"OK"' ]
           # 2. a host rule added through the API, then traffic through the TLS proxy listener
           [ "$(p -H "X-CSRF-Token: $t" -d 'type=host&rootname=gate.local&ep=gate-backend:8000&tls=false' $B/api/proxy/add)" = '"OK"' ]
           for i in $(seq 1 15); do
@@ -75,6 +79,7 @@ jobs:
           # 3. the rule survives a restart (config on the PVC)
           kubectl delete pod -l app.kubernetes.io/name=zoraxy --wait=true
           kubectl rollout status deployment/rtest-zoraxy --timeout=300s
+          kubectl logs deployment/rtest-zoraxy -c first-admin | grep 'an account is there'
           kubectl port-forward svc/rtest-zoraxy 8443:8443 >/tmp/pf.log 2>&1 &
           pf=$!; sleep 8
           out="$(curl -sk --resolve gate.local:8443:127.0.0.1 https://gate.local:8443/ || true)"

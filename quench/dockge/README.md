@@ -13,7 +13,13 @@ helm install dockge oci://ghcr.io/quenchworks/charts/dockge -n dockge --create-n
   --set docker.host=tcp://docker.example.internal:2376
 ```
 
-Open Dockge and create the admin account at once: the first visitor sets it.
+The chart creates the account `admin` before the server takes a visitor. Its password:
+
+```bash
+kubectl get secret -n dockge dockge-dockge -o jsonpath='{.data.password}' | base64 -d
+```
+
+An account that is already there stays as it is.
 
 ## Docker
 
@@ -29,6 +35,8 @@ Dockge needs a Docker daemon; without one it starts and cannot run stacks. Two w
 
 | Value | Default | Notes |
 |---|---|---|
+| `auth.username` / `auth.password` | `admin` / generated | The first account (6 characters or more, letters and digits) |
+| `auth.existingSecret` | `""` | A Secret with the key `password` instead |
 | `docker.host` | `""` | `DOCKER_HOST` of a remote daemon |
 | `docker.socket.enabled` | `false` | Mount the node's Docker socket (hostPath) |
 | `docker.socket.groupId` | `null` | The socket's group id on the node; required with the socket |

@@ -25,3 +25,7 @@ must be the same path on both sides. Without it, stacks live on the data volume.
 - { name: {{ $k }}, value: {{ $v | quote }} }
 {{- end }}
 {{- end -}}
+
+{{- define "dockge.secretName" -}}
+{{- .Values.auth.existingSecret | default (include "quench-common.fullname" .) -}}
+{{- end -}}
