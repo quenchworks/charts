@@ -14,6 +14,7 @@ import (
 
 var netpolAllow = map[string][]string{
 	"haproxy-kubernetes-ingress": {"healthz"}, // kubelet probes only
+	"rauthy":                     {"hql-api"}, // its embedded database: the kubelet probes it, nobody else should reach it
 	"penpot":                     {"backend"}, // people come in through the web app in the same Pod; only the kubelet probes it
 	"argocd":                     {"probe"},
 	"coredns":                    {"health", "ready"},
