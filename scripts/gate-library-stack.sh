@@ -4,7 +4,7 @@
 #   - nobody reads anything or makes an account without Keycloak,
 #   - the first person signs in with the generated password, has to choose a new one, and is the admin of Kavita,
 #   - the admin adds the books as a library and opens a page of one,
-#   - a second person gets an account, sees no library until a role in Keycloak gives it, and cannot manage or download,
+#   - a second person gets an account, sees no library until a role in Keycloak gives it, and manages or downloads only while a role says so,
 #   - somebody without the role Login stays out,
 #   - people, rights and books survive a restart and an upgrade,
 #   - Kavita starts, and the admin gets in with the password from the Secret, while Keycloak is away,
@@ -153,6 +153,15 @@ sees "signed in sam sam@example.com Bookmark,Login" sam sam Books-Read-2026 -
 [ "$(reads sam)" = 200 ] || fail "Sam gets no page"
 does 401 sam $api/Settings
 does 401 sam -d '{}' "$api/Library/scan?libraryId=1"
+does 401 sam "$api/Download/chapter?chapterId=$chapter"
+role() { kc -X "$1" "$realm/users/$sam/role-mappings/realm" -d "[$(kc "$realm/roles/$2")]"; }
+role POST Download; role POST Admin
+sees "signed in sam sam@example.com Admin,Bookmark,Download,Login" sam sam Books-Read-2026 -
+does 200 sam "$api/Download/chapter?chapterId=$chapter"; unzip -tq "$tmp/r" >/dev/null || fail "the download is not the comic: $(file "$tmp/r")"
+does 200 sam $api/Settings
+role DELETE Admin; role DELETE Download
+sees "signed in sam sam@example.com Bookmark,Login" sam sam Books-Read-2026 -
+does 401 sam $api/Settings
 does 401 sam "$api/Download/chapter?chapterId=$chapter"
 echo "a second person: ok"
 
