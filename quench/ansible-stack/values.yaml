@@ -1,0 +1,71 @@
+# Semaphore for the playbooks, Keycloak for the sign-in. Set the two addresses and the address of the first person.
+#
+# The objects that the parts share have fixed names (ansible-stack-*), so install the stack once per namespace.
+global:
+  ansible:
+    host: ""                 # Semaphore, for example ansible.example.com
+    signInHost: ""           # Keycloak, for example login.example.com
+    # The first person, made in Keycloak with a generated password, and the admin of Semaphore. Required.
+    email: ""
+    firstname: First
+    lastname: Person
+
+# Both addresses, with https.
+ingress:
+  enabled: true
+  className: ""
+  annotations: {}               # for example cert-manager.io/cluster-issuer: letsencrypt
+  tlsSecretName: ansible-tls   # one certificate for both hosts
+
+semaphore:
+  # The way in when Keycloak does not answer. People from Keycloak never take over an account with a password.
+  admin:
+    email: admin@semaphore.invalid
+  # the first person, made before Semaphore starts
+  externalAdmin:
+    email: "{{ .Values.global.ansible.email | lower }}"
+    name: "{{ .Values.global.ansible.firstname }} {{ .Values.global.ansible.lastname }}"
+  settings:
+    SEMAPHORE_WEB_ROOT: "https://{{ .Values.global.ansible.host }}"
+    SEMAPHORE_OIDC_PROVIDERS: '{{ include "ansible-stack.providers" . }}'
+  extraVolumes:
+    - name: keycloak-client
+      secret:
+        secretName: ansible-stack
+        items: [{ key: client-secret, path: client-secret }]
+  extraVolumeMounts:
+    - { name: keycloak-client, mountPath: /run/keycloak, readOnly: true }
+
+keycloak:
+  args: ["--import-realm"]
+  extraEnvVarsCM: ansible-stack-keycloak
+  production:
+    proxyHeaders: xforwarded
+  extraVolumes:
+    - name: realm
+      secret:
+        secretName: ansible-stack
+        items: [{ key: ansible-realm.json, path: ansible-realm.json }]
+  extraVolumeMounts:
+    - { name: realm, mountPath: /data/import, readOnly: true }
+  postgresql:
+    enabled: false
+  externalDatabase:
+    host: ansible-stack-keycloak-db
+    database: keycloak
+    user: kcadmin
+  db:
+    existingSecret: ansible-stack
+    existingSecretPasswordKey: keycloak-db-password
+
+keycloakdb:
+  fullnameOverride: ansible-stack-keycloak-db
+  auth:
+    username: kcadmin
+    database: keycloak
+    existingSecret: ansible-stack
+    existingSecretPasswordKey: keycloak-db-password
+  primary:
+    persistence:
+      enabled: true
+      size: 8Gi
