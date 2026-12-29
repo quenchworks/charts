@@ -66,7 +66,16 @@ if len(sys.argv) > 5:
 print("sees", sorted(t["title"] for t in json.load(get(Z + "/api/v1/tickets"))))
 P
 person() { python3 "$tmp/person.py" "$tmp/ca.crt" "$@" 2>&1; }
-sees() { local want="$1" out; shift; out="$(person "$@")" || true; echo "$out" | sed 's/^/  /'; case "$out" in *"$want"*) ;; *) fail "expected: $want" ;; esac; }
+# Tried three times: right after a rollout the ingress may still send one of the sign-in's requests to the old Pod.
+sees() {
+  local want="$1" out; shift
+  for _ in 1 2 3; do
+    out="$(person "$@")" || true; echo "$out" | sed 's/^/  /'
+    case "$out" in *"$want"*) return 0 ;; esac
+    sleep 10
+  done
+  fail "expected: $want"
+}
 
 first="$(kubectl get secret helpdesk-stack -o jsonpath='{.data.first-password}' | base64 -d)"
 sees "refused" first@example.com wrong-password -
