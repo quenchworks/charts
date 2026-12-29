@@ -49,7 +49,7 @@
 - name: API_TOKEN_PEPPER
   valueFrom:
     secretKeyRef: { name: {{ $s }}, key: api-token-pepper }
-- { name: ALLOWED_HOSTS, value: {{ join " " (concat (list $f (printf "%s.%s" $f .Release.Namespace) (printf "%s.%s.svc" $f .Release.Namespace) "localhost" "127.0.0.1") .Values.allowedHosts) | quote }} }
+- { name: ALLOWED_HOSTS, value: {{ tpl (join " " (concat (list $f (printf "%s.%s" $f .Release.Namespace) (printf "%s.%s.svc" $f .Release.Namespace) "localhost" "127.0.0.1") .Values.allowedHosts)) $ | quote }} }
 - { name: MEDIA_ROOT, value: /opt/netbox/media }
 - { name: TIME_ZONE, value: {{ .Values.timeZone | quote }} }
 - { name: LOGIN_REQUIRED, value: {{ .Values.loginRequired | quote }} }

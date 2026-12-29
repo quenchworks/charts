@@ -45,6 +45,16 @@ spec:
               if not User.objects.filter(username=u).exists():
                   User.objects.create_superuser(u, os.environ['ADMIN_EMAIL'], os.environ['ADMIN_PASSWORD'])
                   print('created admin', u)
+              uid = os.environ.get('EXTERNAL_UID')
+              if uid:
+                  from django.db import transaction
+                  from social_django.models import UserSocialAuth
+                  provider = os.environ['EXTERNAL_PROVIDER']
+                  if not UserSocialAuth.get_social_auth(provider, uid):
+                      with transaction.atomic():
+                          x = User.objects.create_superuser(os.environ['EXTERNAL_USERNAME'], os.environ['EXTERNAL_EMAIL'], None)
+                          UserSocialAuth.create_social_auth(x, uid, provider, id_key='sub')
+                      print('created admin', x.username, 'for', provider)
               "
               python manage.py trace_paths --no-input
               python manage.py remove_stale_contenttypes --no-input
@@ -58,6 +68,14 @@ spec:
             - name: ADMIN_PASSWORD
               valueFrom:
                 secretKeyRef: { name: {{ include "netbox.secretName" . }}, key: admin-password }
+            {{- with .Values.externalAdmin }}
+            {{- if .uid }}
+            - { name: EXTERNAL_UID, value: {{ tpl .uid $ | quote }} }
+            - { name: EXTERNAL_PROVIDER, value: {{ .provider | quote }} }
+            - { name: EXTERNAL_USERNAME, value: {{ required "externalAdmin needs a username" (tpl .username $) | quote }} }
+            - { name: EXTERNAL_EMAIL, value: {{ tpl .email $ | quote }} }
+            {{- end }}
+            {{- end }}
           resources:
             {{- toYaml .Values.resources | nindent 12 }}
           volumeMounts:

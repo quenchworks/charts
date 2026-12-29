@@ -81,6 +81,19 @@ jobs:
           kubectl delete pod -l app.kubernetes.io/instance=rtest,app.kubernetes.io/name=netbox --wait=true
           kubectl rollout status deployment/rtest-netbox --timeout=900s
           fwd kept
+          # externalAdmin: a superuser without a password, linked to the ID at the provider, made once
+          ext=(--set externalAdmin.uid=0b7e-gate --set externalAdmin.username=ext@example.com --set externalAdmin.email=ext@example.com --set 'allowedHosts={\{\{ .Release.Name \}\}.example.com}')
+          for n in 1 2; do
+            helm upgrade rtest "${CHART_DIR}" -f "${CHART_DIR}/ci/default-values.yaml" "${ext[@]}" --set podAnnotations.run=n$n --wait --timeout 20m
+            kubectl rollout status deployment/rtest-netbox --timeout=900s
+          done
+          kubectl exec deployment/rtest-netbox -c netbox -- python manage.py shell --interface python -c "
+          from django.conf import settings
+          from social_django.models import UserSocialAuth
+          s = UserSocialAuth.objects.get(provider='oidc', uid='0b7e-gate')
+          assert s.id_key == 'sub' and s.user.username == 'ext@example.com' and s.user.is_superuser and not s.user.has_usable_password()
+          assert 'rtest.example.com' in settings.ALLOWED_HOSTS, settings.ALLOWED_HOSTS
+          print('externalAdmin ok')" | grep -x 'externalAdmin ok'
           # native TLS from gunicorn on the same Service port, plain HTTP refused
           helm upgrade rtest "${CHART_DIR}" -f "${CHART_DIR}/ci/default-values.yaml" --set tls.enabled=true --wait --timeout 20m
           kubectl rollout status deployment/rtest-netbox --timeout=900s
@@ -91,7 +104,7 @@ jobs:
           }
           C="--cacert /tmp/nb-ca.crt --resolve rtest-netbox:8080:127.0.0.1"; B=https://rtest-netbox:8080
           fwd tlsgate
-          echo "netbox: static CSS, wrong password refused, v2 token, a site and a prefix created and kept across a web pod restart, native TLS with plain HTTP refused: ok"
+          echo "netbox: static CSS, wrong password refused, v2 token, a site and a prefix created and kept across a web pod restart, externalAdmin made once and linked, native TLS with plain HTTP refused: ok"
 
       - name: Why the install gate failed
         if: failure()
