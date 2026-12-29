@@ -1,0 +1,72 @@
+# Traccar for the map, Keycloak for the sign-in. Set the two addresses and the address of the first person.
+#
+# The objects that the parts share have fixed names (tracking-stack-*), so install the stack once per namespace.
+global:
+  tracking:
+    host: ""                 # Traccar, for example tracking.example.com
+    signInHost: ""           # Keycloak, for example login.example.com
+    # The first person, made in Keycloak with a generated password, and the admin of Traccar. Required.
+    email: ""
+    firstname: First
+    lastname: Person
+
+# Both addresses, with https.
+ingress:
+  enabled: true
+  className: ""
+  annotations: {}               # for example cert-manager.io/cluster-issuer: letsencrypt
+  tlsSecretName: tracking-tls   # one certificate for both hosts
+  # Phones send their position to this path of the first address, with https. Empty: not reachable through the Ingress.
+  trackerPath: /trackers
+
+traccar:
+  admin:
+    # Traccar knows people by their address, so this is the account of the first person
+    email: "{{ .Values.global.tracking.email | lower }}"
+  # nobody signs up without Keycloak
+  allowRegistration: false
+  env:
+    WEB_URL: "https://{{ .Values.global.tracking.host }}"
+    OPENID_ALLOW_REGISTRATION: "true"    # an account appears at the first sign-in
+    OPENID_CLIENT_ID: traccar
+    OPENID_AUTH_URL: "https://{{ .Values.global.tracking.signInHost }}/realms/tracking/protocol/openid-connect/auth"
+    # Traccar asks Keycloak inside the cluster
+    OPENID_TOKEN_URL: "http://{{ .Release.Name }}-keycloak:8080/realms/tracking/protocol/openid-connect/token"
+    OPENID_USER_INFO_URL: "http://{{ .Release.Name }}-keycloak:8080/realms/tracking/protocol/openid-connect/userinfo"
+  extraEnvVarsSecret: tracking-stack-traccar   # the client secret
+  devicePorts:
+    - { name: osmand, port: 5055 }             # the phone apps; the Ingress needs this one
+
+keycloak:
+  args: ["--import-realm"]
+  extraEnvVarsCM: tracking-stack-keycloak
+  production:
+    proxyHeaders: xforwarded
+  extraVolumes:
+    - name: realm
+      secret:
+        secretName: tracking-stack
+        items: [{ key: tracking-realm.json, path: tracking-realm.json }]
+  extraVolumeMounts:
+    - { name: realm, mountPath: /data/import, readOnly: true }
+  postgresql:
+    enabled: false
+  externalDatabase:
+    host: tracking-stack-keycloak-db
+    database: keycloak
+    user: kcadmin
+  db:
+    existingSecret: tracking-stack
+    existingSecretPasswordKey: keycloak-db-password
+
+keycloakdb:
+  fullnameOverride: tracking-stack-keycloak-db
+  auth:
+    username: kcadmin
+    database: keycloak
+    existingSecret: tracking-stack
+    existingSecretPasswordKey: keycloak-db-password
+  primary:
+    persistence:
+      enabled: true
+      size: 8Gi
