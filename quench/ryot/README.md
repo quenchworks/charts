@@ -33,6 +33,16 @@ Open it and register: the first account is yours. Then close registration with
 Ryot runs one replica: its backend runs scheduled jobs (calendar updates, imports, notifications) that a second
 would repeat. Everything it keeps is in PostgreSQL.
 
+## Upgrade notes
+
+From 10.6 to 10.7:
+
+- If a profile was ever public or you shared an access link, replace your integration API keys, notification tokens
+  and webhook addresses: Ryot before 10.7.1 could show them to the people who opened it. Review the access links too.
+- Web notifications go to public HTTPS addresses only. For a Gotify, ntfy or Apprise inside your network, set
+  `settings.NOTIFICATIONS_ALLOW_PRIVATE_NETWORKS=true`.
+- Upload the file again for an import that had not finished.
+
 ## Verify the image
 
 ```bash
