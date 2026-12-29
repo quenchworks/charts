@@ -1,0 +1,77 @@
+# Zipline for files and short links, Keycloak for the sign-in. Set the two addresses and the address of the first person.
+#
+# The objects that the parts share have fixed names (share-stack-*), so install the stack once per namespace.
+global:
+  share:
+    host: ""                 # Zipline, for example share.example.com
+    signInHost: ""           # Keycloak, for example login.example.com
+    # The first person, made in Keycloak with a generated password. Required.
+    email: ""
+    firstname: First
+    lastname: Person
+
+# Both addresses, with https.
+ingress:
+  enabled: true
+  className: ""
+  annotations: {}            # for example cert-manager.io/cluster-issuer: letsencrypt
+  tlsSecretName: share-tls   # one certificate for both hosts
+
+zipline:
+  settings:
+    CORE_RETURN_HTTPS_URLS: "true"
+    CORE_DEFAULT_DOMAIN: "{{ .Values.global.share.host }}"
+    # the sign-in page leads straight to Keycloak; the account "admin" signs in at /auth/login?local=true
+    OAUTH_BYPASS_LOCAL_LOGIN: "true"
+    FEATURES_OAUTH_REGISTRATION: "true"    # an account appears at the first sign-in
+    FEATURES_USER_REGISTRATION: "false"    # nobody signs up without Keycloak
+    OAUTH_OIDC_CLIENT_ID: zipline
+    OAUTH_OIDC_AUTHORIZE_URL: "https://{{ .Values.global.share.signInHost }}/realms/share/protocol/openid-connect/auth"
+    OAUTH_OIDC_TOKEN_URL: "https://{{ .Values.global.share.signInHost }}/realms/share/protocol/openid-connect/token"
+    OAUTH_OIDC_USERINFO_URL: "https://{{ .Values.global.share.signInHost }}/realms/share/protocol/openid-connect/userinfo"
+    OAUTH_OIDC_END_SESSION_URL: "https://{{ .Values.global.share.signInHost }}/realms/share/protocol/openid-connect/logout"
+    OAUTH_OIDC_REDIRECT_URI: "https://{{ .Values.global.share.host }}/api/auth/oauth/oidc"
+    # your own certificate authority, if you made the Secret share-stack-ca with the key ca.crt
+    NODE_EXTRA_CA_CERTS: /trusted-ca/ca.crt
+  extraEnvVarsSecret: share-stack-zipline   # the client secret
+  extraVolumes:
+    - name: trusted-ca
+      secret:
+        secretName: share-stack-ca
+        optional: true
+  extraVolumeMounts:
+    - { name: trusted-ca, mountPath: /trusted-ca, readOnly: true }
+
+keycloak:
+  args: ["--import-realm"]
+  extraEnvVarsCM: share-stack-keycloak
+  production:
+    proxyHeaders: xforwarded
+  extraVolumes:
+    - name: realm
+      secret:
+        secretName: share-stack
+        items: [{ key: share-realm.json, path: share-realm.json }]
+  extraVolumeMounts:
+    - { name: realm, mountPath: /data/import, readOnly: true }
+  postgresql:
+    enabled: false
+  externalDatabase:
+    host: share-stack-keycloak-db
+    database: keycloak
+    user: kcadmin
+  db:
+    existingSecret: share-stack
+    existingSecretPasswordKey: keycloak-db-password
+
+keycloakdb:
+  fullnameOverride: share-stack-keycloak-db
+  auth:
+    username: kcadmin
+    database: keycloak
+    existingSecret: share-stack
+    existingSecretPasswordKey: keycloak-db-password
+  primary:
+    persistence:
+      enabled: true
+      size: 8Gi
