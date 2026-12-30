@@ -1,0 +1,114 @@
+# The digest below is the contract with the image factory. CI rewrites it from
+# the image-published dispatch after every green image build. It is never a tag.
+image:
+  repository: ghcr.io/quenchworks/images/go2rtc
+  digest: "sha256:5351f6707efff284551ff47d9a6a7cb37f09d7759b10eb3c98609802dbceaab2"
+  pullPolicy: IfNotPresent
+
+nameOverride: ""
+
+# go2rtc keeps its streams in one process: one replica (Recreate).
+replicaCount: 1
+updateStrategy:
+  type: Recreate
+
+# The login of the web page, API and RTSP. Who has it can read every camera and change the config. Empty password:
+# generated into the Secret <fullname> (password).
+auth:
+  username: admin
+  password: ""
+
+# Your cameras, name to source, or to a list of sources. Example:
+#   garden: rtsp://viewer:${GARDEN_PASSWORD}@192.168.1.20/stream1
+# ${NAME} is read from the environment: put the camera passwords in a Secret and name it in extraEnvVarsSecret.
+streams: {}
+
+# More of go2rtc.yaml, see https://github.com/AlexxIT/go2rtc#configuration. This and `streams` win over what people change
+# on the web page. By default the `exec` and `echo` sources may start ffmpeg only.
+config: {}
+
+webrtc:
+  # The addresses at which browsers reach the media port 8555, e.g. ["203.0.113.10:8555"], or ["stun:8555"] when a router
+  # forwards the port. Empty: only the Pod's own address, so browsers outside the cluster use MSE or MP4 instead.
+  candidates: []
+  # The media port (TCP and UDP), in its own Service <fullname>-webrtc.
+  service:
+    type: ClusterIP
+    port: 8555
+    # A fixed port on the nodes, for type NodePort (go2rtc needs the same number in candidates).
+    nodePort: null
+    annotations: {}
+    externalTrafficPolicy: ""
+
+# The volume /config: streams and settings that people add on the web page, and HomeKit pairings.
+persistence:
+  enabled: true
+  existingClaim: ""
+  accessModes: [ReadWriteOnce]
+  size: 100Mi
+  storageClass: ""
+  annotations: {}
+
+# Copying a camera's stream costs little. Turning one format into another (ffmpeg) costs about one CPU per stream.
+resources:
+  requests: { cpu: 50m, memory: 64Mi }
+  limits: { cpu: 2, memory: 1Gi }
+
+service:
+  type: ClusterIP
+  port: 1984
+  rtspPort: 8554
+  annotations: {}
+  externalTrafficPolicy: ""
+
+# Native TLS: the web page and API serve HTTPS instead of HTTP on their port. RTSP stays plain. The certificate comes from
+# the first source set: existingSecret, then a cert-manager Certificate, else a Helm-generated CA + certificate.
+tls:
+  enabled: false
+  existingSecret: ""
+  certManager:
+    enabled: false
+    issuerRef: { name: "", kind: ClusterIssuer }
+    dnsNames: []
+    duration: ""
+  selfSigned:
+    validityDays: 365
+
+# --- Common production knobs, wired through quench-common (all optional) ---
+podLabels: {}
+podAnnotations: {}
+nodeSelector: {}
+affinity: {}
+tolerations: []
+topologySpreadConstraints: []
+priorityClassName: ""
+schedulerName: ""
+terminationGracePeriodSeconds: 30
+extraEnvVars: []
+extraEnvVarsCM: ""
+extraEnvVarsSecret: ""
+extraVolumes: []
+extraVolumeMounts: []
+initContainers: []
+sidecars: []
+lifecycleHooks: {}
+podSecurityContext: {}
+containerSecurityContext: {}
+livenessProbe: {}
+readinessProbe: {}
+customLivenessProbe: {}
+customReadinessProbe: {}
+customStartupProbe: {}
+
+serviceAccount:
+  create: true
+  name: ""
+  annotations: {}
+
+networkPolicy:
+  enabled: true
+  allowExternal: true
+
+podDisruptionBudget:
+  enabled: false
+  minAvailable: 1

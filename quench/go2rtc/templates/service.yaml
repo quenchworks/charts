@@ -1,0 +1,34 @@
+{{- $ports := include "go2rtc.ports" . | fromJsonArray }}
+{{- range $media := list false true }}
+{{- $v := ternary $.Values.webrtc.service $.Values.service $media }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "quench-common.fullname" $ }}{{ ternary "-webrtc" "" $media }}
+  labels:
+    {{- include "quench-common.labels" $ | nindent 4 }}
+  {{- with $v.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  type: {{ $v.type }}
+  {{- with $v.externalTrafficPolicy }}
+  externalTrafficPolicy: {{ . }}
+  {{- end }}
+  ports:
+    {{- range $ports }}
+    {{- if eq $media (default false .media) }}
+    - name: {{ .name }}
+      port: {{ .servicePort }}
+      targetPort: {{ .name }}
+      protocol: {{ .protocol }}
+      {{- if and $media $v.nodePort }}
+      nodePort: {{ $v.nodePort }}
+      {{- end }}
+    {{- end }}
+    {{- end }}
+  selector:
+    {{- include "quench-common.selectorLabels" $ | nindent 4 }}
+{{- end }}
