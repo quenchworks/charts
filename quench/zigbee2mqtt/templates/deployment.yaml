@@ -1,0 +1,127 @@
+{{- $sc := include "quench-common.containerSecurityContext" . | fromYaml -}}
+{{- $pod := include "quench-common.podSecurityContext" . | fromYaml -}}
+{{- if .Values.radio.device -}}
+{{- /* Kubernetes opens a node's device only to a privileged container. The process stays uid 1001. */ -}}
+{{- $sc = mergeOverwrite $sc (dict "privileged" true "allowPrivilegeEscalation" true) -}}
+{{- $_ := set $pod "supplementalGroups" (append (get $pod "supplementalGroups" | default list) (int .Values.radio.deviceGroup) | uniq) -}}
+{{- end -}}
+{{- $probe := dict "tcpSocket" (dict "port" "http") "periodSeconds" 15 -}}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "quench-common.fullname" . }}
+  labels:
+    {{- include "quench-common.labels" . | nindent 4 }}
+spec:
+  replicas: {{ .Values.replicaCount }}
+  {{- with .Values.updateStrategy }}
+  strategy:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+  selector:
+    matchLabels:
+      {{- include "quench-common.selectorLabels" . | nindent 6 }}
+  template:
+    metadata:
+      annotations:
+        {{- if or .Values.auth.token .Values.mqtt.password }}
+        checksum/secret: {{ printf "%s/%s" .Values.auth.token .Values.mqtt.password | sha256sum }}
+        {{- end }}
+        {{- with .Values.podAnnotations }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      labels:
+        {{- include "quench-common.selectorLabels" . | nindent 8 }}
+        {{- include "quench-common.podLabels" . | nindent 8 }}
+    spec:
+      serviceAccountName: {{ include "quench-common.serviceAccountName" . }}
+      securityContext:
+        {{- toYaml $pod | nindent 8 }}
+      {{- include "quench-common.podSpecFields" . | nindent 6 }}
+      {{- include "quench-common.initContainers" . | nindent 6 }}
+      containers:
+        - name: zigbee2mqtt
+          image: {{ include "quench-common.image" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          securityContext:
+            {{- toYaml $sc | nindent 12 }}
+          env:
+            - name: ZIGBEE2MQTT_CONFIG_MQTT_SERVER
+              value: {{ required "mqtt.server is required, for example mqtt://mosquitto:1883" .Values.mqtt.server | quote }}
+            - name: ZIGBEE2MQTT_CONFIG_MQTT_BASE_TOPIC
+              value: {{ .Values.mqtt.baseTopic | quote }}
+            {{- if .Values.mqtt.user }}
+            - name: ZIGBEE2MQTT_CONFIG_MQTT_USER
+              value: {{ .Values.mqtt.user | quote }}
+            - name: ZIGBEE2MQTT_CONFIG_MQTT_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "zigbee2mqtt.secretName" . }}
+                  key: mqtt-password
+            {{- end }}
+            - name: ZIGBEE2MQTT_CONFIG_SERIAL_PORT
+              value: {{ include "zigbee2mqtt.port" . | quote }}
+            - name: ZIGBEE2MQTT_CONFIG_SERIAL_ADAPTER
+              value: {{ required "radio.adapter is required: ember, zstack, deconz, zigate, zboss or zoh" .Values.radio.adapter | quote }}
+            - name: ZIGBEE2MQTT_CONFIG_FRONTEND_ENABLED
+              value: {{ .Values.frontend.enabled | quote }}
+            {{- if .Values.frontend.enabled }}
+            - name: ZIGBEE2MQTT_CONFIG_FRONTEND_AUTH_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "zigbee2mqtt.secretName" . }}
+                  key: auth-token
+            {{- end }}
+            - name: ZIGBEE2MQTT_CONFIG_HOMEASSISTANT_ENABLED
+              value: {{ .Values.homeassistant.enabled | quote }}
+            {{- include "quench-common.extraEnvVars" $ | nindent 12 }}
+          {{- include "quench-common.envFrom" . | nindent 10 }}
+          {{- if .Values.frontend.enabled }}
+          ports:
+            - name: http
+              containerPort: 8080
+              protocol: TCP
+          {{- include "quench-common.probe" (dict "ctx" . "name" "liveness" "default" $probe) | nindent 10 }}
+          {{- include "quench-common.probe" (dict "ctx" . "name" "readiness" "default" $probe) | nindent 10 }}
+          startupProbe:
+            {{- with .Values.customStartupProbe }}
+            {{- toYaml . | nindent 12 }}
+            {{- else }}
+            # the page opens when the Zigbee network is up; a radio with many devices takes minutes
+            tcpSocket:
+              port: http
+            periodSeconds: 5
+            failureThreshold: 60
+            {{- end }}
+          {{- end }}
+          {{- include "quench-common.lifecycleHooks" . | nindent 10 }}
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+          volumeMounts:
+            - name: data
+              mountPath: /app/data
+            - name: tmp
+              mountPath: /tmp
+            {{- if .Values.radio.device }}
+            - name: radio
+              mountPath: /dev/zigbee
+            {{- end }}
+            {{- include "quench-common.extraVolumeMounts" . | nindent 12 }}
+        {{- include "quench-common.sidecars" . | nindent 8 }}
+      volumes:
+        - name: tmp
+          emptyDir: {}
+        {{- if .Values.radio.device }}
+        - name: radio
+          hostPath:
+            path: {{ .Values.radio.device }}
+            type: CharDevice
+        {{- end }}
+        - name: data
+          {{- if .Values.persistence.enabled }}
+          persistentVolumeClaim:
+            claimName: {{ include "zigbee2mqtt.pvcName" . }}
+          {{- else }}
+          emptyDir: {}
+          {{- end }}
+        {{- include "quench-common.extraVolumes" . | nindent 8 }}
