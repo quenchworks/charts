@@ -1,0 +1,129 @@
+# The digest below is the contract with the image factory. CI rewrites it from
+# the image-published dispatch after every green image build. It is never a tag.
+image:
+  repository: ghcr.io/quenchworks/images/glpi
+  digest: "sha256:0cf25af294fbdce0a0fece2ad0ebc93588e8327836f481d0be393e11e89817d2"
+  pullPolicy: IfNotPresent
+
+nameOverride: ""
+
+# Web server and scheduled jobs run in the one pod, and files are on its volume: one replica (Recreate).
+replicaCount: 1
+updateStrategy:
+  type: Recreate
+
+# The address people open, e.g. https://help.example.com; GLPI puts it in mails. Written at every start.
+# Empty: GLPI's own setting stays (http://localhost at first).
+siteUrl: ""
+
+# Addresses or networks of the proxies in front, e.g. [10.244.0.0/16]. Only these may say who the visitor is, and that the
+# visitor came over https. Empty: GLPI's logs have the address of the proxy.
+trustedProxies: []
+
+# The first admin is glpi. Empty password: generated into the Secret <fullname> (admin-password). GLPI reads it once:
+# change the password later in the UI.
+admin:
+  password: ""
+
+# Language of the installation, e.g. fr_FR. Used once; users choose their own.
+language: en_GB
+
+# More of GLPI's constants as environment variables, e.g. GLPI_DOCUMENTATION_ROOT_URL. Secrets through extraEnvVarsSecret.
+settings: {}
+
+# --- DATABASE, mode 1 (default): the bundled MariaDB subchart. ---
+mariadb:
+  enabled: true
+  auth:
+    # Both are generated into MariaDB's Secret if left empty.
+    rootPassword: ""
+    password: ""
+    database: glpi
+    username: glpi
+  primary:
+    persistence:
+      enabled: true
+      size: 8Gi
+
+# --- DATABASE, mode 2: your own MariaDB or MySQL (mariadb.enabled=false). ---
+externalDatabase:
+  host: ""
+  port: 3306
+  database: glpi
+  username: glpi
+  password: ""
+  existingSecret: ""
+  existingSecretPasswordKey: password
+  tls: false                # true: the server must have a certificate from a CA that the image knows
+
+# The data volume (/var/lib/glpi): documents, the configuration with its key, and plugins.
+persistence:
+  enabled: true
+  existingClaim: ""
+  accessModes: [ReadWriteOnce]
+  size: 5Gi
+  storageClass: ""
+  annotations: {}
+
+resources:
+  requests: { cpu: 50m, memory: 256Mi }
+  limits: { cpu: 1, memory: 1Gi }
+
+service:
+  type: ClusterIP
+  port: 8080
+  annotations: {}
+  externalTrafficPolicy: ""
+
+# Native TLS: nginx serves HTTPS instead of HTTP on its one port from the PEM pair at /tls. The
+# certificate comes from the first source set: existingSecret, then a cert-manager Certificate, else a
+# Helm-generated CA + certificate.
+tls:
+  enabled: false
+  existingSecret: ""
+  certManager:
+    enabled: false
+    issuerRef: { name: "", kind: ClusterIssuer }
+    dnsNames: []
+    duration: ""
+  selfSigned:
+    validityDays: 365
+
+# --- Common production knobs, wired through quench-common (all optional) ---
+podLabels: {}
+podAnnotations: {}
+nodeSelector: {}
+affinity: {}
+tolerations: []
+topologySpreadConstraints: []
+priorityClassName: ""
+schedulerName: ""
+terminationGracePeriodSeconds: 45
+extraEnvVars: []
+extraEnvVarsCM: ""
+extraEnvVarsSecret: ""
+extraVolumes: []
+extraVolumeMounts: []
+initContainers: []
+sidecars: []
+lifecycleHooks: {}
+podSecurityContext: {}
+containerSecurityContext: {}
+livenessProbe: {}
+readinessProbe: {}
+customLivenessProbe: {}
+customReadinessProbe: {}
+customStartupProbe: {}
+
+serviceAccount:
+  create: true
+  name: ""
+  annotations: {}
+
+networkPolicy:
+  enabled: true
+  allowExternal: true
+
+podDisruptionBudget:
+  enabled: false
+  minAvailable: 1
