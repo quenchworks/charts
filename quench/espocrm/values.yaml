@@ -1,0 +1,123 @@
+# The digest below is the contract with the image factory. CI rewrites it from
+# the image-published dispatch after every green image build. It is never a tag.
+image:
+  repository: ghcr.io/quenchworks/images/espocrm
+  digest: "sha256:456213a5ab78515a9caedde1b31e16c739e1c9a9a0c93b55e92ad4b2a2f2baed"
+  pullPolicy: IfNotPresent
+
+nameOverride: ""
+
+# Web server and the daemon for scheduled jobs run in the one pod, and files are on its volume: one replica (Recreate).
+replicaCount: 1
+updateStrategy:
+  type: Recreate
+
+# The address people open, e.g. https://crm.example.com; EspoCRM puts it in links and mails.
+# Empty: http://localhost:8080, for kubectl port-forward.
+siteUrl: ""
+
+# The first admin, made before the server listens and only when no user has this name. Empty password: generated into the
+# Secret <fullname> (admin-password). EspoCRM reads it once: change the password later in the UI.
+admin:
+  username: admin           # a-z, 0-9 and _ @ . -
+  password: ""
+
+# EspoCRM settings as ESPOCRM_CONFIG_<NAME>, written at every start: ESPOCRM_CONFIG_TIME_ZONE is timeZone,
+# ESPOCRM_CONFIG_LOGGER__LEVEL is level in logger. Secrets through extraEnvVarsSecret.
+settings: {}
+
+# --- DATABASE, mode 1 (default): the bundled PostgreSQL subchart. ---
+postgresql:
+  enabled: true
+  auth:
+    # username and database must differ: the bundled PostgreSQL makes the database only when its name is not the user's
+    username: espocrmdb
+    password: ""              # generated if empty; in the Secret <release>-postgresql
+    database: espocrm
+  primary:
+    persistence:
+      enabled: true
+      size: 8Gi
+
+# --- DATABASE, mode 2: your own PostgreSQL, MariaDB or MySQL (postgresql.enabled=false). ---
+externalDatabase:
+  platform: Postgresql      # or Mysql, for MariaDB too
+  host: ""
+  port: 5432
+  database: espocrm
+  username: espocrm
+  password: ""
+  existingSecret: ""
+  existingSecretPasswordKey: password
+
+# The data volume (/var/lib/espocrm): uploads, the configuration with its keys, customizations and extensions.
+persistence:
+  enabled: true
+  existingClaim: ""
+  accessModes: [ReadWriteOnce]
+  size: 5Gi
+  storageClass: ""
+  annotations: {}
+
+resources:
+  requests: { cpu: 50m, memory: 256Mi }
+  limits: { cpu: 1, memory: 1Gi }
+
+service:
+  type: ClusterIP
+  port: 8080
+  annotations: {}
+  externalTrafficPolicy: ""
+
+# Native TLS: nginx serves HTTPS instead of HTTP on its one port from the PEM pair at /tls. The
+# certificate comes from the first source set: existingSecret, then a cert-manager Certificate, else a
+# Helm-generated CA + certificate.
+tls:
+  enabled: false
+  existingSecret: ""
+  certManager:
+    enabled: false
+    issuerRef: { name: "", kind: ClusterIssuer }
+    dnsNames: []
+    duration: ""
+  selfSigned:
+    validityDays: 365
+
+# --- Common production knobs, wired through quench-common (all optional) ---
+podLabels: {}
+podAnnotations: {}
+nodeSelector: {}
+affinity: {}
+tolerations: []
+topologySpreadConstraints: []
+priorityClassName: ""
+schedulerName: ""
+terminationGracePeriodSeconds: 45
+extraEnvVars: []
+extraEnvVarsCM: ""
+extraEnvVarsSecret: ""
+extraVolumes: []
+extraVolumeMounts: []
+initContainers: []
+sidecars: []
+lifecycleHooks: {}
+podSecurityContext: {}
+containerSecurityContext: {}
+livenessProbe: {}
+readinessProbe: {}
+customLivenessProbe: {}
+customReadinessProbe: {}
+customStartupProbe: {}
+
+serviceAccount:
+  create: true
+  name: ""
+  annotations: {}
+
+networkPolicy:
+  enabled: true
+  allowExternal: true
+
+podDisruptionBudget:
+  enabled: false
+  minAvailable: 1
