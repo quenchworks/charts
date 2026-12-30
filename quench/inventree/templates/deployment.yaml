@@ -1,0 +1,105 @@
+{{- /* InvenTree refuses a request whose host name is not the one in site.url, the kubelet's included */ -}}
+{{- $host := list (dict "name" "Host" "value" (urlParse .Values.site.url).host) -}}
+{{- $probe := dict "httpGet" (dict "path" "/api/system/health/" "port" 8000 "httpHeaders" $host) "periodSeconds" 15 "timeoutSeconds" 10 -}}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "quench-common.fullname" . }}
+  labels:
+    {{- include "quench-common.labels" . | nindent 4 }}
+spec:
+  replicas: {{ .Values.replicaCount }}
+  strategy:
+    {{- toYaml (.Values.updateStrategy | default (dict "type" "Recreate")) | nindent 4 }}
+  selector:
+    matchLabels:
+      {{- include "quench-common.selectorLabels" . | nindent 6 }}
+  template:
+    metadata:
+      annotations:
+        checksum/config: {{ include "inventree.checksum" . }}
+        {{- with .Values.podAnnotations }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      labels:
+        {{- include "quench-common.selectorLabels" . | nindent 8 }}
+        {{- include "quench-common.podLabels" . | nindent 8 }}
+    spec:
+      serviceAccountName: {{ include "quench-common.serviceAccountName" . }}
+      securityContext:
+        {{- include "quench-common.podSecurityContext" . | nindent 8 }}
+      {{- include "quench-common.podSpecFields" . | nindent 6 }}
+      initContainers:
+        # migrations and static files; the admin user is made on the first start and never changed afterwards
+        - name: update
+          image: {{ include "quench-common.image" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: ["inventree", "update"]
+          securityContext:
+            {{- include "quench-common.containerSecurityContext" . | nindent 12 }}
+          env:
+            {{- include "inventree.env" . | nindent 12 }}
+            - { name: INVENTREE_ADMIN_USER, value: {{ .Values.admin.user | quote }} }
+            - { name: INVENTREE_ADMIN_EMAIL, value: {{ .Values.admin.email | quote }} }
+            - name: INVENTREE_ADMIN_PASSWORD
+              valueFrom:
+                secretKeyRef: { name: {{ include "inventree.secretName" . }}, key: admin-password }
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+          volumeMounts:
+            {{- include "inventree.mounts" . | nindent 12 }}
+        {{- with .Values.initContainers }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      containers:
+        - name: inventree
+          image: {{ include "quench-common.image" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          securityContext:
+            {{- include "quench-common.containerSecurityContext" . | nindent 12 }}
+          env:
+            {{- include "inventree.env" . | nindent 12 }}
+            - { name: INVENTREE_GUNICORN_WORKERS, value: {{ .Values.gunicorn.workers | quote }} }
+            {{- include "quench-common.extraEnvVars" . | nindent 12 }}
+          {{- include "quench-common.envFrom" . | nindent 10 }}
+          {{- include "quench-common.probe" (dict "ctx" . "name" "startup" "default" (merge (dict "failureThreshold" 40) (deepCopy $probe))) | nindent 10 }}
+          {{- include "quench-common.probe" (dict "ctx" . "name" "liveness" "default" $probe) | nindent 10 }}
+          {{- include "quench-common.probe" (dict "ctx" . "name" "readiness" "default" $probe) | nindent 10 }}
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+          volumeMounts:
+            {{- include "inventree.mounts" . | nindent 12 }}
+            {{- include "quench-common.extraVolumeMounts" . | nindent 12 }}
+        # static files, and uploaded files after InvenTree has said that the visitor is signed in
+        - name: proxy
+          image: "{{ .Values.proxy.image.repository }}@{{ .Values.proxy.image.digest }}"
+          imagePullPolicy: IfNotPresent
+          command: [/usr/bin/caddy, run, --config, /etc/caddy/Caddyfile, --adapter, caddyfile]
+          env:
+            - { name: XDG_CONFIG_HOME, value: /tmp }
+            - { name: XDG_DATA_HOME, value: /tmp }
+          securityContext:
+            {{- include "quench-common.containerSecurityContext" . | nindent 12 }}
+          ports:
+            {{- range (include "inventree.ports" . | fromJsonArray) }}
+            - name: {{ .name }}
+              containerPort: {{ .port }}
+              protocol: {{ .protocol }}
+            {{- end }}
+          readinessProbe:
+            tcpSocket: { port: http }
+            periodSeconds: 10
+          resources:
+            {{- toYaml .Values.proxy.resources | nindent 12 }}
+          volumeMounts:
+            - { name: proxy-config, mountPath: /etc/caddy/Caddyfile, subPath: Caddyfile, readOnly: true }
+            - { name: proxy-tmp, mountPath: /tmp }
+            - { name: data, mountPath: /srv/static, subPath: static, readOnly: true }
+            - { name: data, mountPath: /srv/media, subPath: media, readOnly: true }
+        {{- include "quench-common.sidecars" . | nindent 8 }}
+      volumes:
+        {{- include "inventree.volumes" . | nindent 8 }}
+        - name: proxy-config
+          configMap: { name: {{ include "quench-common.fullname" . }}-proxy }
+        - { name: proxy-tmp, emptyDir: {} }
+        {{- include "quench-common.extraVolumes" . | nindent 8 }}

@@ -1,0 +1,146 @@
+image:
+  repository: ghcr.io/quenchworks/images/inventree
+  digest: "sha256:83da5c548c0dcdecb8e26502e279a4f56ab93b940cd7951f7934e5e2336713d6"
+  pullPolicy: IfNotPresent
+
+nameOverride: ""
+
+site:
+  url: http://localhost:8080   # the address people open. InvenTree refuses requests for any other host name
+
+admin:
+  user: admin
+  email: admin@example.com
+  password: ""          # generated into the Secret <fullname> (key admin-password) unless set here
+
+secret:
+  existingSecret: ""    # a Secret with keys admin-password and secret-key (50+ characters)
+
+# InvenTree's own variables (https://docs.inventree.org/en/stable/start/config/): INVENTREE_TIMEZONE,
+# INVENTREE_EMAIL_HOST, INVENTREE_LDAP_ENABLED... Secrets go into extraEnvVarsSecret.
+settings: {}
+
+plugins:
+  enabled: false         # true runs what is in plugins/ on the data volume, with all of InvenTree's rights
+
+gunicorn:
+  workers: 2             # web processes with 4 threads each
+
+replicaCount: 1
+updateStrategy: {}
+
+worker:
+  replicaCount: 1
+  processes: 2
+  resources:
+    requests: { cpu: 50m, memory: 512Mi }
+    limits: { cpu: 2, memory: 2Gi }
+
+# Caddy beside the web server (our image, pinned by digest): static files, and uploaded files for signed-in users only.
+proxy:
+  image:
+    repository: ghcr.io/quenchworks/images/caddy
+    digest: "sha256:6b1bf5937f64eb5cbae29dead0535bf3390b804ed41995652a18706a5b0c9653"
+  maxBodySize: 100MB     # largest upload
+  resources:
+    requests: { cpu: 10m, memory: 16Mi }
+    limits: { cpu: 500m, memory: 128Mi }
+
+# Uploaded files, reports, static files, plugins and backups (/app/data). Web and worker share it: use ReadWriteMany when
+# they can land on different nodes.
+persistence:
+  enabled: true
+  existingClaim: ""
+  storageClass: ""
+  accessModes: ["ReadWriteOnce"]
+  size: 10Gi
+  annotations: {}
+
+postgresql:
+  enabled: true
+  auth:
+    username: inventree
+    password: ""
+    database: inventree_db    # differs from the user: the catalog postgresql creates POSTGRES_DB only then
+  primary:
+    persistence:
+      enabled: true
+      size: 8Gi
+
+externalDatabase:
+  host: ""
+  port: 5432
+  database: inventree
+  username: inventree
+  existingSecret: ""
+  existingSecretPasswordKey: password
+
+valkey:
+  enabled: true
+  auth:
+    password: ""
+
+# Used when valkey.enabled=false. Without a host InvenTree runs without a shared cache.
+externalRedis:
+  host: ""
+  port: 6379
+  existingSecret: ""
+  existingSecretPasswordKey: password
+
+resources:
+  requests: { cpu: 100m, memory: 512Mi }
+  limits: { cpu: 2, memory: 2Gi }
+
+service:
+  type: ClusterIP
+  port: 8080
+  annotations: {}
+  externalTrafficPolicy: ""
+
+ingress:
+  enabled: false
+  className: ""
+  annotations: {}
+  servicePort: null
+  hosts: []
+  tls: []
+
+# --- Common production knobs, wired through quench-common (all optional) ---
+podLabels: {}
+podAnnotations: {}
+nodeSelector: {}
+affinity: {}
+tolerations: []
+topologySpreadConstraints: []
+priorityClassName: ""
+schedulerName: ""
+terminationGracePeriodSeconds: 30
+extraEnvVars: []
+extraEnvVarsCM: ""
+extraEnvVarsSecret: ""
+extraVolumes: []
+extraVolumeMounts: []
+initContainers: []
+sidecars: []
+lifecycleHooks: {}
+podSecurityContext: {}
+containerSecurityContext: {}
+startupProbe: {}
+livenessProbe: {}
+readinessProbe: {}
+customStartupProbe: {}
+customLivenessProbe: {}
+customReadinessProbe: {}
+
+serviceAccount:
+  create: true
+  name: ""
+  annotations: {}
+
+networkPolicy:
+  enabled: true
+  allowExternal: true
+
+podDisruptionBudget:
+  enabled: false
+  # One Pod may leave its node at a time. Set minAvailable or maxUnavailable to change that.

@@ -1,0 +1,68 @@
+{{- /* The background worker (reports, labels, mail, stock checks). It reaches the database, Valkey and the data volume only,
+       so it gets no Service. */}}
+{{- $c := .Values.worker }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "quench-common.fullname" . }}-worker
+  labels:
+    {{- include "quench-common.labels" . | nindent 4 }}
+    app.kubernetes.io/component: worker
+spec:
+  replicas: {{ $c.replicaCount }}
+  selector:
+    matchLabels:
+      app.kubernetes.io/instance: {{ .Release.Name }}
+      app.kubernetes.io/component: inventree-worker
+  template:
+    metadata:
+      annotations:
+        checksum/config: {{ include "inventree.checksum" . }}
+      labels:
+        app.kubernetes.io/instance: {{ .Release.Name }}
+        app.kubernetes.io/component: inventree-worker
+    spec:
+      serviceAccountName: {{ include "quench-common.serviceAccountName" . }}
+      securityContext:
+        {{- include "quench-common.podSecurityContext" . | nindent 8 }}
+      {{- include "quench-common.podSpecFields" . | nindent 6 }}
+      initContainers:
+        # the web pod's init container applies the migrations
+        - name: wait-for-migrations
+          image: {{ include "quench-common.image" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: ["/bin/sh", "-c", "until inventree migrate --check >/dev/null 2>&1; do echo waiting for migrations; sleep 5; done"]
+          securityContext:
+            {{- include "quench-common.containerSecurityContext" . | nindent 12 }}
+          env:
+            {{- include "inventree.env" . | nindent 12 }}
+          resources:
+            {{- toYaml $c.resources | nindent 12 }}
+          volumeMounts:
+            {{- include "inventree.mounts" . | nindent 12 }}
+      containers:
+        - name: worker
+          image: {{ include "quench-common.image" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: ["inventree", "qcluster"]
+          securityContext:
+            {{- include "quench-common.containerSecurityContext" . | nindent 12 }}
+          env:
+            {{- include "inventree.env" . | nindent 12 }}
+            - { name: INVENTREE_BACKGROUND_WORKERS, value: {{ $c.processes | quote }} }
+            {{- include "quench-common.extraEnvVars" . | nindent 12 }}
+          {{- include "quench-common.envFrom" . | nindent 10 }}
+          # the worker writes the time into this file every minute; upstream's own check allows three
+          livenessProbe:
+            exec: { command: ["/bin/sh", "-c", "test -n \"$(find /tmp/inventree_worker_heartbeat -mmin -3)\""] }
+            initialDelaySeconds: 240
+            periodSeconds: 60
+            timeoutSeconds: 5
+          resources:
+            {{- toYaml $c.resources | nindent 12 }}
+          volumeMounts:
+            {{- include "inventree.mounts" . | nindent 12 }}
+            {{- include "quench-common.extraVolumeMounts" . | nindent 12 }}
+      volumes:
+        {{- include "inventree.volumes" . | nindent 8 }}
+        {{- include "quench-common.extraVolumes" . | nindent 8 }}
