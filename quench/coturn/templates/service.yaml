@@ -1,0 +1,72 @@
+{{- $s := .Values.service }}
+{{- $n := int (sub (int .Values.relay.maxPort) (int .Values.relay.minPort) | add1) }}
+{{- if and (not .Values.hostNetwork) (gt $n 200) }}{{ fail (printf "coturn: %d relay ports are too many to list on a Service. Use hostNetwork, or a range of 200 or fewer." $n) }}{{ end }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "quench-common.fullname" . }}
+  labels:
+    {{- include "quench-common.labels" . | nindent 4 }}
+  {{- with $s.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  type: {{ $s.type }}
+  {{- with $s.loadBalancerIP }}
+  loadBalancerIP: {{ . }}
+  {{- end }}
+  {{- with $s.externalTrafficPolicy }}
+  externalTrafficPolicy: {{ . }}
+  {{- end }}
+  # an allocation lives in one Pod
+  sessionAffinity: ClientIP
+  ports:
+    - name: turn-udp
+      port: {{ $s.port }}
+      targetPort: turn-udp
+      protocol: UDP
+    - name: turn-tcp
+      port: {{ $s.port }}
+      targetPort: turn-tcp
+      protocol: TCP
+    {{- if include "quench-common.tls.enabled" . }}
+    - name: turns-udp
+      port: {{ $s.tlsPort }}
+      targetPort: turns-udp
+      protocol: UDP
+    - name: turns-tcp
+      port: {{ $s.tlsPort }}
+      targetPort: turns-tcp
+      protocol: TCP
+    {{- end }}
+    {{- if not .Values.hostNetwork }}
+    {{- range $i := until $n }}
+    {{- $p := add (int $.Values.relay.minPort) $i }}
+    - name: relay-{{ $p }}
+      port: {{ $p }}
+      targetPort: {{ $p }}
+      protocol: UDP
+    {{- end }}
+    {{- end }}
+  selector:
+    {{- include "quench-common.selectorLabels" . | nindent 4 }}
+{{- if .Values.metrics.enabled }}
+---
+# on its own, so that metrics never end up on a public LoadBalancer
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "quench-common.fullname" . }}-metrics
+  labels:
+    {{- include "quench-common.labels" . | nindent 4 }}
+spec:
+  type: ClusterIP
+  ports:
+    - name: metrics
+      port: {{ $s.metricsPort }}
+      targetPort: metrics
+      protocol: TCP
+  selector:
+    {{- include "quench-common.selectorLabels" . | nindent 4 }}
+{{- end }}

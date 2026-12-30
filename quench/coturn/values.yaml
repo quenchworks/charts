@@ -1,0 +1,121 @@
+# QuenchWorks coturn: a TURN and STUN server on the QuenchWorks coturn image (nonroot,
+# cosign-signed, pinned by digest).
+image:
+  repository: ghcr.io/quenchworks/images/coturn
+  digest: "sha256:2efe889dea763a8fa980c71353f5441154a8997596733b34062e8aca29ec62c9"
+  pullPolicy: IfNotPresent
+
+nameOverride: ""
+fullnameOverride: ""
+imagePullSecrets: []
+
+# An allocation lives in one Pod, so more replicas need a Service that keeps a client on
+# its Pod. One replica carries many calls: a relay costs little CPU.
+replicaCount: 1
+
+# The TURN realm, normally the server's own name.
+realm: turn.example.com
+
+# The public address that clients get for their relays: the address of the LoadBalancer, or
+# of the node with hostNetwork. Without it coturn hands out the Pod's address, which only
+# works inside the cluster.
+externalIP: ""
+
+# The ports calls are relayed on. Each allocation takes one or two. Every port is listed on
+# the Service, so keep the range small there; with hostNetwork it can be 49152 to 65535.
+relay:
+  minPort: 49152
+  maxPort: 49171
+
+# Listen on the node's own network. The usual choice for real traffic: no port is listed
+# one by one, and no packet goes through a proxy. Open the ports in the node's firewall.
+hostNetwork: false
+
+# Your application signs short-lived logins with this secret (the TURN REST API). Left
+# empty, it is generated once and kept in the Secret <release>-coturn.
+auth:
+  sharedSecret: ""
+  # Your own Secret with a key static-auth-secret.
+  existingSecret: ""
+
+# Peers a client may reach through this server. Private, loopback, link-local and other
+# special addresses are refused, so nobody can reach your network through a call. List the
+# exceptions here, as an address or a range, e.g. 10.0.5.0-10.0.5.255.
+allowedPeers: []
+# More addresses to refuse.
+deniedPeers: []
+
+# More lines for turnserver.conf, e.g. total-quota=200 or a fixed login user=name:password.
+# They are kept in a Secret.
+config: ""
+extraArgs: []
+
+# Prometheus metrics on port 9641, path /metrics.
+metrics:
+  enabled: false
+
+service:
+  type: ClusterIP
+  port: 3478
+  # TURN over TLS and DTLS, only with tls.enabled
+  tlsPort: 5349
+  metricsPort: 9641
+  annotations: {}
+  loadBalancerIP: ""
+  # Local keeps the caller's own address, which coturn's per-address limits need.
+  externalTrafficPolicy: ""
+
+# TURN over TLS (turns:). The certificate comes from the first source set: existingSecret,
+# then a cert-manager Certificate, else a Helm-generated CA and certificate. Browsers only
+# take a certificate they trust, so use one of the first two for them.
+tls:
+  enabled: false
+  existingSecret: ""
+  certManager:
+    enabled: false
+    issuerRef: { name: "", kind: ClusterIssuer }
+    dnsNames: []
+    duration: ""
+  selfSigned:
+    validityDays: 365
+
+resources:
+  requests: { cpu: 50m, memory: 64Mi }
+  limits: { cpu: "1", memory: 256Mi }
+
+podLabels: {}
+podAnnotations: {}
+nodeSelector: {}
+affinity: {}
+tolerations: []
+topologySpreadConstraints: []
+priorityClassName: ""
+schedulerName: ""
+terminationGracePeriodSeconds: 30
+extraEnvVars: []
+extraEnvVarsCM: ""
+extraEnvVarsSecret: ""
+extraVolumes: []
+extraVolumeMounts: []
+initContainers: []
+sidecars: []
+podSecurityContext: {}
+containerSecurityContext: {}
+livenessProbe: {}
+readinessProbe: {}
+customLivenessProbe: {}
+customReadinessProbe: {}
+
+serviceAccount:
+  create: true
+  name: ""
+  annotations: {}
+
+networkPolicy:
+  enabled: true
+  # Callers come from everywhere. Metrics stay inside the namespace either way.
+  allowExternal: true
+
+podDisruptionBudget:
+  enabled: true
+  # One Pod may leave its node at a time. Set minAvailable or maxUnavailable to change that.
