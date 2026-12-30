@@ -41,7 +41,7 @@
      back, so it is a hard runtime dependency, not a cache you can skip.
      We do NOT vendor a second Redis into this chart -- the quench/redis chart is
      pulled in as a subchart (redis.enabled, default true) so it is the same
-     hardened, digest-pinned, 0-CVE image and the same HA story as everywhere else
+     hardened, digest-pinned, CVE-gated image and the same HA story as everywhere else
      in the catalog. externalRedis.host takes precedence for a BYO instance.
    --------------------------------------------------------------------------- */}}
 {{- define "argocd.redis.host" -}}

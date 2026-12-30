@@ -195,7 +195,7 @@ The image also carries a from-source **Helm 3** and the Wolfi **Kustomize** bina
 because `util/helm/cmd.go` and `util/kustomize/kustomize.go` exec them by bare name.
 Helm is compiled in the same build with the same module float: the Wolfi `helm-3`
 apk is frozen at 3.19.2 and scans with 100+ fixable CVEs, so it cannot pass the
-0-CVE gate.
+CVE gate.
 
 Unlike most Quenchworks images this one is **not shell-free**, and that is
 unavoidable rather than sloppy: `util/gpg/gpg.go` execs `gpg-wrapper.sh` and
