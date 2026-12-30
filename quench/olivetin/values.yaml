@@ -1,0 +1,128 @@
+# The digest below is the contract with the image factory. CI rewrites it from
+# the image-published dispatch after every green image build. It is never a tag.
+image:
+  repository: ghcr.io/quenchworks/images/olivetin
+  digest: "sha256:356e559b1ca60543092921048aea3291d57ca831e05a32f64d104725d7f919ac"
+  pullPolicy: IfNotPresent
+
+nameOverride: ""
+
+# OliveTin keeps sessions and running commands in one process: one replica.
+replicaCount: 1
+updateStrategy:
+  type: Recreate
+
+# The password of the user "admin". Generated once into the Secret <fullname> and kept on upgrade, or your own Secret with
+# the key "admin-password".
+auth:
+  password: ""
+  existingSecret: ""
+
+# OliveTin's config.yaml (https://docs.olivetin.app), as YAML. The chart adds the address and the folders. Helm replaces
+# lists as a whole: your `actions` replace the example.
+config:
+  # guests can only sign in
+  authRequireGuestsToLogin: true
+  authLocalUsers:
+    enabled: true
+    users:
+      - username: admin
+        usergroup: admins
+        # the start script makes this hash from the admin's password
+        password: "{{ .Env.OLIVETIN_ADMIN_HASH }}"
+  accessControlLists:
+    - name: admins
+      matchUsergroups: [admins]
+      addToEveryAction: true
+      permissions: { view: true, exec: true, logs: true, kill: true }
+  actions:
+    - title: Check disk space
+      icon: disk
+      exec: ["df", "-h", "/"]
+      onclick: execution-dialog
+
+# What the commands may do in the cluster with kubectl: Role rules for this namespace. They also need the token:
+# serviceAccount.automountServiceAccountToken: true. clusterScoped with clusterRules is for the whole cluster.
+rbac:
+  create: false
+  rules: []
+  # - apiGroups: [apps]
+  #   resources: [deployments]
+  #   resourceNames: [web]
+  #   verbs: [get, patch]
+  clusterScoped: false
+  clusterRules: []
+
+# One volume for the history, the sessions and the commands' home directory (/var/lib/olivetin). Off: all three are lost
+# when the Pod restarts.
+persistence:
+  enabled: true
+  existingClaim: ""
+  accessModes: [ReadWriteOnce]
+  size: 1Gi
+  storageClass: ""
+  annotations: {}
+
+# More arguments of `OliveTin`.
+extraArgs: []
+
+# Every password check takes 64 MB, and OliveTin does up to ten at once.
+resources:
+  requests: { cpu: 20m, memory: 96Mi }
+  limits: { cpu: "1", memory: 1Gi }
+
+service:
+  type: ClusterIP
+  port: 1337
+  annotations: {}
+  externalTrafficPolicy: ""
+
+# With TLS at the ingress, set config.security.forceSecureCookies: true.
+ingress:
+  enabled: false
+  className: ""
+  annotations: {}
+  servicePort: null
+  hosts: []
+  tls: []
+
+# --- Common production knobs, wired through quench-common (all optional) ---
+podLabels: {}
+podAnnotations: {}
+nodeSelector: {}
+affinity: {}
+tolerations: []
+topologySpreadConstraints: []
+priorityClassName: ""
+schedulerName: ""
+terminationGracePeriodSeconds: 30
+# The commands see these variables.
+extraEnvVars: []
+extraEnvVarsCM: ""
+extraEnvVarsSecret: ""
+extraVolumes: []
+extraVolumeMounts: []
+initContainers: []
+sidecars: []
+lifecycleHooks: {}
+podSecurityContext: {}
+containerSecurityContext: {}
+livenessProbe: {}
+readinessProbe: {}
+customLivenessProbe: {}
+customReadinessProbe: {}
+customStartupProbe: {}
+
+serviceAccount:
+  create: true
+  name: ""
+  annotations: {}
+  automountServiceAccountToken: false
+
+networkPolicy:
+  enabled: true
+  allowExternal: true
+
+podDisruptionBudget:
+  enabled: false
+  minAvailable: 1
