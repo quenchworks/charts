@@ -1,0 +1,148 @@
+image:
+  repository: ghcr.io/quenchworks/images/weblate
+  digest: "sha256:aca67470603bd000ca699365999d49f21880abfd12783c5caa19f3d58ba26275"
+  pullPolicy: IfNotPresent
+
+nameOverride: ""
+
+site:
+  domain: localhost:8080   # the name people open, without a scheme; add the port when it is not 80 or 443. Links and mails use it
+  https: false             # true behind an Ingress with TLS: secure cookies, HSTS, and http is redirected
+  title: Weblate
+
+registrationOpen: false    # true lets anybody make an account (needs mail, see settings)
+
+admin:
+  user: admin
+  email: admin@example.com
+  password: ""          # generated into the Secret <fullname> (key admin-password) unless set here
+
+secret:
+  existingSecret: ""    # a Secret with keys admin-password and secret-key (50+ characters)
+
+# Python run after Weblate's settings (mounted as /app/data/settings-override.py), for what has no variable.
+extraConfig: ""
+
+# Weblate's own variables (https://docs.weblate.org/en/latest/admin/install/docker.html): WEBLATE_EMAIL_HOST,
+# WEBLATE_SERVER_EMAIL, WEBLATE_REQUIRE_LOGIN, WEBLATE_SOCIAL_AUTH_OIDC_KEY... Secrets go into extraEnvVarsSecret.
+settings: {}
+
+granian:
+  workers: 2
+  threads: 4
+
+replicaCount: 1
+updateStrategy: {}
+
+celery:
+  worker:
+    enabled: true
+    replicaCount: 1
+    concurrency: 2       # prefork processes; Celery's default is one per CPU, which runs out of memory
+    resources:
+      requests: { cpu: 50m, memory: 512Mi }
+      limits: { cpu: 2, memory: 2Gi }
+  beat:
+    enabled: true
+    resources:
+      requests: { cpu: 10m, memory: 256Mi }
+      limits: { cpu: 500m, memory: 768Mi }
+
+# Git repositories, SSH and GPG keys, media and backups (/app/data). Web and Celery share it: use ReadWriteMany when they can
+# land on different nodes.
+persistence:
+  enabled: true
+  existingClaim: ""
+  storageClass: ""
+  accessModes: ["ReadWriteOnce"]
+  size: 10Gi
+  annotations: {}
+
+postgresql:
+  enabled: true
+  auth:
+    username: weblate
+    password: ""
+    database: weblate_db    # differs from the user: the catalog postgresql creates POSTGRES_DB only then
+  primary:
+    persistence:
+      enabled: true
+      size: 8Gi
+
+externalDatabase:
+  host: ""
+  port: 5432
+  database: weblate
+  username: weblate
+  existingSecret: ""
+  existingSecretPasswordKey: password
+
+valkey:
+  enabled: true
+  auth:
+    password: ""
+
+externalRedis:
+  host: ""
+  port: 6379
+  ssl: false
+  existingSecret: ""
+  existingSecretPasswordKey: password
+
+resources:
+  requests: { cpu: 100m, memory: 512Mi }
+  limits: { cpu: 2, memory: 2Gi }
+
+service:
+  type: ClusterIP
+  port: 8080
+  annotations: {}
+  externalTrafficPolicy: ""
+
+ingress:
+  enabled: false
+  className: ""
+  annotations: {}
+  servicePort: null
+  hosts: []
+  tls: []
+
+# --- Common production knobs, wired through quench-common (all optional) ---
+podLabels: {}
+podAnnotations: {}
+nodeSelector: {}
+affinity: {}
+tolerations: []
+topologySpreadConstraints: []
+priorityClassName: ""
+schedulerName: ""
+terminationGracePeriodSeconds: 30
+extraEnvVars: []
+extraEnvVarsCM: ""
+extraEnvVarsSecret: ""
+extraVolumes: []
+extraVolumeMounts: []
+initContainers: []
+sidecars: []
+lifecycleHooks: {}
+podSecurityContext: {}
+containerSecurityContext: {}
+startupProbe: {}
+livenessProbe: {}
+readinessProbe: {}
+customStartupProbe: {}
+customLivenessProbe: {}
+customReadinessProbe: {}
+
+serviceAccount:
+  create: true
+  name: ""
+  annotations: {}
+
+networkPolicy:
+  enabled: true
+  allowExternal: true
+
+podDisruptionBudget:
+  enabled: false
+  # One Pod may leave its node at a time. Set minAvailable or maxUnavailable to change that.

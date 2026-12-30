@@ -1,0 +1,185 @@
+name: release-weblate
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "quench/weblate/**"
+      - ".github/workflows/release-weblate.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write        # push the OCI chart to GHCR
+  id-token: write
+
+env:
+  CHART_DIR: quench/weblate
+  OCI_REPO: oci://ghcr.io/quenchworks/charts
+
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: azure/setup-helm@9bc31f4ebc9c6b171d7bfbaa5d006ae7abdb4310 # v5.0.1
+      - uses: helm/kind-action@1544676c07bb3570fcb70166beaa07c4528fd4aa # v1.15.1
+        with:
+          ignore_failed_clean: true
+      - uses: sigstore/cosign-installer@7e8b541eb2e61bf99390e1afd4be13a184e9ebc5 # v3.10.1
+
+      - name: Log in to GHCR (for cosign)
+        uses: docker/login-action@81c6f93d4bc991e510b342a00b419b3bb4efc5c6 # v4.7.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Lint and template
+        run: |
+          helm dependency build "${CHART_DIR}"
+          helm lint "${CHART_DIR}" -f "${CHART_DIR}/ci/default-values.yaml"
+          helm template "${CHART_DIR}" -f "${CHART_DIR}/ci/default-values.yaml" >/dev/null
+
+      - name: Install gate (kind)
+        run: |
+          set -o pipefail
+          helm install rtest "${CHART_DIR}" -f "${CHART_DIR}/ci/default-values.yaml" --wait --timeout 20m
+          kubectl rollout status deployment/rtest-weblate --timeout=900s
+          kubectl rollout status deployment/rtest-weblate-celery-worker --timeout=600s
+          kubectl rollout status deployment/rtest-weblate-celery-beat --timeout=600s
+          fwd() { kubectl port-forward svc/rtest-weblate 8080:8080 >/tmp/pf.log 2>&1 & local pf=$!; sleep 3; local rc=0; "$@" || rc=$?; kill $pf 2>/dev/null || true; return $rc; }
+          B=http://127.0.0.1:8080; PW='Quench-CI-Weblate-2026!'
+          up() { for _ in $(seq 1 90); do [ "$(curl -s "$B/healthz/")" = ok ] && return 0; sleep 2; done; echo "/healthz/ never answered"; return 1; }
+          # the form login; prints the path /accounts/profile/ ends on
+          login() {
+            rm -f /tmp/jar
+            curl -s -c /tmp/jar -b /tmp/jar "$B/accounts/login/" > /tmp/login.html
+            local t; t=$(sed -n 's/.*name="csrfmiddlewaretoken" value="\([^"]*\)".*/\1/p' /tmp/login.html | sed -n 1p)
+            curl -s -o /dev/null -c /tmp/jar -b /tmp/jar --data-urlencode "csrfmiddlewaretoken=$t" --data-urlencode "username=admin" --data-urlencode "password=$1" "$B/accounts/login/"
+            curl -sL -o /dev/null -c /tmp/jar -b /tmp/jar -w '%{url_effective}' "$B/accounts/profile/" | sed 's/?.*//'
+          }
+          token() { kubectl exec deploy/rtest-weblate -c weblate -- weblate shell -c "from weblate.auth.models import User; print(User.objects.get(username='admin').auth_token.key)" | sed -n 's/.*\(wlu_[A-Za-z0-9]*\).*/\1/p'; }
+          api() { curl -s -H "Authorization: Token $T" -H 'Content-Type: application/json' -H 'Accept: application/json' "$@"; }
+          created() {
+            up || return 1
+            css=$(curl -s "$B/accounts/login/" | sed -n 's/.*href="\(\/static\/[^"]*\.css\)".*/\1/p' | sed -n 1p)
+            [ "$(curl -s -o /dev/null -w '%{http_code}' "$B$css")" = 200 ] || { echo "static files not served ($css)"; return 1; }
+            [ "$(login wrong-password-1)" != "$B/accounts/profile/" ] || { echo "a wrong password signed in"; return 1; }
+            [ "$(login "$PW")" = "$B/accounts/profile/" ] || { echo "the admin could not sign in"; return 1; }
+            # registration is off by default
+            curl -sL "$B/accounts/register/" > /tmp/reg.html
+            if grep -q 'name="email"' /tmp/reg.html; then echo "the registration form is open"; return 1; fi
+            api -d '{"name":"Gate","slug":"gate","web":"https://example.com/"}' -o /tmp/p.json -w '%{http_code}' "$B/api/projects/" > /tmp/code
+            [ "$(cat /tmp/code)" = 201 ] || { echo "creating a project failed: $(cat /tmp/p.json)"; return 1; }
+            # a component from a file: the Celery worker makes the Git repository and reads it
+            printf 'msgid ""\nmsgstr ""\n"Content-Type: text/plain; charset=UTF-8\\n"\n"Language: cs\\n"\n\nmsgid "Good morning"\nmsgstr ""\n' > /tmp/cs.po
+            mkdir -p /tmp/z/locale && cp /tmp/cs.po /tmp/z/locale/cs.po && (cd /tmp/z && rm -f ../app.zip && zip -qr ../app.zip locale)
+            curl -s -H "Authorization: Token $T" -F zipfile=@/tmp/app.zip -F name=App -F slug=app -F 'filemask=locale/*.po' -F file_format=po -F new_lang=none -F license=MIT \
+              -o /tmp/c.json -w '%{http_code}' "$B/api/projects/gate/components/" > /tmp/code
+            [ "$(cat /tmp/code)" = 201 ] || { echo "creating a component failed: $(cat /tmp/c.json)"; return 1; }
+            for _ in $(seq 1 60); do api "$B/api/translations/gate/app/cs/units/" > /tmp/u.json; [ "$(jq -r '.count // 0' /tmp/u.json)" = 1 ] && break; sleep 2; done
+            u=$(jq -r '.results[0].url // empty' /tmp/u.json | sed 's/.*\/api\//\/api\//'); [ -n "$u" ] || { echo "the worker did not import the component: $(head -c 400 /tmp/u.json)"; return 1; }
+            api -X PATCH -d '{"state":20,"target":["Dobré ráno"]}' -o /tmp/t.json -w '%{http_code}' "$B$u" > /tmp/code
+            [ "$(cat /tmp/code)" = 200 ] || { echo "translating failed: $(cat /tmp/t.json)"; return 1; }
+            api -d '{"operation":"commit"}' "$B/api/components/gate/app/repository/" >/dev/null
+          }
+          kept() {
+            up || return 1
+            [ "$(login "$PW")" = "$B/accounts/profile/" ] || { echo "the admin password changed"; return 1; }
+            api "$B/api/translations/gate/app/cs/units/" > /tmp/u.json
+            jq -e '.results[0].target[0] == "Dobré ráno"' /tmp/u.json >/dev/null || { echo "the translation is gone: $(head -c 400 /tmp/u.json)"; return 1; }
+            # and it is in the file, committed to Git on the volume
+            for _ in $(seq 1 30); do api "$B/api/translations/gate/app/cs/file/" > /tmp/f.po; grep -c 'Dobré ráno' /tmp/f.po >/dev/null && break; sleep 2; done
+            grep -c 'Dobré ráno' /tmp/f.po >/dev/null || { echo "the file has no translation: $(head -c 400 /tmp/f.po)"; return 1; }
+          }
+          T=$(token); [ -n "$T" ] || { echo "the admin has no API token"; exit 1; }
+          fwd created
+          # database, volume and Secret survive a restart of every Pod; the init container runs again cleanly
+          kubectl delete pod -l app.kubernetes.io/instance=rtest --wait=true
+          kubectl rollout status statefulset --timeout=600s -l app.kubernetes.io/instance=rtest
+          kubectl rollout status deployment/rtest-weblate --timeout=900s
+          fwd kept
+          kubectl exec deploy/rtest-weblate -c weblate -- sh -c 'cd /app/data/vcs/gate/app && git log --oneline | wc -l && git show HEAD:locale/cs.po' > /tmp/git.txt
+          grep -c 'Dobré ráno' /tmp/git.txt >/dev/null || { echo "not committed to Git: $(cat /tmp/git.txt)"; exit 1; }
+          kubectl rollout status deployment/rtest-weblate-celery-worker --timeout=600s
+          kubectl rollout status deployment/rtest-weblate-celery-beat --timeout=600s
+          kubectl exec deploy/rtest-weblate-celery-worker -- celery --app=weblate.utils inspect ping --timeout 20 > /tmp/ping.txt
+          grep -c pong /tmp/ping.txt >/dev/null || { echo "the Celery worker did not answer: $(cat /tmp/ping.txt)"; exit 1; }
+          echo "weblate: static files, wrong password refused, registration closed, a component imported by the worker, a translation committed to Git and kept across a restart of every Pod: ok"
+
+      - name: Why the install gate failed
+        if: failure()
+        run: |
+          kubectl get pods -o wide || true
+          kubectl describe pods || true
+          kubectl get events --sort-by=.lastTimestamp | tail -40 || true
+          for p in $(kubectl get pods -o name); do
+            for c in $(kubectl get "$p" -o jsonpath='{.spec.containers[*].name}'); do
+              echo "=== $p [$c] current"
+              kubectl logs "$p" -c "$c" --tail=400 || true
+              echo "=== $p [$c] previous"
+              kubectl logs "$p" -c "$c" --previous --tail=400 || true
+            done
+          done
+
+      # A push that edits this workflow re-runs the whole release, including for a
+      # chart whose version is already published (one bulk edit once fired 161
+      # releases). The gate above still runs, which is what a workflow edit needs;
+      # an existing version is never re-pushed, re-signed or overwritten. Manual
+      # dispatch always publishes: that is an explicit operator decision.
+      - name: Skip a version that is already published
+        id: published
+        run: |
+          name="$(awk '/^name:/{print $2; exit}' "${CHART_DIR}/Chart.yaml")"
+          ver="$(awk '/^version:/{print $2; exit}' "${CHART_DIR}/Chart.yaml")"
+          if [ "${{ github.event_name }}" = push ] && helm show chart "${OCI_REPO}/${name}" --version "${ver}" >/dev/null 2>&1; then
+            echo "::notice::${name} ${ver} is already on GHCR; gate ran, nothing re-published. Bump the chart version to release."
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Package and push (OCI)
+        if: steps.published.outputs.skip != 'true'
+        id: push
+        run: |
+          set -o pipefail
+          echo "${{ secrets.GITHUB_TOKEN }}" | helm registry login ghcr.io -u "${GITHUB_ACTOR}" --password-stdin
+          helm package "${CHART_DIR}" -d ./dist
+          # GHCR sometimes answers "failed to perform Tag on destination: not found" right after the upload; retry
+          set -o pipefail  # without it the pipe reports tee, and a failed push never retries
+          for try in 1 2 3; do
+            helm push ./dist/weblate-*.tgz "${OCI_REPO}" 2>&1 | tee push.txt && break
+            test "$try" -lt 3 || exit 1
+            sleep 20
+          done
+          digest="$(awk '/Digest:/ {print $2}' push.txt)"
+          test -n "$digest"
+          echo "digest=${digest}" >> "$GITHUB_OUTPUT"
+
+      - name: Sign chart (cosign keyless)
+        if: steps.published.outputs.skip != 'true'
+        env:
+          COSIGN_YES: "true"
+        run: |
+          cosign sign "ghcr.io/quenchworks/charts/weblate@${{ steps.push.outputs.digest }}"
+
+      - name: Set up oras
+        if: steps.published.outputs.skip != 'true'
+        uses: oras-project/setup-oras@5e2f2482b30b0cb3e14e67f89a80c88c659a7c63 # v2.0.3
+
+      - name: Publish ArtifactHub metadata (verified publisher)
+        if: steps.published.outputs.skip != 'true'
+        run: |
+          if grep -qE '^repositoryID:[[:space:]]*REPLACE_WITH' "${CHART_DIR}/artifacthub-repo.yml"; then
+            echo "::warning::artifacthub-repo.yml has a placeholder repositoryID; skipping metadata push."
+            exit 0
+          fi
+          echo "${{ secrets.GITHUB_TOKEN }}" | oras login ghcr.io -u "${GITHUB_ACTOR}" --password-stdin
+          cd "${CHART_DIR}"
+          oras push ghcr.io/quenchworks/charts/weblate:artifacthub.io \
+            --config /dev/null:application/vnd.cncf.artifacthub.config.v1+yaml \
+            "artifacthub-repo.yml:application/vnd.cncf.artifacthub.repository-metadata.layer.v1.yaml"
