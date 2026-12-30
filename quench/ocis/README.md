@@ -15,7 +15,7 @@ helm install ocis oci://ghcr.io/quenchworks/charts/ocis
 kubectl port-forward svc/ocis-ocis 9200
 ```
 
-Open https://localhost:9200 and sign in as `admin`. The password is in the `ocis` Secret, key `admin-password`.
+Open https://localhost:9200 and sign in as `admin`. The password is in the `ocis-ocis` Secret, key `admin-password`.
 oCIS reads it on the first start only: changing the Secret later does not change the admin password.
 
 ## Upgrading to oCIS 9 (chart 1.1)
