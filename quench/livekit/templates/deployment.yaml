@@ -23,6 +23,9 @@ spec:
     metadata:
       annotations:
         checksum/config: {{ (include (print $.Template.BasePath "/configmap.yaml") . | fromYaml).data | toJson | sha256sum }}
+        {{- if and (include "livekit.keysSecret" .) .Values.keys.apiSecret }}
+        checksum/keys: {{ printf "%s %s" .Values.keys.apiKey .Values.keys.apiSecret | sha256sum }}
+        {{- end }}
         {{- with .Values.podAnnotations }}
         {{- toYaml . | nindent 8 }}
         {{- end }}
@@ -52,7 +55,23 @@ spec:
           env:
             {{- include "quench-common.extraEnvVars" $ | nindent 12 }}
           {{- end }}
-          {{- include "quench-common.envFrom" . | nindent 10 }}
+          {{- /* first in the list: LIVEKIT_KEYS from your own extraEnvVarsSecret wins over it */}}
+          {{- $keys := include "livekit.keysSecret" . }}
+          {{- if or $keys .Values.extraEnvVarsCM .Values.extraEnvVarsSecret }}
+          envFrom:
+            {{- with $keys }}
+            - secretRef:
+                name: {{ . }}
+            {{- end }}
+            {{- with .Values.extraEnvVarsCM }}
+            - configMapRef:
+                name: {{ . }}
+            {{- end }}
+            {{- with .Values.extraEnvVarsSecret }}
+            - secretRef:
+                name: {{ . }}
+            {{- end }}
+          {{- end }}
           ports:
             - name: http
               containerPort: 7880

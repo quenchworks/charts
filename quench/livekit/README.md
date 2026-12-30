@@ -47,6 +47,8 @@ gh attestation verify oci://ghcr.io/quenchworks/images/livekit --owner quenchwor
 | `replicaCount`                | `1`                                  | Single-node; scaling beyond 1 needs Redis.                                                              |
 | `config.yaml`                 | (single-node default)                | Inline LiveKit config. Written to a ConfigMap, mounted at `/config/config.yaml`, passed via `--config`. |
 | `config.existingConfigMap`    | `""`                                 | Use your own ConfigMap (key `config.yaml`) instead; wins over `config.yaml`.                            |
+| `keys.apiKey`, `keys.apiSecret` | (generated)                          | The API key pair. The secret needs 32 characters or more.                                               |
+| `keys.existingSecret`         | `""`                                 | Your own Secret with a key `LIVEKIT_KEYS`: `<api key>: <api secret>`.                                   |
 | `extraArgs`                   | `[]`                                 | Extra flags appended to `livekit-server`.                                                               |
 | `resources.requests`          | `cpu 100m / mem 128Mi`               |                                                                                                         |
 | `resources.limits`            | `cpu 1 / mem 512Mi`                  |                                                                                                         |
@@ -72,10 +74,9 @@ containers, extra env/volumes, security contexts, update strategy).
 ## Architecture
 
 A Deployment runs `livekit-server --config /config/config.yaml` behind a Service.
-LiveKit requires a config with at least one API key pair, so the chart ships a
-working single-node default in `config.yaml`; it renders to a ConfigMap mounted
-read-only at `/config` and appended to the command as `--config`, with `extraArgs`
-after that. Liveness and readiness `httpGet /` on the signaling port.
+The single-node default in `config.yaml` renders to a ConfigMap mounted read-only
+at `/config` and passed as `--config`, with `extraArgs` after that. The API key
+pair comes from a Secret, as `LIVEKIT_KEYS`. Liveness and readiness `httpGet /` on the signaling port.
 
 This chart is single-node: no Redis, and WebRTC media UDP is not surfaced on the
 ClusterIP Service, so single-node dev exercises signaling only. For production,
@@ -86,12 +87,33 @@ media. See the
 
 ## Configuration examples
 
-> Rotate the dev keys. The default `config.yaml` carries a fixed dev API key pair
-> so the server boots deterministically. In production, generate a fresh pair with
-> `livekit-server generate-keys` and override `config.yaml`, or drop `keys` from
-> the config and inject `LIVEKIT_KEYS` from a Secret via `extraEnvVarsSecret`.
+### API keys
 
-Bring your own keys and widen the RTC UDP range:
+Your backend signs room tokens with an API key pair. The chart generates one on
+the first install and keeps it in the Secret `<release>-livekit-keys`, so an
+upgrade does not change it:
+
+```sh
+kubectl get secret rtc-livekit-keys -o jsonpath='{.data.LIVEKIT_KEYS}' | base64 -d
+```
+
+The Secret also has the two parts as `LIVEKIT_API_KEY` and `LIVEKIT_API_SECRET`,
+the names LiveKit's server SDKs read. To use a Secret of your own, give it a key
+`LIVEKIT_KEYS` with `<api key>: <api secret>`:
+
+```yaml
+keys:
+  existingSecret: my-livekit-keys
+```
+
+Keys that you put into `config.yaml`, into your own ConfigMap or into
+`extraEnvVarsSecret` are used as they are, and nothing is generated for the first two.
+
+**Before 1.3** the default config had a fixed key pair that anybody could read in
+this repository. An upgrade replaces it with a generated pair: give the new pair to
+your backend. A `config.yaml` that still has the old pair is refused.
+
+### More UDP ports
 
 ```yaml
 config:
@@ -102,21 +124,8 @@ config:
       port_range_start: 50000
       port_range_end: 60000
       use_external_ip: true
-    keys:
-      APIxxxxxxxx: <generated-secret>
     logging:
       level: info
-```
-
-Inject keys from a Secret instead of the config:
-
-```yaml
-config:
-  yaml: |
-    port: 7880
-    logging:
-      level: info
-extraEnvVarsSecret: livekit-keys # supplies LIVEKIT_KEYS
 ```
 
 ## Uninstall
@@ -125,7 +134,9 @@ extraEnvVarsSecret: livekit-keys # supplies LIVEKIT_KEYS
 helm uninstall rtc
 ```
 
-The workload is stateless and holds no PVCs.
+The workload is stateless and holds no PVCs. The Secret with the generated API key
+pair stays, so a new install with the same name keeps working with your backend.
+Delete it with `kubectl delete secret rtc-livekit-keys`.
 
 ## Notes
 
