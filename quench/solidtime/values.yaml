@@ -1,0 +1,133 @@
+# The digest below is the contract with the image factory. CI rewrites it from
+# the image-published dispatch after every green image build. It is never a tag.
+image:
+  repository: ghcr.io/quenchworks/images/solidtime
+  digest: "sha256:bb8b1d98f37571c423e1f144acb8e96ca26eae89dc369928c3b9fda73dddde61"
+  pullPolicy: IfNotPresent
+
+nameOverride: ""
+
+# Web server, queue worker and scheduler run in the one pod, and uploads are on its volume: one replica (Recreate).
+replicaCount: 1
+updateStrategy:
+  type: Recreate
+
+# APP_KEY (base64:<32 bytes>), the key Laravel encrypts with. Empty: generated into the Secret <fullname>
+# (app-key) once and kept across upgrades.
+appKey:
+  value: ""
+  existingSecret: ""   # a Secret with key "app-key" instead
+
+# The address people open, e.g. https://time.example.com. Solidtime answers only for this host and its subdomains.
+# Empty: http://localhost:8080, for kubectl port-forward. With https links and the session cookie are https only.
+appURL: ""
+
+# The first admin, made before the server listens and only when the database has no users. Sign-up stays closed; the
+# admin invites everybody else. Empty password: generated into the Secret <fullname> (admin-password). Solidtime reads
+# it once: change the password later in the UI. The currency is the one of the first organization.
+admin:
+  name: Admin
+  email: admin@example.com
+  password: ""
+  timezone: UTC
+  currency: EUR
+
+# More environment variables, e.g. MAIL_*, TRUSTED_PROXIES, GOTENBERG_URL (PDF exports), S3_*, SUPER_ADMINS; secrets
+# through extraEnvVarsSecret.
+settings: {}
+
+# --- DATABASE, mode 1 (default): the bundled PostgreSQL subchart. ---
+postgresql:
+  enabled: true
+  auth:
+    # username and database must differ: the bundled PostgreSQL makes the database only when its name is not the user's
+    username: solidtimedb
+    password: ""              # generated if empty; in the Secret <release>-postgresql
+    database: solidtime
+  primary:
+    persistence:
+      enabled: true
+      size: 8Gi
+
+# --- DATABASE, mode 2: your own PostgreSQL (postgresql.enabled=false). ---
+externalDatabase:
+  host: ""
+  port: 5432
+  database: solidtime
+  username: solidtime
+  password: ""
+  existingSecret: ""
+  existingSecretPasswordKey: password
+  sslMode: prefer             # disable, require, verify-full, ...
+
+# The data volume: uploads, exports and the keys that sign API tokens (/var/lib/solidtime/storage).
+persistence:
+  enabled: true
+  existingClaim: ""
+  accessModes: [ReadWriteOnce]
+  size: 1Gi
+  storageClass: ""
+  annotations: {}
+
+resources:
+  requests: { cpu: 50m, memory: 256Mi }
+  limits: { cpu: 1, memory: 1Gi }
+
+service:
+  type: ClusterIP
+  port: 8080
+  annotations: {}
+  externalTrafficPolicy: ""
+
+# Native TLS: nginx serves HTTPS instead of HTTP on its one port from the PEM pair at /tls. The
+# certificate comes from the first source set: existingSecret, then a cert-manager Certificate, else a
+# Helm-generated CA + certificate.
+tls:
+  enabled: false
+  existingSecret: ""
+  certManager:
+    enabled: false
+    issuerRef: { name: "", kind: ClusterIssuer }
+    dnsNames: []
+    duration: ""
+  selfSigned:
+    validityDays: 365
+
+# --- Common production knobs, wired through quench-common (all optional) ---
+podLabels: {}
+podAnnotations: {}
+nodeSelector: {}
+affinity: {}
+tolerations: []
+topologySpreadConstraints: []
+priorityClassName: ""
+schedulerName: ""
+terminationGracePeriodSeconds: 45
+extraEnvVars: []
+extraEnvVarsCM: ""
+extraEnvVarsSecret: ""
+extraVolumes: []
+extraVolumeMounts: []
+initContainers: []
+sidecars: []
+lifecycleHooks: {}
+podSecurityContext: {}
+containerSecurityContext: {}
+livenessProbe: {}
+readinessProbe: {}
+customLivenessProbe: {}
+customReadinessProbe: {}
+customStartupProbe: {}
+
+serviceAccount:
+  create: true
+  name: ""
+  annotations: {}
+
+networkPolicy:
+  enabled: true
+  allowExternal: true
+
+podDisruptionBudget:
+  enabled: false
+  minAvailable: 1
